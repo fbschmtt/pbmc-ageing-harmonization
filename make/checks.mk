@@ -1,5 +1,5 @@
 $(VENV_PYTHON):
-	python3 -m venv .venv
+	python3 -m venv --copies .venv
 
 $(VENV_DEPS): $(VENV_PYTHON) pyproject.toml requirements.lock requirements.dev.lock
 	$(VENV_PYTHON) -m pip install -r requirements.dev.lock
