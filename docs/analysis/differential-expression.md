@@ -166,16 +166,20 @@ time, and memory requests use the executor defaults.
 In addition to the continuous-age fit, each cell type gets an exploratory,
 site- and covariate-adjusted age-trajectory model. Per-type DE reports show
 model status and result tables for available per-study and combined fits.
-`run-de` also renders the combined cross-cell-type analysis report. It
+`make run-de` refreshes the combined cross-cell-type analysis report after DE
+when both blood and brain pseudobulk merges are present. The report
 summarizes shared age trajectories, cross-type recurrence, and Pearson-residual
 structure, and includes a descriptive, study-balanced expression atlas with
 gene availability, count-loss diagnostics, expression maps, and technical-
 label contrasts. It also reports unique sample counts per technical batch
 within each study site to show batch-size imbalance and batch coverage. These
 are exploratory outputs, not covariate-adjusted
-estimates of absolute RNA abundance. Per-type DE results are stored under each type's
-`analysis/per_type/<cell-type-slug>/differential_expression/`; combined DE and
-cross-type artifacts are under `analysis/combined/`. See
+estimates of absolute RNA abundance. Per-type DE results are stored under each
+tissue-qualified type's
+`analysis/per_type/<cell-type-slug>/differential_expression/`; blood's combined
+DE manifest is under `analysis/combined/`, other tissues use
+`analysis/<tissue>/combined/`, and the cross-type report is under
+`analysis/combined/trajectory/`. See
 [analysis settings](../reference/analysis-settings.md#age-trajectory-settings) for the model,
 support rules, clustering, output tables, and current configurable settings.
 
@@ -226,7 +230,8 @@ Combined optional-covariate models use complete cases from studies that recorded
 the covariate. All sample exclusions and model fits that cannot estimate the
 configured covariates are recorded in the JSON manifest. Combined results and
 the manifest are published beneath
-`<outdir>/analysis/combined/differential_expression/`; per-cell-type results
+`<outdir>/analysis/combined/differential_expression/` for blood and
+`<outdir>/analysis/<tissue>/combined/differential_expression/` for other tissues; per-cell-type results
 and task fit records are under
 `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/`.
 For brain DE, the sample filter also excludes Fullard samples with an explicit
@@ -237,7 +242,9 @@ samples, so these fields are available for later disease-focused models.
 
 The DE manifest's `results_by_cell_type` index lists the per-study and combined
 result paths for each covariate (or an empty result set) for each cell-type
-slug. `run-de` uses it to render separate per-type DE reports. The cell-type
+slug. `run-de` defaults to `TISSUES=all`; use `TISSUES=blood,brain` to select
+both explicitly or `TISSUES=brain` for brain alone. `TISSUE=brain` remains a
+compatibility alias. The workflow renders separate per-type DE reports. The cell-type
 workflow does not read this manifest: `make render-cell-type-reports` rerenders
 single cell analysis reports from published splits and analysis artifacts
 without repeating analysis. That renderer writes single-cell artifacts beneath

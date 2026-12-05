@@ -35,7 +35,8 @@ For `--outdir <outdir>`, the normal outputs are:
 - `<outdir>/analysis/per_type/age_clock_cross_type/` (optional donor-matched mean-clock
   predictions, component and combined metrics, pairwise residual correlations, and report)
 - `<outdir>/analysis/per_type/cell_type_manifest_<tissue>.json` (one provenance and completeness contract per tissue)
-- `<outdir>/analysis/combined/differential_expression/*.csv` (combined cross-cell-type DE results and manifest)
+- `<outdir>/analysis/combined/differential_expression/*.csv` (blood combined DE results and manifest)
+- `<outdir>/analysis/<tissue>/combined/differential_expression/*.csv` (combined DE results and manifest for non-blood tissues)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/...csv` (per-study and per-type combined covariate results)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/combined/age_bin_pearson_residuals.npz` and `age_bin_pearson_residuals_samples.csv` (sample × gene residuals and sample metadata from the age-bin model)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/age_model_diagnostics.csv` (sample support and raw-count inputs for the shared age-model diagnostic figure)
@@ -47,7 +48,8 @@ For `--outdir <outdir>`, the normal outputs are:
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/residual_wgcna/{module_gsea.csv,cmv_associated_module_scores.csv,smoking_associated_module_scores.csv}` (preranked GO enrichment and sample scores for the strongest exposure-associated modules)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/residual_wgcna/{module_gsea_specific_summary.csv,module_gsea_specificity_audit.csv,module_gsea_provenance.json}` (specific-term summary, collapse audit, and observed GSEA/GO input provenance)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/go_enrichment/{merged_age_gsea.csv,merged_age_gsea_specific_summary.csv,merged_age_gsea_specificity_audit.csv,merged_age_gsea_provenance.json}` (merged-age GO enrichment, leading-edge summary, collapse audit, and observed input provenance)
-- `<outdir>/analysis/combined/differential_expression/differential_expression.json` (DE status and cell-type result index)
+- `<outdir>/analysis/combined/differential_expression/differential_expression.json` (blood DE status and cell-type result index)
+- `<outdir>/analysis/<tissue>/combined/differential_expression/differential_expression.json` (non-blood DE status and cell-type result index)
 - `<outdir>/analysis/combined/trajectory/{report.html,executed.ipynb}` (combined trajectory report)
 - `<outdir>/analysis/combined/trajectory/*.csv` (shared-bin cross-type clusters and means, gene-level DE recurrence, and cross-type pattern concordance)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/developmental/age_25_vs_5.csv` (per-gene direct Wald contrast for model-predicted age 25 vs age 5, with DESeq2 adjusted p-values; the contrast holds other covariates fixed and uses the fitted group-specific linear age trends)
@@ -76,9 +78,11 @@ The shared workflow also publishes brain study shards:
 
 Brain pseudobulks remain separate from blood pseudobulks. Brain and blood
 per-type DE outputs share `analysis/per_type/`, with tissue-qualified IDs to
-keep identically named cell types distinct. The combined cross-type comparison
-is written to `analysis/combined/trajectory/`; it can show each tissue's tests
-in one view without pooling samples or FDR values. The shared site export
+keep identically named cell types distinct. Blood's combined DE manifest is
+under `analysis/combined/differential_expression/`; other tissues use
+`analysis/<tissue>/combined/differential_expression/`. The
+combined cross-type comparison is written to `analysis/combined/trajectory/`;
+it can show each tissue's tests in one view without pooling samples or FDR values. The shared site export
 preserves tissue in its records. Fullard diagnosis fields remain in harmonized
 cell metadata; all input cells are retained through harmonization. Explicitly
 positive diagnosis samples are excluded later by the brain DE sample filter,
@@ -243,14 +247,15 @@ agreement. Its cluster tables and means are published under
 `analysis/combined/trajectory/`.
 The single cell analysis report process consumes only the split and single-cell analysis
 artifacts. It has no DE manifest dependency. Each per-type DE report renders
-from its fit result as an independent task; the combined cross-type report
-renders separately from the collected manifest. Cell-type
+from its fit result as an independent task. Cell-type
 analysis and reports publish under
 `analysis/per_type/<cell-type-slug>/analysis/`; per-type DE results publish
 under `analysis/per_type/<cell-type-slug>/differential_expression/`. The
-collector writes the shared manifest under
-`analysis/combined/differential_expression/`, and the cross-type report is
-under `analysis/combined/trajectory/`. The single cell analysis report does
+collector writes the blood manifest under
+`analysis/combined/differential_expression/` and each non-blood manifest under
+`analysis/<tissue>/combined/differential_expression/`. `make run-de` refreshes
+the cross-type report at `analysis/combined/trajectory/` when both tissue
+merges are present. The single cell analysis report does
 not require DE results, while `run-de` renders a separate DE report for each
 cell type from the pseudobulk outputs. When the per-type merged age result is
 available beside the single-cell report, the notebook adds a 3 × 3 UMAP panel

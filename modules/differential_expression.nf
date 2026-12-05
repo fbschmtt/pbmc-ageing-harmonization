@@ -1,17 +1,17 @@
 process LIST_PSEUDOBULK_CELL_TYPES {
-    tag 'list pseudobulk cell types'
+    tag { tissue }
 
     input:
-    path pseudobulk_input
+    tuple val(tissue), path(pseudobulk_input)
     path pipeline_config
 
     output:
-    path 'cell_types.tsv', emit: cell_types
+    tuple val(tissue), path('cell_types.tsv'), emit: cell_types
 
     script:
     """
     pbmc-differential-expression --input ${pseudobulk_input} --config ${pipeline_config} \
-      --list-cell-types --cell-types-output cell_types.tsv --tissue ${params.tissue ?: 'blood'}
+      --list-cell-types --cell-types-output cell_types.tsv --tissue ${tissue}
     """
 
     stub:
@@ -26,19 +26,17 @@ process RUN_CELL_TYPE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION {
     publishDir "${params.outdir}/analysis/per_type", mode: 'copy', overwrite: true,
         saveAs: { filename ->
             filename == "cell_type_result/${slug}"
-                ? "${params.tissue ?: 'blood'}-${slug}/differential_expression"
+                ? "${tissue}-${slug}/differential_expression"
                 : null
         }
 
     input:
-    path pseudobulk_input
-    path pipeline_config
-    tuple val(slug), val(cell_type)
-    val de_test_mode
-    val synthetic_test_data
+    tuple val(group_key), val(tissue),
+        path(pseudobulk_input), path(pipeline_config), val(slug), val(cell_type),
+        val(de_test_mode), val(synthetic_test_data)
 
     output:
-    tuple val(slug), path("cell_type_result/${slug}"), emit: results
+    tuple val(group_key), val(tissue), val(slug), path("cell_type_result/${slug}"), emit: results
 
     script:
     def test_mode_argument = de_test_mode ? '--test-mode' : ''
@@ -46,7 +44,7 @@ process RUN_CELL_TYPE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION {
     """
     pbmc-differential-expression --input ${pseudobulk_input} \
       --output-dir cell_type_result --config ${pipeline_config} --cell-type "${cell_type}" \
-      --cpus ${task.cpus} --tissue ${params.tissue ?: 'blood'} ${test_mode_argument} ${synthetic_data_argument}
+      --cpus ${task.cpus} --tissue ${tissue} ${test_mode_argument} ${synthetic_data_argument}
     """
 
     stub:
@@ -68,22 +66,18 @@ process WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST {
             // destination with other analyses and must not be published whole.
             if (filename == 'analysis/per_type')
                 return null
-            if (params.tissue == 'brain' && filename.startsWith('analysis/combined/'))
-                return "analysis/brain/combined/${filename.substring('analysis/combined/'.length())}"
+            if (tissue != 'blood' && filename.startsWith('analysis/combined/'))
+                return "analysis/${tissue}/combined/${filename.substring('analysis/combined/'.length())}"
             filename
         }
 
     input:
-    path pseudobulk_input
-    path pipeline_config
-    path cell_type_results
-    val de_test_mode
-    val synthetic_test_data
-    val allow_partial_results
+    tuple val(tissue), path(pseudobulk_input), path(pipeline_config), path(cell_type_results),
+        val(de_test_mode), val(synthetic_test_data), val(allow_partial_results)
 
     output:
-    path 'analysis/combined/differential_expression', emit: results
-    path 'analysis/per_type', emit: per_type
+    tuple val(tissue), path('analysis/combined/differential_expression'), emit: results
+    tuple val(tissue), path('analysis/per_type'), emit: per_type
 
     script:
     def test_mode_argument = de_test_mode ? '--test-mode' : ''
@@ -94,7 +88,7 @@ process WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST {
       --output-dir analysis/combined/differential_expression \
       --per-type-output-dir analysis/per_type --config ${pipeline_config} \
       --combine-cell-type-results ${cell_type_results} \
-      --tissue ${params.tissue ?: 'blood'} ${test_mode_argument} ${synthetic_data_argument} ${partial_results_argument}
+      --tissue ${tissue} ${test_mode_argument} ${synthetic_data_argument} ${partial_results_argument}
     """
 
     stub:
@@ -120,45 +114,15 @@ process PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS {
         }
 
     input:
-    path per_type, stageAs: 'per_type'
+    tuple val(tissue), path(per_type, stageAs: 'per_type')
 
     output:
-    path 'published/**', emit: assets
+    tuple val(tissue), path('published/**'), emit: assets
 
     script:
     """
     mkdir -p published
     cp -a per_type/. published/
-    """
-}
-
-process RENDER_CROSS_CELL_TYPE_ANALYSIS_REPORT {
-    errorStrategy 'ignore'
-    tag 'cross-cell-type trajectory and expression analysis'
-    publishDir "${params.outdir}/analysis/combined", mode: 'copy', overwrite: true
-
-    input:
-    path per_type_de
-    path pseudobulk_input
-    path pipeline_config
-    path report_template
-
-    output:
-    path 'trajectory', emit: report
-
-    script:
-    """
-    export NUMBA_CACHE_DIR="\$PWD/numba_cache"
-    mkdir -p "\$NUMBA_CACHE_DIR"
-    pbmc-trajectory-report --differential-expression-dir ${per_type_de} \\
-      --pseudobulk-input ${pseudobulk_input} --output-dir trajectory --config ${pipeline_config} \\
-      --template ${report_template} --project-root . --tissue ${params.tissue ?: 'blood'}
-    """
-
-    stub:
-    """
-    mkdir trajectory
-    printf '%s\n' '<html>Cross-type stub</html>' > trajectory/report.html
     """
 }
 
@@ -168,17 +132,17 @@ process ANALYSE_CELL_TYPE_DE_DIAGNOSTICS {
     publishDir "${params.outdir}/analysis/per_type", mode: 'copy', overwrite: true,
         saveAs: { filename ->
             filename.startsWith('diagnostics/')
-                ? "${params.tissue ?: 'blood'}-${slug}/differential_expression/${filename.substring('diagnostics/'.length())}"
+                ? "${tissue}-${slug}/differential_expression/${filename.substring('diagnostics/'.length())}"
                 : null
         }
 
     input:
-    tuple val(slug), path(result_dir, stageAs: 'result')
+    tuple val(tissue), val(slug), path(result_dir, stageAs: 'result')
     path pipeline_config
     path go_enrichment_data
 
     output:
-    tuple val(slug), path('diagnostics/*'), emit: diagnostics
+    tuple val(tissue), val(slug), path('diagnostics/*'), emit: diagnostics
 
     script:
     """
@@ -204,17 +168,17 @@ process RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS {
     publishDir "${params.outdir}/analysis/per_type", mode: 'copy', overwrite: true,
         saveAs: { filename ->
             filename.startsWith("${slug}/differential_expression/")
-                ? "${params.tissue ?: 'blood'}-${slug}/differential_expression/${filename.substring((slug + '/differential_expression/').length())}"
+                ? "${tissue}-${slug}/differential_expression/${filename.substring((slug + '/differential_expression/').length())}"
                 : null
         }
 
     input:
-    tuple val(slug), path(result_dir, stageAs: 'result'), path(diagnostic_files, stageAs: 'diagnostics/*')
+    tuple val(tissue), val(slug), path(result_dir, stageAs: 'result'), path(diagnostic_files, stageAs: 'diagnostics/*')
     path pipeline_config
     path report_template
 
     output:
-    path "${slug}/differential_expression/{executed.ipynb,report.html,report_render.log}", emit: reports
+    tuple val(tissue), val(slug), path("${slug}/differential_expression/{executed.ipynb,report.html,report_render.log}"), emit: reports
 
     script:
     """

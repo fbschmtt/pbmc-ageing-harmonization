@@ -131,7 +131,8 @@ for dependency ownership, failure isolation, and test composition.
   cross-type residual PCA/UMAP and sample clustering, recurrence summaries,
   and data for the combined cross-cell-type report.
 - `reports/trajectory_analysis_report.py`: source notebook for the combined
-  cross-cell-type analysis report rendered by `run-de`.
+  cross-cell-type analysis report refreshed by the `run-de` Make target after
+  tissue DE tasks complete.
 - `scripts/render_report_index.py`: builds the lightweight HTML index from
   harmonization QC, integration benchmark, the combined cross-cell-type report,
   and available per-type residual, DE, and age-clock reports. When present, the

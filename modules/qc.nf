@@ -7,7 +7,7 @@ process RENDER_STUDY_QC_SHARDS {
 
     input:
     tuple val(study_id), val(shard_ids), val(artifact_ids), path(expressions, stageAs: 'inputs/source??/*'),
-        path(run_reports, stageAs: 'reports/source??/*'), path(gate)
+        path(run_reports, stageAs: 'reports/source??/*')
     path qc_template
 
     output:

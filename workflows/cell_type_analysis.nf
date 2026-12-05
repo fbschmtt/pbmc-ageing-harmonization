@@ -1,7 +1,7 @@
 nextflow.enable.dsl = 2
 
 include { SPLIT_CELL_TYPES; ANALYSE_CELL_TYPE; RENDER_CELL_TYPE_REPORT; WRITE_CELL_TYPE_MANIFEST } from '../modules/cell_type_analysis'
-include { selectCellTypes } from '../modules/cell_type_selection'
+include { selectCellTypes; tissueSlugPrefix } from '../modules/cell_type_selection'
 
 workflow CELL_TYPE_ANALYSIS {
     take:
@@ -42,12 +42,18 @@ workflow CELL_TYPE_ANALYSIS {
         .map { tissue, slug, primitive, split_by, config -> tuple(tissue, slug, primitive, split_by, config) }
     ANALYSE_CELL_TYPE(analysis_inputs)
     def current_de = de_results.toList().map { records ->
-        [by_slug: records.collectEntries { slug, directory -> [(slug.toString()): directory.resolve('merged.csv')] }]
+        [by_tissue_and_slug: records.collectEntries { tissue, slug, directory ->
+            def prefix = tissueSlugPrefix(tissue)
+            def base_slug = slug.startsWith(prefix) ? slug.substring(prefix.length()) : slug
+            [("${tissue}::${base_slug}"): directory.resolve('merged.csv')]
+        }]
     }
     def reports_with_config = selected_entries.join(ANALYSE_CELL_TYPE.out.analysis, by: [0, 1])
         .combine(current_de).combine(pipeline_config).combine(report_template)
         .map { tissue, slug, primitive, _split_by, analysis_dir, de_box, config, template ->
-            def merged_de = de_box.by_slug[slug.toString()]
+            def prefix = tissueSlugPrefix(tissue)
+            def base_slug = slug.startsWith(prefix) ? slug.substring(prefix.length()) : slug
+            def merged_de = de_box.by_tissue_and_slug["${tissue}::${base_slug}"]
             def available = merged_de != null && merged_de.exists()
             tuple(tissue, slug, primitive, analysis_dir, available, available ? merged_de : config, config, template)
         }

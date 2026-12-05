@@ -10,11 +10,11 @@ workflow {
     def root = file(params.project_dir)
     def fixture_file = file("${projectDir}/fixtures/pseudobulk.txt", checkIfExists: true)
     def fixture = channel.value(fixture_file)
+    def blood_fixture = channel.value(tuple('blood', fixture_file))
     def config = channel.value(file(root.resolve('config/pipeline.json'), checkIfExists: true))
     DIFFERENTIAL_EXPRESSION(
-        fixture, config,
+        blood_fixture, config,
         channel.value(file(root.resolve('reports/differential_expression_report.py'), checkIfExists: true)),
-        channel.value(file(root.resolve('reports/trajectory_analysis_report.py'), checkIfExists: true)),
         channel.value(file("${projectDir}/fixtures", checkIfExists: true)), false, true, true,
     )
     GENE_PROFILES(

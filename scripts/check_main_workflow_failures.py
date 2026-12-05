@@ -68,20 +68,22 @@ def check_main_failures(nextflow: str) -> None:
             assert (outdir / 'index.html').is_file()
             manifest = json.loads((outdir / 'analysis/per_type/cell_type_manifest_blood.json').read_text())
             assert manifest['status'] == 'complete', manifest
-            assert {row['slug'] for row in manifest['cell_types']} == {'test-type', 'failed-type'}
+            assert {row['slug'] for row in manifest['cell_types']} == {'blood-test-type', 'blood-failed-type'}
             for slug in ('test-type', 'failed-type'):
                 root = outdir / 'analysis/per_type' / slug
-                assert (root / 'analysis/report.html').is_file()
+                cell_root = outdir / 'analysis/per_type' / f'blood-{slug}'
+                de_root = cell_root / 'differential_expression'
+                assert (cell_root / 'analysis/report.html').is_file()
                 assert (root / 'ageing_clock/age_clock.json').is_file()
                 assert (root / 'ageing_clock/report.html').is_file()
-                received = root / 'analysis/received_merged_de.csv'
+                received = cell_root / 'analysis/received_merged_de.csv'
                 if name == 'de-fit' and slug == 'failed-type':
                     assert not received.exists()
-                    assert not (root / 'differential_expression/merged.csv').exists()
+                    assert not (de_root / 'merged.csv').exists()
                 else:
-                    assert received.read_bytes() == (root / 'differential_expression/merged.csv').read_bytes()
+                    assert received.read_bytes() == (de_root / 'merged.csv').read_bytes()
                 expected_report = not (slug == 'failed-type' and name in {'de-fit', 'de-report'})
-                assert (root / 'differential_expression/report.html').exists() == expected_report
+                assert (de_root / 'report.html').exists() == expected_report
             profiles = check_gene_profiles(summary['tasks'], outdir, planted_gene=False)
             assert profiles == (1 if name == 'de-fit' else 2)
             benchmark_root = outdir / 'harmonization/integration_benchmark/blood'

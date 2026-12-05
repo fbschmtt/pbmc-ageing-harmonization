@@ -61,21 +61,25 @@ workflow {
     }
     if (mode != 'harmonization') {
         def default_tissue = params.tissue ?: settings.default_tissue ?: 'blood'
-        def analysis_input = pseudobulks.filter { tissue, _path -> tissue == default_tissue }
+        def default_analysis_input = pseudobulks.filter { tissue, _path -> tissue == default_tissue }
             .map { _tissue, path -> path }
+        def de_inputs = pseudobulks
         if (switches.synthetic_analysis) {
             GENERATE_SYNTHETIC_PSEUDOBULK(config)
-            analysis_input = GENERATE_SYNTHETIC_PSEUDOBULK.out.pseudobulk
+            default_analysis_input = GENERATE_SYNTHETIC_PSEUDOBULK.out.pseudobulk
+            de_inputs = default_analysis_input.map { path -> tuple(default_tissue, path) }
         }
         DIFFERENTIAL_EXPRESSION(
-            analysis_input, config,
+            de_inputs, config,
             channel.value(file(root.resolve('reports/differential_expression_report.py'), checkIfExists: true)),
-            channel.value(file(root.resolve('reports/trajectory_analysis_report.py'), checkIfExists: true)),
             channel.value(file(root.resolve('input_data/go'), checkIfExists: true)),
             false, switches.synthetic_analysis, switches.allow_partial_results,
         )
+        def default_de_results = DIFFERENTIAL_EXPRESSION.out.models
+            .filter { tissue, _slug, _directory -> tissue == default_tissue }
+            .map { _tissue, slug, directory -> tuple(slug, directory) }
         TOP_GENE_PROFILES(
-            analysis_input, config, DIFFERENTIAL_EXPRESSION.out.models,
+            default_analysis_input, config, default_de_results,
             params.top_age_gene_count as int, root,
         )
         def requested_cell_types = parseCellTypeSelection(params.cell_types)
@@ -118,7 +122,7 @@ workflow {
             DIFFERENTIAL_EXPRESSION.out.models,
         )
         if (switches.run_clocks) {
-            AGE_CLOCKS(analysis_input, config, params.clock_cell_type ?: '', root)
+            AGE_CLOCKS(default_analysis_input, config, params.clock_cell_type ?: '', root)
         }
         if (switches.run_benchmark) {
             def benchmark_settings = settings.integration_benchmark.tissues

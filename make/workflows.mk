@@ -79,7 +79,7 @@ run-all run-analysis:
 	$(RUN_NEXTFLOW) run main.nf $(NF_COMMON_ARGS) --mode $(PIPELINE_MODE) $(PIPELINE_INPUT_ARGS) --studies "$(STUDIES)" \
 	  --top_age_gene_count "$(TOP_AGE_GENE_COUNT)" $(CELL_TYPE_FILTER_ARGS) --run_clocks "$(RUN_CLOCKS)" $(if $(strip $(RUN_BENCHMARK)),--run_benchmark "$(RUN_BENCHMARK)",) \
 	  --allow_partial_results "$(ALLOW_PARTIAL_RESULTS)" --gene_profile_output "$(GENE_PROFILE_DIR)" --age_clock_output "$(AGE_CLOCK_DIR)" $(CLOCK_WORKFLOW_ARGS) $(NF_RESUME)
-	$(if $(filter run-all,$@),@if grep -q '"tissue": "brain"' "$(OUTDIR)/run_manifest.json"; then $(MAKE) run-de TISSUE=brain OUTDIR="$(OUTDIR)"; fi,@:)
+	@if [ "$@" = run-all ] && test -f "$(BLOOD_PSEUDOBULK_INPUT)" && test -f "$(BRAIN_EXPRESSION_PSEUDOBULK_INPUT)"; then $(MAKE) run-cross-tissue-comparison OUTDIR="$(OUTDIR)"; fi
 
 run-all-test run-analysis-test: STUDIES = $(TEST_STUDIES)
 run-all-test run-analysis-test: AGE_CLOCK_METHODS = $(VERIFY_AGE_CLOCK_METHODS)
@@ -87,7 +87,7 @@ run-all-test run-analysis-test: AGE_CLOCK_ALPHAS = $(VERIFY_AGE_CLOCK_ALPHAS)
 run-all-test run-analysis-test: AGE_CLOCK_L1_RATIOS = $(VERIFY_AGE_CLOCK_L1_RATIOS)
 run-all-test run-analysis-test: AGE_CLOCK_EXTERNAL_STUDIES = synthetic_study_c
 run-all-test run-analysis-test: $(TEST_CONTAINER_PREREQS)
-run-all-test: ## Fresh composed core plus benchmark, synthetic DE, clocks, profiles and selected cell reports
+run-all-test: ## Fresh composed core plus benchmark, synthetic DE trajectory, clocks, profiles and selected cell reports
 run-analysis-test: check-cell-type-analysis-prerequisites check-de-prerequisites ## Exercise the composed downstream graph using existing test merges
 run-all-test: PIPELINE_MODE = full
 run-analysis-test: PIPELINE_MODE = analysis
@@ -97,17 +97,20 @@ run-all-test run-analysis-test:
 	$(RUN_NEXTFLOW) run main.nf $(NF_COMMON_ARGS) --mode $(PIPELINE_MODE) --studies "$(STUDIES)" \
 	  $(PIPELINE_INPUT_ARGS) --synthetic_analysis --verify_gene_profile --run_benchmark --run_clocks --clock_cell_type "$(CELL_TYPE)" \
 	  --cell_types "$(VERIFY_CELL_TYPES)" --top_age_gene_count 2 $(CLOCK_WORKFLOW_ARGS)
+	$(DOCKER_WORKSPACE) -e NUMBA_CACHE_DIR=/tmp $(PYTHON_IMAGE) python scripts/render_synthetic_trajectory_report.py --outdir "/work/$(OUTDIR)"
 	$(WORKFLOW_INVENTORY_CHECK)
 	$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python scripts/check_workflow_suite.py --outdir "$(OUTDIR)" --cell-type "$(CELL_TYPE)" --cell-types "$(VERIFY_CELL_TYPES)" --methods "$(AGE_CLOCK_METHODS)"
 
 check-de-prerequisites:
 	@test -f "$(PSEUDOBULK_INPUT)" || { echo "Missing pseudobulk merge: $(PSEUDOBULK_INPUT). Run make run[-test] first." >&2; exit 2; }
 
+RUN_DE_TISSUES = $(if $(filter command line environment,$(origin TISSUES)),$(TISSUES),$(if $(filter command line environment,$(origin TISSUE)),$(TISSUE),$(TISSUES)))
+run-de-test: TISSUES = blood
 run-de run-de-test render-de-reports render-de-reports-test: WORKFLOW_STAGE = differential_expression
-run-de run-de-test: check-de-prerequisites $(PYTHON_CONTAINER_PREREQS) ## Fit DE and render per-type and combined reports (TISSUE=blood|brain)
+run-de run-de-test: $(PYTHON_CONTAINER_PREREQS) ## Fit DE and render per-type and combined reports (TISSUES=all|blood,brain)
 run-de run-de-test:
-	$(RUN_NEXTFLOW) run differential_expression.nf $(NF_COMMON_ARGS) --pseudobulk_input "$(PSEUDOBULK_INPUT)" --tissue "$(TISSUE)" --allow_partial_results "$(ALLOW_PARTIAL_RESULTS)" $(NF_RESUME)
-	@if find "$(OUTDIR)/analysis/per_type" -type f -path '*/differential_expression/run_metadata.json' -exec grep -q '"tissue": "brain"' {} \; -print -quit | grep -q . && find "$(OUTDIR)/analysis/per_type" -type f -path '*/differential_expression/run_metadata.json' -exec grep -q '"tissue": "blood"' {} \; -print -quit | grep -q .; then $(MAKE) run-cross-tissue-comparison OUTDIR="$(OUTDIR)"; fi
+	$(RUN_NEXTFLOW) run differential_expression.nf $(NF_COMMON_ARGS) --tissues "$(RUN_DE_TISSUES)" --allow_partial_results "$(ALLOW_PARTIAL_RESULTS)" $(NF_RESUME)
+	@if [ "$@" = run-de ] && test -f "$(BLOOD_PSEUDOBULK_INPUT)" && test -f "$(BRAIN_EXPRESSION_PSEUDOBULK_INPUT)"; then $(MAKE) run-cross-tissue-comparison OUTDIR="$(OUTDIR)"; fi
 
 run-multi-tissue-test: ## Exercise blood and brain harmonization plus both tissue-specific DE label paths
 	$(MAKE) run-test OUTDIR="$(OUTDIR)" STUDIES="onek1k,fullard26,catching26"

@@ -75,6 +75,8 @@ def test_composed_suite_has_one_nextflow_invocation_and_no_direct_scientific_bat
     assert result.stdout.count('docker build -f docker/python.Dockerfile') == 1
     assert '--mode full' in result.stdout
     assert result.stdout.index('nextflow run main.nf') < result.stdout.index('scripts.check_workflow_inventory')
+    assert result.stdout.index('render_synthetic_trajectory_report.py') < result.stdout.index('scripts.check_workflow_inventory')
+    assert 'run-cross-tissue-comparison' not in result.stdout
     assert 'python -m pbmc_pipeline.synthetic_de' not in result.stdout
     assert 'python scripts/profile_top_age_genes.py' not in result.stdout
     assert 'output/test' not in result.stdout
@@ -93,9 +95,10 @@ def test_named_workflow_contract_checks_have_one_make_entrypoint():
 
 def test_tissue_merge_artifact_prefix_is_applied_after_grouping_studies():
     core = (ROOT / 'workflows/core.nf').read_text()
-    assert 'file_list.collect { expression -> tuple(tissue, expression) }' in core
     assert "def tissue_prefixes = pipeline['tissues'].collectEntries" in core
     assert 'tissuePrefix.call(tissue)' in core
+    assert 'groupKey(tissue, expected_shard_count_by_tissue[tissue])' in core
+    assert 'tuple(tissue_key.getGroupTarget(), files)' in core
     assert 'inconsistent merge artifact prefixes' not in core
 
 
@@ -126,7 +129,7 @@ def test_de_collector_publishes_shared_per_type_assets_file_by_file():
     collector = source.split('process WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST', 1)[1]
     publisher = source.split('process PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS', 1)[1]
     assert "if (filename == 'analysis/per_type')\n                return null" in collector
-    assert "path 'published/**', emit: assets" in publisher
+    assert "tuple val(tissue), path('published/**'), emit: assets" in publisher
     assert "filename.substring('published/'.length())" in publisher
 
 
@@ -316,10 +319,26 @@ def test_cross_tissue_report_always_receives_distinct_blood_and_brain_inputs():
     assert result.stdout.count('--pseudobulk-input') == 2
 
 
-def test_brain_de_routes_brain_pseudobulk_and_tissue_label():
+def test_de_defaults_to_all_configured_tissues():
+    result = subprocess.run(
+        ['make', '-n', 'run-de', 'OUTDIR=output/contract'],
+        cwd=ROOT, text=True, capture_output=True, check=True,
+    )
+    assert '--tissues "all"' in result.stdout
+    assert '--pseudobulk_input' not in result.stdout
+
+
+def test_de_routes_legacy_tissue_argument_to_tissues_selection():
     result = subprocess.run(
         ['make', '-n', 'run-de', 'TISSUE=brain', 'OUTDIR=output/contract'],
         cwd=ROOT, text=True, capture_output=True, check=True,
     )
-    assert '--pseudobulk_input "output/contract/harmonization/merged/brain_pseudobulk_merged.h5ad"' in result.stdout
-    assert '--tissue "brain"' in result.stdout
+    assert '--tissues "brain"' in result.stdout
+
+
+def test_de_tissues_argument_takes_precedence_over_legacy_tissue():
+    result = subprocess.run(
+        ['make', '-n', 'run-de', 'TISSUE=brain', 'TISSUES=blood,brain', 'OUTDIR=output/contract'],
+        cwd=ROOT, text=True, capture_output=True, check=True,
+    )
+    assert '--tissues "blood,brain"' in result.stdout

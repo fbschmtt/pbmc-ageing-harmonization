@@ -134,6 +134,30 @@ workflow CORE {
             provenance_inputs.addAll((study.preparation?.dependencies ?: []).collect { path -> root.resolve(path as String) })
         }
     }
+    // Keep the configured shard identities and expected fan-in sizes in one
+    // place. The same plan drives validation, reference matching and tissue
+    // merges so their groups can close independently as inputs arrive.
+    def expected_shards_by_study = [:].withDefault { [] }
+    direct_inputs.each { study_id, shard_id, _artifact, _expression ->
+        expected_shards_by_study[study_id] << shard_id.toString()
+    }
+    conversion_inputs.each { study_id, _source, _assay, _script ->
+        expected_shards_by_study[study_id] << 'single'
+    }
+    expected_shards_by_study.each { study_id, shard_ids ->
+        if (shard_ids.size() != shard_ids.toSet().size()) {
+            error "${study_id}: duplicate configured shard IDs: ${shard_ids}"
+        }
+    }
+    def expected_shard_ids = { study_id ->
+        def ids = expected_shards_by_study[study_id]
+        if (!ids) error "${study_id}: no prepared shard inputs were planned"
+        ids
+    }
+    def expected_shard_count_by_tissue = [:].withDefault { 0 }
+    selected.each { study_id ->
+        expected_shard_count_by_tissue[document.studies[study_id].tissue] += expected_shard_ids.call(study_id).size()
+    }
     def missing = dependencies.unique().findAll { dependency -> !dependency.exists() }
     if (missing) {
         error "Missing pipeline dependencies:\n  ${missing.join('\n  ')}"
@@ -153,8 +177,18 @@ workflow CORE {
     def expression_ch = validated_config.flatMap { direct_inputs }.mix(converted_ch)
 
     PREPARE_CELLS(expression_ch, dependency_ch)
-    def shard_groups = PREPARE_CELLS.out.prepared.groupTuple()
-        .map { study_id, shard_ids, _artifact_ids, expressions, prepared ->
+    def shard_groups = PREPARE_CELLS.out.prepared
+        .map { study_id, shard_id, artifact_id, expression, prepared ->
+            tuple(groupKey(study_id, expected_shard_ids.call(study_id).size()),
+                shard_id, artifact_id, expression, prepared)
+        }
+        .groupTuple()
+        .map { study_key, shard_ids, _artifact_ids, expressions, prepared ->
+            def study_id = study_key.getGroupTarget()
+            def expected = expected_shard_ids.call(study_id).toSet()
+            if (shard_ids.size() != expected.size() || shard_ids.collect { shard_id -> shard_id.toString() }.toSet() != expected) {
+                error "${study_id}: prepared shard IDs ${shard_ids} do not match configured IDs ${expected.sort()}"
+            }
             def study = document.studies[study_id]
             tuple(study_id, shard_ids, prepared, expressions,
                 groovy.json.JsonOutput.toJson(study.features ?: [:]), study.counts_source)
@@ -188,10 +222,17 @@ workflow CORE {
         }
     def study_ingestion_inputs = prepared_with_reference
         .map { study_id, shard, artifact, expression, prepared, validation, kind, model ->
-            tuple(study_id, tuple(shard, artifact, expression, prepared, validation, kind, model))
+            tuple(groupKey(study_id, expected_shard_ids.call(study_id).size()),
+                tuple(shard, artifact, expression, prepared, validation, kind, model))
         }
         .groupTuple()
-        .map { study_id, shard_rows ->
+        .map { study_key, shard_rows ->
+            def study_id = study_key.getGroupTarget()
+            def expected = expected_shard_ids.call(study_id).toSet()
+            def observed = shard_rows.collect { row -> row[0].toString() }
+            if (observed.size() != expected.size() || observed.toSet() != expected) {
+                error "${study_id}: reference-ready shard IDs ${observed} do not match configured IDs ${expected.sort()}"
+            }
             def rows = shard_rows.sort { left, right -> left[1] <=> right[1] }
             tuple(study_id, rows.collect { row -> row[0] }, rows.collect { row -> row[1] },
                 rows.collect { row -> row[2] }, rows.collect { row -> row[3] }, rows[0][4], rows[0][5], rows[0][6])
@@ -201,8 +242,11 @@ workflow CORE {
     def bulk_merge_groups = ingested.flatMap { study_id, _shards, _artifacts, _harmonized, _reports, files, _bulk_reports ->
         def tissue = document.studies[study_id].tissue
         def file_list = files instanceof List ? files : [files]
-        file_list.collect { expression -> tuple(tissue, expression) }
+        file_list.collect { expression ->
+            tuple(groupKey(tissue, expected_shard_count_by_tissue[tissue]), expression)
+        }
     }.groupTuple()
+        .map { tissue_key, files -> tuple(tissue_key.getGroupTarget(), files) }
     def bulk_merge_inputs = bulk_merge_groups
         .combine(merge_config_ch)
         .map { tissue, files, merge_config ->
@@ -214,12 +258,16 @@ workflow CORE {
 
     def single_cell_outputs = channel.empty()
     def single_cell_merge_outputs = channel.empty()
-    if (merge_single_cell || pipeline.merge.single_cell.enabled) {
+    def single_cell_merge_enabled = merge_single_cell || pipeline.merge.single_cell.enabled
+    if (single_cell_merge_enabled) {
         def single_cell_merge_groups = ingested.flatMap { study_id, _shards, _artifacts, files, _reports, _bulk, _bulk_reports ->
             def tissue = document.studies[study_id].tissue
             def file_list = files instanceof List ? files : [files]
-            file_list.collect { expression -> tuple(tissue, expression) }
+            file_list.collect { expression ->
+                tuple(groupKey(tissue, expected_shard_count_by_tissue[tissue]), expression)
+            }
         }.groupTuple()
+            .map { tissue_key, files -> tuple(tissue_key.getGroupTarget(), files) }
         def single_cell_merge_inputs = single_cell_merge_groups
             .combine(merge_config_ch)
             .map { tissue, files, merge_config ->
@@ -251,23 +299,26 @@ workflow CORE {
     )
     if (!params.skip_qc) {
         def study_qc_template = channel.value(file(root.resolve('reports/qc_report.py'), checkIfExists: true))
-        def merge_gates = merged_outputs.map { tissue, _name, _expression, report -> tuple(tissue, report) }
-        def study_qc_by_tissue = ingested.map { study_id, shard_ids, artifacts, expressions, reports, _bulk, _bulk_reports ->
-            tuple(document.studies[study_id].tissue, study_id, shard_ids, artifacts, expressions, reports)
-        }
-        def study_qc_inputs = study_qc_by_tissue.combine(merge_gates, by: 0).map { row ->
-            tuple(row[1], row[2], row[3], row[4], row[5], row[6])
+        def study_qc_inputs = ingested.map { study_id, shard_ids, artifacts, expressions, reports, _bulk, _bulk_reports ->
+            tuple(study_id, shard_ids, artifacts, expressions, reports)
         }
         RENDER_STUDY_QC_SHARDS(study_qc_inputs, study_qc_template)
         def merge_qc_template = channel.value(file(root.resolve('reports/merge_qc_report.py'), checkIfExists: true))
-        def merge_qc_inputs = all_merge_outputs.map { tissue, _name, expression, report -> tuple(tissue, expression, report) }
-            .groupTuple(by: 0)
+        def merge_qc_inputs = single_cell_merge_enabled
+            ? merged_outputs.join(single_cell_merge_outputs, by: 0)
+                .map { tissue, _name, pseudobulk, pseudobulk_report, single_cell, single_cell_report ->
+                    tuple(tissue, [pseudobulk, single_cell], [pseudobulk_report, single_cell_report])
+                }
+            : merged_outputs.map { tissue, _name, pseudobulk, pseudobulk_report ->
+                tuple(tissue, [pseudobulk], [pseudobulk_report])
+            }
+        def merge_qc_inputs_with_config = merge_qc_inputs
             .combine(merge_qc_template)
             .combine(channel.value(file(root.resolve(pipeline.studies_config as String), checkIfExists: true)))
             .map { tissue, expressions, reports, template, studies_config ->
                 tuple(tissue, expressions, reports, template, studies_config)
             }
-        RENDER_MERGE_QC(merge_qc_inputs)
+        RENDER_MERGE_QC(merge_qc_inputs_with_config)
     }
     emit:
     pseudobulks = merged_outputs.map { tissue, _name, expression, _report -> tuple(tissue, expression) }

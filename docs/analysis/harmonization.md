@@ -99,14 +99,9 @@ repaired gene universes before annotation. QC and harmonized files remain per
 shard, while their pseudobulks join other brain studies in the brain merge.
 Both tissues use `harmonized_celltype` for pseudobulk grouping and downstream
 cell-type analysis. Model-specific predictions such as `aifi_l1_majority` and
-`aifi_l3_majority` remain available for diagnostics. `make run-all` runs DE for
-each tissue present in the selected studies, then refreshes the
-combined cross-type report when both tissues have results. Use
-`make run-de TISSUE=brain` to rerun brain DE alone; its per-type outputs share
-`analysis/per_type/` with blood, and the combined cross-type report uses
-tissue-qualified type IDs. The report's study gene-availability and expression
-atlas sections combine the blood and brain pseudobulk merges when both are
-available.
+`aifi_l3_majority` remain available for diagnostics. DE runs by tissue over
+available pseudobulk merges; selection and output paths are documented in the
+[differential-expression guide](differential-expression.md).
 
 All Fullard cells are retained through harmonization. At brain DE inclusion,
 Fullard samples are excluded only when a configured diagnosis field has an

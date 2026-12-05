@@ -24,6 +24,15 @@ merge required by its downstream branches, even when the optional merge is
 disabled in configuration. Harmonization mode retains the existing merge setting.
 Unknown modes and missing analysis inputs fail before task submission.
 
+In full mode, DE receives the pseudobulk merge channel from core and fans out
+by tissue as each merge becomes available. `make run-de` runs the same DE
+workflow against existing merges; `TISSUES=all` selects configured tissues
+with an available merge, while an explicit list such as `TISSUES=brain` must
+have every requested merge. `TISSUE=brain` remains a compatibility alias.
+Make refreshes the combined cross-tissue report after DE when both tissue
+merges are present. That report waits for the selected DE run to finish; model
+fits across tissues do not depend on one another.
+
 ```mermaid
 flowchart LR
     Core[Core harmonization and merges] --> DE[DE and diagnostics]

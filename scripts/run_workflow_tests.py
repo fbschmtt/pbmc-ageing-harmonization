@@ -42,6 +42,13 @@ def run_checks(names: list[str], nextflow: str) -> None:
                            '-c', 'nextflow.config', '-profile', 'standard', '-stub-run',
                            '-work-dir', str(directory / 'work'), '--outdir', str(published)), env=test_env)
             _run([sys.executable, 'scripts/check_de_publication.py', '--outdir', str(published)], env=test_env)
+            multi_directory = Path(tempfile.mkdtemp(prefix='multi-tissue-de.', dir=output_root))
+            multi_published = multi_directory / 'published'
+            _run(_nextflow(executable, 'run', 'tests/workflows/multi_tissue_de.nf',
+                           '-c', 'nextflow.config', '-profile', 'standard', '-stub-run',
+                           '-work-dir', str(multi_directory / 'work'), '--outdir', str(multi_published),
+                           '--project_dir', str(ROOT)), env=test_env)
+            _run([sys.executable, 'scripts/check_multi_tissue_de.py', '--outdir', str(multi_published)], env=test_env)
         elif name == 'selection':
             _run(_nextflow(executable, 'run', 'tests/workflows/cell_type_selection.nf',
                            '-c', 'nextflow.config', '-profile', 'standard', '-ansi-log', 'false'), env=test_env)

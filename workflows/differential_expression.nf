@@ -5,77 +5,80 @@ include {
     RUN_CELL_TYPE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION
     WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST
     PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS
-    RENDER_CROSS_CELL_TYPE_ANALYSIS_REPORT
     RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS
     ANALYSE_CELL_TYPE_DE_DIAGNOSTICS
 } from '../modules/differential_expression'
 
 workflow DIFFERENTIAL_EXPRESSION {
     take:
-    pseudobulk_input
+    pseudobulk_inputs // (tissue, pseudobulk H5AD)
     pipeline_config
     de_report_template
-    trajectory_report_template
     go_enrichment_data
     de_test_mode
     synthetic_test_data
     allow_partial_results
 
     main:
-    LIST_PSEUDOBULK_CELL_TYPES(pseudobulk_input, pipeline_config)
-    def cell_types = LIST_PSEUDOBULK_CELL_TYPES.out.cell_types
-        .splitText()
-        .map { line ->
+    LIST_PSEUDOBULK_CELL_TYPES(pseudobulk_inputs, pipeline_config)
+    def cell_types = LIST_PSEUDOBULK_CELL_TYPES.out.cell_types.flatMap { tissue, cell_type_file ->
+        def records = cell_type_file.readLines().findAll { line -> line.trim() }.collect { line ->
             def fields = line.trim().split('\\t', 2)
             if (fields.size() != 2 || !fields[0] || !fields[1]) {
-                error "Invalid pseudobulk cell-type index row: ${line.inspect()}"
+                error "Invalid pseudobulk cell-type index row for ${tissue}: ${line.inspect()}"
             }
             tuple(fields[0], fields[1])
         }
+        if (!records) error "No cell types were listed for tissue ${tissue}"
+        def group_key = groupKey(tissue, records.size())
+        records.collect { slug, cell_type -> tuple(tissue, group_key, slug, cell_type) }
+    }
+    def fit_inputs = pseudobulk_inputs.combine(cell_types, by: 0)
+        .combine(pipeline_config)
+        .map { tissue, pseudobulk, group_key, slug, cell_type, config ->
+            tuple(group_key, tissue, pseudobulk, config, slug, cell_type,
+                de_test_mode, synthetic_test_data)
+        }
     RUN_CELL_TYPE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION(
-        pseudobulk_input,
-        pipeline_config,
-        cell_types,
-        de_test_mode,
-        synthetic_test_data,
+        fit_inputs,
     )
+    def grouped_results = RUN_CELL_TYPE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION.out.results
+        .groupTuple(by: 0)
+        .map { group_key, tissues, slugs, result_dirs ->
+            def tissue = group_key.getGroupTarget()
+            if (tissues.any { result_tissue -> result_tissue != tissue }) {
+                error "Grouped DE results contain multiple tissues for ${tissue}"
+            }
+            tuple(tissue, slugs, result_dirs)
+        }
+    def manifest_inputs = pseudobulk_inputs.combine(grouped_results, by: 0)
+        .combine(pipeline_config)
+        .map { tissue, pseudobulk, _slugs, result_dirs, config ->
+            tuple(tissue, pseudobulk, config, result_dirs,
+                de_test_mode, synthetic_test_data, allow_partial_results)
+        }
     WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST(
-        pseudobulk_input,
-        pipeline_config,
-        RUN_CELL_TYPE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION.out.results
-            .map { _slug, result_dir -> result_dir }
-            .toList(),
-        de_test_mode,
-        synthetic_test_data,
-        allow_partial_results,
+        manifest_inputs,
     )
     PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS(
         WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST.out.per_type,
     )
-    def cross_type_reports = channel.empty()
-    RENDER_CROSS_CELL_TYPE_ANALYSIS_REPORT(
-        WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST.out.per_type,
-        pseudobulk_input,
-        pipeline_config,
-        trajectory_report_template,
-    )
-    cross_type_reports = RENDER_CROSS_CELL_TYPE_ANALYSIS_REPORT.out.report
+    def report_results = RUN_CELL_TYPE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION.out.results
+        .map { _group_key, tissue, slug, result_dir -> tuple(tissue, slug, result_dir) }
     ANALYSE_CELL_TYPE_DE_DIAGNOSTICS(
-        RUN_CELL_TYPE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION.out.results,
+        report_results,
         pipeline_config,
         go_enrichment_data,
     )
     RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS(
-        RUN_CELL_TYPE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION.out.results
-            .join(ANALYSE_CELL_TYPE_DE_DIAGNOSTICS.out.diagnostics),
+        report_results.join(ANALYSE_CELL_TYPE_DE_DIAGNOSTICS.out.diagnostics, by: [0, 1]),
         pipeline_config,
         de_report_template,
     )
 
     emit:
-    models = RUN_CELL_TYPE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION.out.results
+    models = report_results
     per_type = WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST.out.per_type
     combined = WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST.out.results
     reports = RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS.out.reports
-    cross_type = cross_type_reports
 }

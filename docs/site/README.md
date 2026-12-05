@@ -59,9 +59,10 @@ and cell-type views. When both tissue fits are available, blood and brain types
 appear in one comparison, with tissue shown beside each result. The combined
 report counts each tissue-specific test independently; it does not pool samples
 or FDR values across tissues. These effects are relative to the displayed
-reference bin, not linear-age effects per decade. `make run-de` and
-`make run-de TISSUE=brain` refreshes the combined comparison when both tissue results are
-present; `make run-cross-tissue-comparison` can rebuild it explicitly.
+reference bin, not linear-age effects per decade. `make run-de` refreshes the
+comparison after fitting DE; `make run-cross-tissue-comparison` can rebuild it
+from both tissue merges. See the [DE workflow guide](../analysis/differential-expression.md)
+for tissue selection.
 
 Trajectory agreement and mean shared patterns come from the existing combined
 report tables. Agreement uses the stricter clustering threshold and eligible

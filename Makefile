@@ -36,6 +36,7 @@ TEST_DATA_OVERWRITE ?= false
 VALIDATE_OUTDIR ?= output/validation
 MERGE_SINGLE_CELL ?= true
 TISSUE ?= blood
+TISSUES ?= all
 BLOOD_MERGED_INPUT ?= $(OUTDIR)/harmonization/merged/single_cell_merged.h5ad
 BRAIN_MERGED_INPUT ?= $(OUTDIR)/harmonization/merged/brain_single_cell_merged.h5ad
 MERGED_INPUT ?= $(if $(filter brain,$(TISSUE)),$(BRAIN_MERGED_INPUT),$(BLOOD_MERGED_INPUT))
