@@ -13,6 +13,7 @@ These are coverage pointers, not a requirement to run every test in a row.
 | Changed code | Start with | What these tests check |
 |---|---|---|
 | `config.py`, `config/*.json` and schemas | [test_config.py](../../tests/test_config.py) | Registry/schema rules, staged analysis configuration without registries, shared inclusion/processing validation, and rejection before data reads. |
+| `source.py` | [test_source.py](../../tests/test_source.py) | Raw 10x tar reading, outer gene joins, and serialization of source feature annotations. |
 | `preparation.py`, `studies/`, study mappings | [test_preparation.py](../../tests/test_preparation.py), affected cases in [test_metadata.py](../../tests/test_metadata.py) | Canonical per-cell rows, adapter joins/labels, cohort exclusions, and exact cell coverage or declared subsets. |
 | `metadata.py`, feature repair in `harmonize.py`, count validation | [test_metadata.py](../../tests/test_metadata.py), [test_validation.py](../../tests/test_validation.py) | Missing metadata, feature-label repair/aggregation, and integer-count validation. |
 | `harmonize.py`, `embedding.py`, feature/count output | [test_harmonize.py](../../tests/test_harmonize.py), relevant [test_merge.py](../../tests/test_merge.py) cases | Raw-count output, feature-index repair, Harmony adapter orientation, sparse matrix compatibility, and merge embedding inputs. This is not a production-scale integration benchmark. |
