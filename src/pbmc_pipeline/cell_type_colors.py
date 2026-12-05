@@ -30,8 +30,8 @@ def _fallback_color(label: str) -> str:
     return "#" + "".join(f"{round(component * 255):02x}" for component in rgb)
 
 
-def set_aifi_l2_scanpy_palette(adata, column: str = "aifi_l2_majority") -> None:
-    """Set Scanpy's categorical palette for an AIFI L2 observation column."""
+def set_harmonized_celltype_palette(adata, column: str = "harmonized_celltype") -> None:
+    """Set a stable Scanpy palette for the harmonized cell-type column."""
     if column not in adata.obs:
         return
     values = adata.obs[column]

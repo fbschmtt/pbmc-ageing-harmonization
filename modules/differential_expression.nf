@@ -11,7 +11,7 @@ process LIST_PSEUDOBULK_CELL_TYPES {
     script:
     """
     pbmc-differential-expression --input ${pseudobulk_input} --config ${pipeline_config} \
-      --list-cell-types --cell-types-output cell_types.tsv
+      --list-cell-types --cell-types-output cell_types.tsv --tissue ${params.tissue ?: 'blood'}
     """
 
     stub:
@@ -26,7 +26,7 @@ process RUN_CELL_TYPE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION {
     publishDir "${params.outdir}/analysis/per_type", mode: 'copy', overwrite: true,
         saveAs: { filename ->
             filename == "cell_type_result/${slug}"
-                ? "${slug}/differential_expression"
+                ? "${params.tissue ?: 'blood'}-${slug}/differential_expression"
                 : null
         }
 
@@ -46,7 +46,7 @@ process RUN_CELL_TYPE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION {
     """
     pbmc-differential-expression --input ${pseudobulk_input} \
       --output-dir cell_type_result --config ${pipeline_config} --cell-type "${cell_type}" \
-      --cpus ${task.cpus} ${test_mode_argument} ${synthetic_data_argument}
+      --cpus ${task.cpus} --tissue ${params.tissue ?: 'blood'} ${test_mode_argument} ${synthetic_data_argument}
     """
 
     stub:
@@ -63,7 +63,15 @@ process WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST {
     errorStrategy 'ignore'
     tag 'collect cell-type PyDESeq2 models'
     publishDir "${params.outdir}", mode: 'copy', overwrite: true,
-        saveAs: { filename -> filename == 'analysis/per_type' ? null : filename }
+        saveAs: { filename ->
+            // Keep the staging directory internal; it shares its eventual
+            // destination with other analyses and must not be published whole.
+            if (filename == 'analysis/per_type')
+                return null
+            if (params.tissue == 'brain' && filename.startsWith('analysis/combined/'))
+                return "analysis/brain/combined/${filename.substring('analysis/combined/'.length())}"
+            filename
+        }
 
     input:
     path pseudobulk_input
@@ -86,7 +94,7 @@ process WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST {
       --output-dir analysis/combined/differential_expression \
       --per-type-output-dir analysis/per_type --config ${pipeline_config} \
       --combine-cell-type-results ${cell_type_results} \
-      ${test_mode_argument} ${synthetic_data_argument} ${partial_results_argument}
+      --tissue ${params.tissue ?: 'blood'} ${test_mode_argument} ${synthetic_data_argument} ${partial_results_argument}
     """
 
     stub:
@@ -98,6 +106,29 @@ process WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST {
       cp -a \"\$result\"/. analysis/per_type/\$slug/differential_expression/
     done
     printf '%s\n' '{"test_only":true}' > analysis/combined/differential_expression/differential_expression.json
+    """
+}
+
+process PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS {
+    errorStrategy 'ignore'
+    tag 'publish collected cell-type DE artifacts'
+    publishDir "${params.outdir}/analysis/per_type", mode: 'copy', overwrite: true,
+        saveAs: { filename ->
+            filename.startsWith('published/')
+                ? filename.substring('published/'.length())
+                : null
+        }
+
+    input:
+    path per_type, stageAs: 'per_type'
+
+    output:
+    path 'published/**', emit: assets
+
+    script:
+    """
+    mkdir -p published
+    cp -a per_type/. published/
     """
 }
 
@@ -117,9 +148,11 @@ process RENDER_CROSS_CELL_TYPE_ANALYSIS_REPORT {
 
     script:
     """
+    export NUMBA_CACHE_DIR="\$PWD/numba_cache"
+    mkdir -p "\$NUMBA_CACHE_DIR"
     pbmc-trajectory-report --differential-expression-dir ${per_type_de} \\
       --pseudobulk-input ${pseudobulk_input} --output-dir trajectory --config ${pipeline_config} \\
-      --template ${report_template} --project-root .
+      --template ${report_template} --project-root . --tissue ${params.tissue ?: 'blood'}
     """
 
     stub:
@@ -135,7 +168,7 @@ process ANALYSE_CELL_TYPE_DE_DIAGNOSTICS {
     publishDir "${params.outdir}/analysis/per_type", mode: 'copy', overwrite: true,
         saveAs: { filename ->
             filename.startsWith('diagnostics/')
-                ? "${slug}/differential_expression/${filename.substring('diagnostics/'.length())}"
+                ? "${params.tissue ?: 'blood'}-${slug}/differential_expression/${filename.substring('diagnostics/'.length())}"
                 : null
         }
 
@@ -149,6 +182,8 @@ process ANALYSE_CELL_TYPE_DE_DIAGNOSTICS {
 
     script:
     """
+    export NUMBA_CACHE_DIR="\$PWD/numba_cache"
+    mkdir -p "\$NUMBA_CACHE_DIR"
     PBMC_GO_ENRICHMENT_DATA_DIR="\$PWD/${go_enrichment_data}" pbmc-de-diagnostics \\
       --result-dir result --output-dir diagnostics --config ${pipeline_config}
     """
@@ -168,7 +203,9 @@ process RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS {
     tag { slug }
     publishDir "${params.outdir}/analysis/per_type", mode: 'copy', overwrite: true,
         saveAs: { filename ->
-            filename.startsWith("${slug}/differential_expression/") ? filename : null
+            filename.startsWith("${slug}/differential_expression/")
+                ? "${params.tissue ?: 'blood'}-${slug}/differential_expression/${filename.substring((slug + '/differential_expression/').length())}"
+                : null
         }
 
     input:

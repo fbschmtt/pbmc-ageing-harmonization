@@ -5,6 +5,7 @@ import type { FractionAgeEstimate } from './FractionAgePlot'
 function row(group: string, fraction: number | null, samples: number): FractionAgeEstimate {
   return {
     cellType: 'A',
+    tissue: 'pbmc',
     denominator: 'l1_parent',
     referenceBin: '20-30',
     ageBin: '20-30',

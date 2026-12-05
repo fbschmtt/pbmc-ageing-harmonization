@@ -28,7 +28,7 @@ def prepare_project(project: Path) -> None:
     settings['merge']['single_cell']['enabled'] = False
     (project / 'config/pipeline.json').write_text(json.dumps(settings))
     (project / settings['studies_config']).write_text(json.dumps({
-        'studies': {'fixture': {'input': 'input.h5ad', 'annotation': {'method': 'existing'}}},
+        'studies': {'fixture': {'input': 'input.h5ad', 'tissue': 'blood', 'annotation': {'method': 'existing'}}},
     }))
 
 

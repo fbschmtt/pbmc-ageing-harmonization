@@ -4,6 +4,7 @@ import { clipForestInterval, fractionForestAxis } from './fractionForestPlot'
 
 const coefficient = (overrides: Partial<FractionCoefficient>): FractionCoefficient => ({
   cellType: 'T cell',
+  tissue: 'pbmc',
   parent: 'T cell',
   study: 'study-a',
   covariate: 'age',

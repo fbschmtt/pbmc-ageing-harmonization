@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 from .logging_utils import configure_logging
@@ -12,12 +13,14 @@ def generate_integration_benchmark_report(
     *, root: Path, input_path: Path, run_report: Path, output_dir: Path,
     template_path: Path | None = None,
 ) -> Path:
+    report = json.loads(run_report.read_text())
+    tissue = str(report.get("tissue", "tissue")).replace("_", " ").title()
     return render_notebook(
         template_path=template_path or root / "reports/integration_benchmark_report.py",
         output_dir=output_dir, project_root=root,
         environment={"INTEGRATION_BENCHMARK_H5AD": str(input_path.resolve()),
                      "INTEGRATION_BENCHMARK_REPORT": str(run_report.resolve())},
-        title="Integration benchmark | PBMC ageing",
+        title=f"{tissue} integration benchmark | PBMC ageing",
     )
 
 

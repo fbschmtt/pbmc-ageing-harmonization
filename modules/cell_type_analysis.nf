@@ -8,23 +8,29 @@ process SPLIT_CELL_TYPES {
         }
 
     input:
-    path merged_input
-    path pipeline_config
+    tuple val(tissue), path(merged_input), path(pipeline_config), val(split_by), val(slug_prefix)
 
     output:
-    path 'cell_types/*.h5ad', emit: cells
-    path 'cell_types.json', emit: manifest
+    tuple val(tissue), path('cell_types/*.h5ad'), path('cell_types.json'), emit: split
 
     script:
     """
-    pbmc-cell-type split --input ${merged_input} --output-dir cell_types --manifest cell_types.json --config ${pipeline_config}
+    pbmc-cell-type split --input ${merged_input} --output-dir cell_types --manifest cell_types.json \\
+      --config ${pipeline_config} --tissue ${tissue} --split-by ${split_by} --slug-prefix '${slug_prefix}'
     """
 
     stub:
+    def test_types = ['test-type', 'failed-type'].collect { slug -> "${slug_prefix}${slug}" }
+    def test_files = test_types.collect { slug -> "cell_types/${slug}.h5ad" }.join(' ')
+    def test_manifest = groovy.json.JsonOutput.toJson([
+        cell_types: test_types.collect { slug ->
+            [slug: slug, cell_type: slug.endsWith('test-type') ? 'Test type' : 'Failed type']
+        },
+    ]).replace("'", "'\"'\"'")
     """
     mkdir cell_types
-    touch cell_types/test-type.h5ad cell_types/failed-type.h5ad
-    printf '%s\n' '{"cell_types":[{"slug":"test-type","cell_type":"Test type"},{"slug":"failed-type","cell_type":"Failed type"}]}' > cell_types.json
+    touch ${test_files}
+    printf '%s\n' '${test_manifest}' > cell_types.json
     """
 }
 
@@ -35,16 +41,16 @@ process ANALYSE_CELL_TYPE {
         saveAs: { filename -> "${slug}/analysis/${filename.tokenize('/').last()}" }
 
     input:
-    tuple val(slug), path(primitive)
-    path pipeline_config
+    tuple val(tissue), val(slug), path(primitive), val(split_by), path(pipeline_config)
 
     output:
-    tuple val(slug), path("${slug}/*"), emit: analysis
+    tuple val(tissue), val(slug), path("${slug}/*"), emit: analysis
 
     script:
     """
     mkdir -p ${slug}
-    pbmc-cell-type analyse --input ${primitive} --output-dir ${slug} --config ${pipeline_config}
+    pbmc-cell-type analyse --input ${primitive} --output-dir ${slug} --config ${pipeline_config} \\
+      --tissue ${tissue} --split-by ${split_by}
     """
 
     stub:
@@ -61,12 +67,19 @@ workflow ANALYSE_EXISTING_CELL_TYPE_SPLITS {
     take:
     primitives
     pipeline_config
+    tissue
+    split_by
 
     main:
-    ANALYSE_CELL_TYPE(primitives, pipeline_config)
+    def inputs = primitives.map { slug, primitive -> tuple(tissue, slug, primitive, split_by) }
+        .combine(pipeline_config)
+        .map { current_tissue, slug, primitive, current_split_by, config ->
+            tuple(current_tissue, slug, primitive, current_split_by, config)
+        }
+    ANALYSE_CELL_TYPE(inputs)
 
     emit:
-    primitives.join(ANALYSE_CELL_TYPE.out.analysis)
+    primitives.join(ANALYSE_CELL_TYPE.out.analysis.map { _tissue, slug, directory -> tuple(slug, directory) })
 }
 
 workflow RENDER_CELL_TYPE_REPORTS {
@@ -74,12 +87,17 @@ workflow RENDER_CELL_TYPE_REPORTS {
     report_inputs
     pipeline_config
     report_template
+    tissue
 
     main:
-    RENDER_CELL_TYPE_REPORT(report_inputs, pipeline_config, report_template)
+    def inputs = report_inputs.combine(pipeline_config).combine(report_template)
+        .map { slug, primitive, analysis_files, has_merged_de, merged_de_input, config, template ->
+            tuple(tissue, slug, primitive, analysis_files, has_merged_de, merged_de_input, config, template)
+        }
+    RENDER_CELL_TYPE_REPORT(inputs)
 
     emit:
-    RENDER_CELL_TYPE_REPORT.out
+    RENDER_CELL_TYPE_REPORT.out.map { _tissue, slug, directory -> tuple(slug, directory) }
 }
 
 process RENDER_CELL_TYPE_REPORT {
@@ -89,13 +107,12 @@ process RENDER_CELL_TYPE_REPORT {
         saveAs: { filename -> "${filename}/analysis" }
 
     input:
-    tuple val(slug), path(primitive), path(analysis_files, stageAs: 'analysis_result/*'),
-        val(has_merged_de), path(merged_de_input, stageAs: 'merged_de_input')
-    path pipeline_config
-    path report_template
+    tuple val(tissue), val(slug), path(primitive), path(analysis_files, stageAs: 'analysis_result/*'),
+        val(has_merged_de), path(merged_de_input, stageAs: 'merged_de_input'),
+        path(pipeline_config), path(report_template)
 
     output:
-    path "${slug}"
+    tuple val(tissue), val(slug), path("${slug}")
 
     script:
     """
@@ -106,7 +123,7 @@ process RENDER_CELL_TYPE_REPORT {
       cp merged_de_input differential_expression/merged.csv
     fi
     pbmc-cell-type-report --input ${primitive} --analysis ${slug}/analysis.h5ad \\
-      --output-dir ${slug} --template ${report_template} --config ${pipeline_config}
+      --output-dir ${slug} --template ${report_template} --config ${pipeline_config} --tissue ${tissue}
     """
 
     stub:
@@ -129,16 +146,11 @@ process WRITE_CELL_TYPE_MANIFEST {
     publishDir "${params.outdir}/analysis/per_type", mode: 'copy', overwrite: true
 
     input:
-    path report_dirs
-    path split_manifest
-    val analysed_slugs
-    val selected_slugs
-    path merged_input
-    path pipeline_config
-    path models
+    tuple val(tissue), path(report_dirs), path(split_manifest), val(analysed_slugs),
+        val(selected_slugs), path(merged_input), path(pipeline_config), path(models)
 
     output:
-    path 'cell_type_manifest.json'
+    tuple val(tissue), path("cell_type_manifest_${tissue}.json")
 
     script:
     def analysed_args = analysed_slugs
@@ -147,19 +159,21 @@ process WRITE_CELL_TYPE_MANIFEST {
     def selected_args = selected_slugs
         ? selected_slugs.collect { slug -> "--selected-slug ${slug}" }.join(' ')
         : ''
+    def model_args = models ? "--model ${models}" : ''
     """
-    pbmc-cell-type-manifest --input ${merged_input} --config ${pipeline_config} --model ${models} \\
+    pbmc-cell-type-manifest --input ${merged_input} --config ${pipeline_config} ${model_args} \\
       --split-manifest ${split_manifest} ${analysed_args} ${selected_args} \\
-      --report-dir ${report_dirs} --output cell_type_manifest.json
+      --report-dir ${report_dirs} --tissue ${tissue} --output cell_type_manifest_${tissue}.json
     """
 
     stub:
     def analysed_args = analysed_slugs.collect { slug -> "--analysed-slug ${slug}" }.join(' ')
     def selected_args = selected_slugs.collect { slug -> "--selected-slug ${slug}" }.join(' ')
+    def model_args = models ? "--model ${models}" : ''
     """
     python3 ${params.project_dir}/src/pbmc_pipeline/cell_type_manifest.py \
-      --input ${merged_input} --config ${pipeline_config} --model ${models} \
+      --input ${merged_input} --config ${pipeline_config} ${model_args} \
       --split-manifest ${split_manifest} ${analysed_args} ${selected_args} \
-      --report-dir ${report_dirs} --output cell_type_manifest.json
+      --report-dir ${report_dirs} --tissue ${tissue} --output cell_type_manifest_${tissue}.json
     """
 }

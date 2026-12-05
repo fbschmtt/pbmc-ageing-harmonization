@@ -1,4 +1,5 @@
 process SELECT_PROFILE_GENES {
+    container params.python_image
     tag { slug }
     errorStrategy 'ignore'
 
@@ -22,6 +23,7 @@ process SELECT_PROFILE_GENES {
 }
 
 process PREPARE_GENE_PROFILE_MODEL {
+    container params.python_image
     tag { slug }
     errorStrategy 'ignore'
     maxForks 2
@@ -49,11 +51,17 @@ process PREPARE_GENE_PROFILE_MODEL {
 }
 
 process FIT_GENE_PROFILE {
+    container params.python_image
     tag { "${slug}/${gene_slug}" }
     errorStrategy 'ignore'
     maxForks 2
     publishDir { params.gene_profile_output ?: "${params.outdir}/analysis/per_gene" }, mode: 'copy', overwrite: true,
-        saveAs: { filename -> filename.startsWith('profiles/') ? filename.substring('profiles/'.length()) : null }
+        saveAs: { filename ->
+            if (!filename.startsWith('profiles/')) return null
+            def relative = filename.substring('profiles/'.length())
+            def prefix = "${params.tissue ?: 'blood'}-"
+            relative.startsWith(prefix) ? relative : "${prefix}${relative}"
+        }
 
     input:
     path pseudobulk_input
@@ -83,10 +91,16 @@ process FIT_GENE_PROFILE {
 }
 
 process RENDER_GENE_PROFILE {
+    container params.python_image
     tag { "${slug}/${gene_slug}" }
     errorStrategy 'ignore'
     publishDir { params.gene_profile_output ?: "${params.outdir}/analysis/per_gene" }, mode: 'copy', overwrite: true,
-        saveAs: { filename -> filename.startsWith('profiles/') ? filename.substring('profiles/'.length()) : null }
+        saveAs: { filename ->
+            if (!filename.startsWith('profiles/')) return null
+            def relative = filename.substring('profiles/'.length())
+            def prefix = "${params.tissue ?: 'blood'}-"
+            relative.startsWith(prefix) ? relative : "${prefix}${relative}"
+        }
 
     input:
     tuple val(slug), val(cell_type), val(gene_slug), path(profile_files, stageAs: 'prepared/*')
@@ -116,9 +130,11 @@ process RENDER_GENE_PROFILE {
 }
 
 process COLLECT_PROFILE_DE_CONTEXT {
+    container params.python_image
     errorStrategy 'ignore'
     input:
     path result_dirs, stageAs: 'results/*'
+    path pipeline_config
 
     output:
     path 'current_de', emit: context

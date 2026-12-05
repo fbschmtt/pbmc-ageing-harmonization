@@ -20,13 +20,23 @@ async function fixture() {
   await mkdir(join(root, 'data'))
   const combined = join(input, '../combined/trajectory')
   await writeCrossTypeFixture(combined)
-  return { input, output, combined, root, cells: [{ label: 'CD14 monocyte' }, { label: 'Naive CD4 T cell' }] }
+  return {
+    input,
+    output,
+    combined,
+    root,
+    cells: [
+      { id: 'cd14-monocyte', label: 'CD14 monocyte', tissue: 'pbmc' },
+      { id: 'naive-cd4-t-cell', label: 'Naive CD4 T cell', tissue: 'pbmc' },
+    ],
+  }
 }
 it('exports named aggregate tables with lazy gene details and preserves signed effects', async () => {
   const { input, output, root, cells } = await fixture()
   await exportCrossType(input, output, cells)
   const index = JSON.parse(await readFile(join(root, 'data/cross-type-index.json'), 'utf8'))
   expect(index.genes[0]).toEqual({ gene: 'GENE1', significant: 2, tested: 2 })
+  expect(index.cellTypeIds['CD14 monocyte']).toBe('cd14-monocyte')
   const bucket = JSON.parse(
     await readFile(join(root, 'data', index.geneBuckets[geneBucket('GENE1')]), 'utf8'),
   )

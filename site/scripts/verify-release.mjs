@@ -60,8 +60,7 @@ export async function verifyRelease(directory) {
         ? await hashFile(path, (bytesRead) =>
             progress(`Still hashing ${asset.path} (${(bytesRead / 1024 / 1024).toFixed(1)} MiB read)`),
           )
-        : createHash('sha256').update(bytes).digest('hex')) !==
-        asset.sha256
+        : createHash('sha256').update(bytes).digest('hex')) !== asset.sha256
     )
       throw new Error(`Asset checksum mismatch: ${asset.path}`)
     if (asset.gzipPath !== undefined) {
@@ -96,27 +95,37 @@ export async function verifyRelease(directory) {
       continue
     }
     if (asset.kind === 'single_cell_image') {
-      if (!/^single-cell-images\/[a-f0-9]{64}\.png$/.test(asset.path) ||
-          asset.path !== `single-cell-images/${asset.sha256}.png` ||
-          !bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')))
+      if (
+        !/^single-cell-images\/[a-f0-9]{64}\.png$/.test(asset.path) ||
+        asset.path !== `single-cell-images/${asset.sha256}.png` ||
+        !bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))
+      )
         throw new Error(`Invalid single-cell figure: ${asset.path}`)
       continue
     }
     if (asset.kind === 'de_download') {
-      if (!asset.path.startsWith('de-downloads/') || !(asset.path.endsWith('.csv') || asset.path.endsWith('.csv.gz')))
+      if (
+        !asset.path.startsWith('de-downloads/') ||
+        !(asset.path.endsWith('.csv') || asset.path.endsWith('.csv.gz'))
+      )
         throw new Error(`Invalid combined-model download: ${asset.path}`)
       if (asset.path.endsWith('.gz')) gunzipSync(bytes)
       continue
     }
     if (asset.kind === 'de_preview') {
-      if (!asset.path.startsWith('de-previews/') || !asset.path.endsWith('.svg') ||
-          !bytes.toString('utf8').startsWith('<svg xmlns="http://www.w3.org/2000/svg"'))
+      if (
+        !asset.path.startsWith('de-previews/') ||
+        !asset.path.endsWith('.svg') ||
+        !bytes.toString('utf8').startsWith('<svg xmlns="http://www.w3.org/2000/svg"')
+      )
         throw new Error(`Invalid differential-expression preview: ${asset.path}`)
       continue
     }
     if (asset.kind === 'trajectory_preview') {
-      if (asset.path !== 'pipeline-trajectory-preview.svg' ||
-          !bytes.toString('utf8').startsWith('<svg xmlns="http://www.w3.org/2000/svg"'))
+      if (
+        asset.path !== 'pipeline-trajectory-preview.svg' ||
+        !bytes.toString('utf8').startsWith('<svg xmlns="http://www.w3.org/2000/svg"')
+      )
         throw new Error('Invalid trajectory map preview image')
       continue
     }
@@ -144,10 +153,22 @@ export async function verifyRelease(directory) {
     const ids = new Set()
     for (const cell of singleCellIndex.cellTypes) {
       const details = parsed.get(cell.path)
-      if (ids.has(cell.id) || cell.path !== `single-cell/${cell.id}.json` || !details || details.cellType !== cell.label)
+      if (
+        ids.has(cell.id) ||
+        cell.path !== `single-cell/${cell.id}.json` ||
+        !details ||
+        details.cellType !== cell.label
+      )
         throw new Error(`Invalid single-cell reference: ${cell.id}`)
-      for (const image of [details.image, details.ageDeImage, ...(details.fractionDetails || []).map((d) => d.image)].filter(Boolean)) {
-        if (image.startsWith('single-cell-images/') && !manifest.assets.some((asset) => asset.path === image && asset.kind === 'single_cell_image'))
+      for (const image of [
+        details.image,
+        details.ageDeImage,
+        ...(details.fractionDetails || []).map((d) => d.image),
+      ].filter(Boolean)) {
+        if (
+          image.startsWith('single-cell-images/') &&
+          !manifest.assets.some((asset) => asset.path === image && asset.kind === 'single_cell_image')
+        )
           throw new Error(`Missing single-cell figure: ${image}`)
       }
       ids.add(cell.id)
@@ -164,9 +185,12 @@ export async function verifyRelease(directory) {
     const clockIds = new Set()
     if (clockAsset?.kind !== 'clock') throw new Error('Invalid clock index asset')
     for (const cell of clocks.cellTypes) {
-      if (clockIds.has(cell.id) || (cell.scope === 'cross_cell_type'
-        ? cell.id !== 'cross-cell-type-mean'
-        : !de.cellTypes.some((item) => item.id === cell.id && item.label === cell.label)))
+      if (
+        clockIds.has(cell.id) ||
+        (cell.scope === 'cross_cell_type'
+          ? cell.id !== 'cross-cell-type-mean'
+          : !de.cellTypes.some((item) => item.id === cell.id && item.label === cell.label))
+      )
         throw new Error('Clock results reference an unknown cell type')
       clockIds.add(cell.id)
       const methodIds = new Set()
@@ -174,8 +198,14 @@ export async function verifyRelease(directory) {
         const expectedPath = clockModelAssetPath(cell.id, method.id)
         const modelAsset = manifest.assets.find((asset) => asset.path === method.asset)
         const model = parsed.get(method.asset)
-        if (methodIds.has(method.id) || method.asset !== expectedPath || modelAsset?.kind !== 'clockModel' ||
-            !model || model.cellTypeId !== cell.id || model.methodId !== method.id)
+        if (
+          methodIds.has(method.id) ||
+          method.asset !== expectedPath ||
+          modelAsset?.kind !== 'clockModel' ||
+          !model ||
+          model.cellTypeId !== cell.id ||
+          model.methodId !== method.id
+        )
           throw new Error(`Clock results reference an invalid model: ${cell.id}/${method.id}`)
         methodIds.add(method.id)
         referencedModels.add(method.asset)
@@ -184,12 +214,13 @@ export async function verifyRelease(directory) {
     if (manifest.assets.some((asset) => asset.kind === 'clockModel' && !referencedModels.has(asset.path)))
       throw new Error('Unreferenced clock model asset')
   }
-  const labels = new Set(),
-    ids = new Set()
+  const ids = new Set()
+  const cellTypeIdentities = new Set(
+    de.cellTypes.map((cell) => `${cell.tissue === 'brain' ? 'brain' : 'blood'}::${cell.label}`),
+  )
   for (const cell of de.cellTypes) {
-    if (ids.has(cell.id) || labels.has(cell.label)) throw new Error('Duplicate cell type ID or label')
+    if (ids.has(cell.id)) throw new Error('Duplicate cell type ID')
     ids.add(cell.id)
-    labels.add(cell.label)
     if (cell.previewAsset && !seen.has(cell.previewAsset))
       throw new Error(`Missing differential-expression preview: ${cell.previewAsset}`)
     if (new Set(cell.models.map((model) => model.id)).size !== cell.models.length)
@@ -252,8 +283,13 @@ export async function verifyRelease(directory) {
     }
   }
   for (const [path, value] of parsed) {
-    if ((path === 'pipeline-trajectory-index.json' || path.startsWith('trajectory-details/')) &&
-        value.records.some((record) => !labels.has(record.cellType)))
+    if (
+      (path === 'pipeline-trajectory-index.json' || path.startsWith('trajectory-details/')) &&
+      value.records.some(
+        (record) =>
+          !cellTypeIdentities.has(`${record.tissue === 'brain' ? 'brain' : 'blood'}::${record.cellType}`),
+      )
+    )
       throw new Error('Trajectory references an unknown cell type')
   }
   const crossType = parsed.get('cross-type-index.json')
@@ -263,11 +299,21 @@ export async function verifyRelease(directory) {
       if (!parsed.has(target)) throw new Error(`Missing cross-type gene chunk: ${target}`)
     for (const row of crossType.genes) {
       const detail = parsed.get(crossType.geneBuckets[geneBucket(row.gene)])?.genes[row.gene]
-      if (!detail || detail.records.some((record) => !labels.has(record.cellType) || !crossType.cellTypes.includes(record.cellType)) ||
-          row.tested !== detail.records.filter((record) => record.tested).length ||
-          row.significant !== detail.records.filter((record) => record.significant).length ||
-          detail.records.some((record) => record.significant !== (record.padj !== null && record.padj < crossType.deFdr) ||
-            record.clusterSignificant !== (record.padj !== null && record.padj <= crossType.clusterFdr)))
+      if (
+        !detail ||
+        detail.records.some(
+          (record) =>
+            !crossType.cellTypes.includes(record.cellType) ||
+            !ids.has(crossType.cellTypeIds[record.cellType]),
+        ) ||
+        row.tested !== detail.records.filter((record) => record.tested).length ||
+        row.significant !== detail.records.filter((record) => record.significant).length ||
+        detail.records.some(
+          (record) =>
+            record.significant !== (record.padj !== null && record.padj < crossType.deFdr) ||
+            record.clusterSignificant !== (record.padj !== null && record.padj <= crossType.clusterFdr),
+        )
+      )
         throw new Error(`Cross-type summary disagrees with gene results: ${row.gene}`)
     }
     const genes = new Set(crossType.genes.map((row) => row.gene))
@@ -284,7 +330,10 @@ export async function verifyRelease(directory) {
       ...composition.coefficients,
       ...composition.ageEstimates,
       ...composition.ageStatus,
-    ].some((record) => !labels.has(record.cellType))
+    ].some(
+      (record) =>
+        !cellTypeIdentities.has(`${record.tissue === 'brain' ? 'brain' : 'blood'}::${record.cellType}`),
+    )
   )
     throw new Error('Composition references an unknown cell type')
   console.log(`Validated release ${manifest.releaseId}: ${seen.size} assets`)

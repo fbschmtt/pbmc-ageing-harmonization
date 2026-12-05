@@ -37,12 +37,12 @@ ANALYSIS_PROCESSES = frozenset({
 })
 CORE_PROCESSES = frozenset({
     'PREPARE_CELLS',
-    'HARMONIZE',
-    'PSEUDOBULK',
+    'VALIDATE_SHARDS',
+    'INGEST_STUDY_SHARDS',
     'MERGE_PSEUDOBULKS',
     'MERGE_SINGLE_CELLS',
     'WRITE_RUN_MANIFEST',
-    'RENDER_STUDY_QC',
+    'RENDER_STUDY_QC_SHARDS',
     'RENDER_MERGE_QC',
 })
 
@@ -85,7 +85,8 @@ def _same_file(source: Path, published: Path) -> None:
         raise ValueError(f'Published artifact differs from current task: {published}')
 
 
-def check_gene_profiles(tasks: list[dict], outdir: Path, *, planted_gene: bool = True) -> int:
+def check_gene_profiles(tasks: list[dict], outdir: Path, *, planted_gene: bool = True,
+                        tissue: str = 'blood') -> int:
     requests = {}
     for slug, task in task_index(tasks, 'SELECT_PROFILE_GENES').items():
         path = Path(task['workdir']) / 'genes.tsv'
@@ -124,7 +125,8 @@ def check_gene_profiles(tasks: list[dict], outdir: Path, *, planted_gene: bool =
         ):
             directory = Path(stages[name][key]['workdir']) / 'profiles' / key
             for filename in files:
-                _same_file(directory / filename, outdir / 'analysis/per_gene' / key / filename)
+                published_slug = f'{tissue}-{key}'
+                _same_file(directory / filename, outdir / 'analysis/per_gene' / published_slug / filename)
             if name == 'FIT_GENE_PROFILE':
                 document = json.loads((directory / 'fit_summary.json').read_text())
                 if (document.get('cell_type'), document.get('gene')) != (cell_type, gene):
@@ -132,19 +134,61 @@ def check_gene_profiles(tasks: list[dict], outdir: Path, *, planted_gene: bool =
     return len(requests)
 
 
-def check_inventory(outdir: Path, *, mode: str, cell_types: str, clock_cell_type: str) -> None:
+def check_cell_type_selections(tasks: list[dict], selected: set[str], *, default_tissue: str) -> None:
+    """Check per-tissue analysis tasks against current manifests and requested default-tissue types."""
+    manifests = [task for task in tasks if task_identity(task)[0] == 'WRITE_CELL_TYPE_MANIFEST']
+    if not manifests:
+        raise ValueError('No current tissue-specific cell-type manifests were produced')
+
+    expected_by_tissue: dict[str, set[str]] = {}
+    for task in manifests:
+        matches = list(Path(task['workdir']).glob('cell_type_manifest_*.json'))
+        if len(matches) != 1:
+            raise ValueError(f'Expected one tissue manifest in {task["workdir"]}, found {len(matches)}')
+        manifest = json.loads(matches[0].read_text())
+        tissue = str(manifest.get('tissue', ''))
+        if not tissue or tissue in expected_by_tissue:
+            raise ValueError(f'Missing or duplicate tissue in current cell-type manifests: {tissue!r}')
+        if manifest.get('status') != 'complete':
+            raise ValueError(f'Incomplete cell-type manifest for {tissue}: {manifest.get("status")}')
+        records = [*manifest.get('cell_types', []), *manifest.get('failed_cell_types', [])]
+        expected_by_tissue[tissue] = {str(record['slug']) for record in records}
+
+    if default_tissue not in expected_by_tissue:
+        raise ValueError(f'No current cell-type manifest for default tissue {default_tissue!r}')
+    if selected != expected_by_tissue[default_tissue]:
+        raise ValueError(
+            f'{default_tissue} cell-type manifest differs from requested selection: '
+            f'expected={sorted(selected)}, manifest={sorted(expected_by_tissue[default_tissue])}'
+        )
+
+    for process in ('ANALYSE_CELL_TYPE', 'RENDER_CELL_TYPE_REPORT'):
+        actual = set(task_index(tasks, process))
+        expected = set().union(*expected_by_tissue.values())
+        if actual != expected:
+            raise ValueError(f'{process} selection differs: expected={sorted(expected)}, actual={sorted(actual)}')
+
+
+def check_inventory(outdir: Path, *, mode: str, cell_types: str, clock_cell_type: str,
+                    config_path: Path = Path('config/pipeline.json')) -> None:
     summary = json.loads((outdir / 'workflow_summary.json').read_text())
     tasks = require_branches(summary, mode)
     for task in tasks:
         if (Path(task['workdir']) / '.exitcode').read_text().strip() != '0':
             raise ValueError(f'Task exit code disagrees with trace: {task["name"]}')
     selected = {value.strip() for value in cell_types.split(',') if value.strip()}
-    for process, expected in (('ANALYSE_CELL_TYPE', selected), ('RENDER_CELL_TYPE_REPORT', selected),
-                              ('FIT_AGE_CLOCK', {clock_cell_type}), ('RENDER_AGE_CLOCK', {clock_cell_type})):
+    pipeline = json.loads(config_path.read_text())
+    default_tissue = str(pipeline['default_tissue'])
+    selected_slugs = {value if value.startswith(f'{default_tissue}-') else f'{default_tissue}-{value}'
+                      for value in selected}
+    check_cell_type_selections(tasks, selected_slugs, default_tissue=default_tissue)
+    clock_slug = (clock_cell_type if clock_cell_type.startswith(f'{default_tissue}-')
+                  else f'{default_tissue}-{clock_cell_type}')
+    for process, expected in (('FIT_AGE_CLOCK', {clock_slug}), ('RENDER_AGE_CLOCK', {clock_slug})):
         actual = set(task_index(tasks, process))
         if not expected or actual != expected:
             raise ValueError(f'{process} selection differs: expected={sorted(expected)}, actual={sorted(actual)}')
-    count = check_gene_profiles(tasks, outdir)
+    count = check_gene_profiles(tasks, outdir, tissue=default_tissue)
     # Benchmark task count is configuration-dependent; never pin the whole graph's task total.
     counts = Counter(task_identity(task)[0] for task in tasks)
     print(f'Current workflow inventory passed ({mode}): {len(tasks)} successful tasks, '
@@ -157,8 +201,10 @@ def main() -> None:
     parser.add_argument('--mode', choices=('full', 'analysis'), default='full')
     parser.add_argument('--cell-types', required=True)
     parser.add_argument('--clock-cell-type', default='cd14-monocyte')
+    parser.add_argument('--config', type=Path, default=Path('config/pipeline.json'))
     args = parser.parse_args()
-    check_inventory(args.outdir, mode=args.mode, cell_types=args.cell_types, clock_cell_type=args.clock_cell_type)
+    check_inventory(args.outdir, mode=args.mode, cell_types=args.cell_types,
+                    clock_cell_type=args.clock_cell_type, config_path=args.config)
 
 
 if __name__ == '__main__':

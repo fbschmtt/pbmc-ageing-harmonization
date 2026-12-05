@@ -30,7 +30,12 @@ export async function exportCrossType(input, output, cellTypes) {
     throw error
   }
   const metadata = parseTrajectoryMetadata(await readFile(join(directory, 'analysis_metadata.json'), 'utf8'))
-  const known = new Set(cellTypes.map((cell) => cell.label))
+  const known = new Set(
+    cellTypes.flatMap((cell) => {
+      const tissue = cell.tissue === 'brain' ? 'brain' : 'blood'
+      return [cell.label, `${tissue}::${cell.label}`]
+    }),
+  )
   const genes = await table(directory, 'gene_recurrence.csv', [
     'gene',
     'n_cell_types_tested',
@@ -119,12 +124,21 @@ export async function exportCrossType(input, output, cellTypes) {
     await writeFile(join(target, path), JSON.stringify({ schemaVersion: 1, genes: data }))
   }
   const types = [...new Set(records.map((row) => row.cell_type))].sort()
+  const idsByType = Object.fromEntries(
+    cellTypes.map((cell) => [
+      types.includes(`${cell.tissue === 'brain' ? 'brain' : 'blood'}::${cell.label}`)
+        ? `${cell.tissue === 'brain' ? 'brain' : 'blood'}::${cell.label}`
+        : cell.label,
+      cell.id,
+    ]),
+  )
   const exclusions = Object.entries(metadata.cell_types_excluded_from_cross_cell_type_analysis || {}).map(
     ([cellType, reason]) => ({ cellType, reason }),
   )
   const index = {
     schemaVersion: 1,
     cellTypes: types,
+    cellTypeIds: idsByType,
     genes: summaries,
     geneBuckets,
     deFdr: metadata.de_fdr_threshold,

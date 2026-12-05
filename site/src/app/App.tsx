@@ -1,4 +1,4 @@
-import { useEffect, useReducer } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 import type { PathwaySet } from '../data/pathways'
 import { CrossTypePage } from '../features/crossType/CrossTypePage'
 import { DifferentialPage } from '../features/differential/DifferentialPage'
@@ -22,6 +22,7 @@ import { initialCell } from '../features/differential/differentialView'
 
 export function App() {
   const [session, dispatch] = useReducer(atlasSessionReducer, initialAtlasSession)
+  const [datasetTissue, setDatasetTissue] = useState('all')
   useEffect(() => {
     let active = true
     loadDifferential()
@@ -50,8 +51,13 @@ export function App() {
     pathwayError,
     extraError,
   } = useSiteData(page, dispatch, session)
+  const datasetTissues = [...new Set((release?.context?.studies ?? []).map((study) => study.tissue || 'other'))].sort()
+  const selectedDatasetTissue = datasetTissues.includes(datasetTissue)
+    ? datasetTissue
+    : datasetTissues[0] ?? 'all'
   const syntheticRelease =
-    release?.analysis?.syntheticTestData === true || release?.inventory?.some((item) => item.syntheticTestData === true)
+    release?.analysis?.syntheticTestData === true ||
+    release?.inventory?.some((item) => item.syntheticTestData === true)
   const updateHighlightGenes = (value: string) => dispatch({ type: 'editGeneSet', value })
   const selectPathway = (pathway: PathwaySet) => dispatch({ type: 'selectPathway', pathway })
   const activePathway = pathwaySets.find((pathway) => pathway.id === session.activePathwayId) ?? null
@@ -80,7 +86,11 @@ export function App() {
   }
   const openGenePair = (gene: string, cellType: string) => {
     dispatch({ type: 'selectGene', gene, cellType })
-    dispatch({ type: 'setProfile', tab: 'gene', state: { ...session.geneProfile, gene, cellType, selectedId: null } })
+    dispatch({
+      type: 'setProfile',
+      tab: 'gene',
+      state: { ...session.geneProfile, gene, cellType, selectedId: null },
+    })
     navigate('genes')
   }
   const openCellType = (cellType: string) => {
@@ -105,9 +115,9 @@ export function App() {
     <main className={`atlas-main ${page === 'trajectories' ? 'is-trajectory-page' : ''}`}>
       <header className="site-header">
         <button className="brand" onClick={() => navigate('overview')}>
-          <span className="brand-mark">B</span>
+          <span className="brand-mark">T</span>
           <span>
-            Blood Ageing
+            Tissue Ageing
             <br />
             Explorer
           </span>
@@ -115,13 +125,40 @@ export function App() {
         <nav className="site-nav" aria-label="Primary navigation">
           {navigationItems.map((item) => {
             if ('pages' in item) {
-              return <NavigationMenu key={item.id} label={item.label} pages={item.pages} page={page} navigate={navigate} />
+              return (
+                <NavigationMenu
+                  key={item.id}
+                  label={item.label}
+                  pages={item.pages}
+                  page={page}
+                  navigate={navigate}
+                />
+              )
+            }
+            if (item.id === 'datasets') {
+              const tissueLabel = (tissue: string) =>
+                tissue.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
+              return (
+                <NavigationMenu
+                  key={item.id}
+                  label={item.label}
+                  pages={[]}
+                  page={page}
+                  navigate={navigate}
+                  active={page === 'datasets'}
+                  selectedOption={selectedDatasetTissue}
+                  onSelectOption={setDatasetTissue}
+                  options={datasetTissues.map((tissue) => ({ id: tissue, label: tissueLabel(tissue) }))}
+                />
+              )
             }
             return (
               <button
                 key={item.id}
                 onClick={() => navigate(item.id)}
-                className={page === item.id || (item.id === 'pathways' && page === 'geneTypeMatrix') ? 'active' : ''}
+                className={
+                  page === item.id || (item.id === 'pathways' && page === 'geneTypeMatrix') ? 'active' : ''
+                }
               >
                 {item.label}
               </button>
@@ -129,13 +166,11 @@ export function App() {
           })}
         </nav>
       </header>
-      {annotationError &&
-        annotationError !== 'unavailable' &&
-        ['genes', 'trajectories'].includes(page) && (
-          <p role="status">
-            Gene annotations could not be loaded because the release data is invalid or mismatched.
-          </p>
-        )}
+      {annotationError && annotationError !== 'unavailable' && ['genes', 'trajectories'].includes(page) && (
+        <p role="status">
+          Gene annotations could not be loaded because the release data is invalid or mismatched.
+        </p>
+      )}
       {extraError && <p role="status">Requested trajectory results could not be loaded.</p>}
       {pathwayError &&
         pathwayError !== 'unavailable' &&
@@ -145,12 +180,25 @@ export function App() {
           </p>
         )}
       {page === 'overview' && (
-        <OverviewPage onNavigate={navigate} summary={release?.context?.singleCellSummary} />
+        <OverviewPage
+          onNavigate={navigate}
+          summary={release?.context?.singleCellSummary}
+          brainSummary={release?.context?.brainSingleCellSummary}
+          studies={release?.context?.studies ?? []}
+        />
       )}
-      {page === 'crossType' && <CrossTypePage preferredGene={session.selectedGene}
-        onSelectGene={(gene) => dispatch({ type: 'selectGene', gene })} onOpenGene={openGene}
-        onOpenCellType={(gene, cellType) => { dispatch({ type: 'selectGene', gene, cellType }); navigate('differential') }}
-        onOpenTrajectories={() => navigate('trajectories')} />}
+      {page === 'crossType' && (
+        <CrossTypePage
+          preferredGene={session.selectedGene}
+          onSelectGene={(gene) => dispatch({ type: 'selectGene', gene })}
+          onOpenGene={openGene}
+          onOpenCellType={(gene, cellType) => {
+            dispatch({ type: 'selectGene', gene, cellType })
+            navigate('differential')
+          }}
+          onOpenTrajectories={() => navigate('trajectories')}
+        />
+      )}
       {page === 'differential' && (
         <DifferentialPage
           loadingPreviewPath={loadingPreviewPath}
@@ -185,15 +233,18 @@ export function App() {
                   : 'Loading trajectory data…'}
           </h1>
           {loadError && <p>Trajectory data could not be loaded for this release.</p>}
-          {page === 'trajectories' && release?.assets.some((asset) => asset.kind === 'trajectory_preview') && (
-            <figure className="trajectory-map-loading">
-              <img
-                src={`${import.meta.env.BASE_URL}data/pipeline-trajectory-preview.svg?release=${encodeURIComponent(release.releaseId)}`}
-                alt="Preview of significant age-bin trajectories in the cross-cell-type map"
-              />
-              <figcaption role="status">Preparing the interactive map and its trajectory records…</figcaption>
-            </figure>
-          )}
+          {page === 'trajectories' &&
+            release?.assets.some((asset) => asset.kind === 'trajectory_preview') && (
+              <figure className="trajectory-map-loading">
+                <img
+                  src={`${import.meta.env.BASE_URL}data/pipeline-trajectory-preview.svg?release=${encodeURIComponent(release.releaseId)}`}
+                  alt="Preview of significant age-bin trajectories in the cross-cell-type map"
+                />
+                <figcaption role="status">
+                  Preparing the interactive map and its trajectory records…
+                </figcaption>
+              </figure>
+            )}
         </section>
       )}
       {page === 'trajectories' && trajectoryMap && (
@@ -249,10 +300,18 @@ export function App() {
           }
         />
       )}
-      {page === 'singleCell' && <SingleCellPage preferredCellType={session.selectedCellType}
-        onSelectCellType={(cellType) => dispatch({ type: 'selectCellType', cellType })} />}
+      {page === 'singleCell' && (
+        <SingleCellPage
+          preferredCellType={session.selectedCellType}
+          onSelectCellType={(cellType) => dispatch({ type: 'selectCellType', cellType })}
+        />
+      )}
       {(page === 'datasets' || page === 'modelling') && (
-        <InformationalPage page={page} onNavigate={navigate} />
+        <InformationalPage
+          page={page}
+          onNavigate={navigate}
+          selectedDatasetTissue={selectedDatasetTissue}
+        />
       )}
       {page === 'clock' && (
         <TranscriptomicClockPage
@@ -263,7 +322,7 @@ export function App() {
       {page === 'about' && <InformationalPage page="about" />}
       <footer>
         <div className="footer-branding">
-          <span>Blood Ageing Explorer</span>
+          <span>Tissue Ageing Explorer</span>
           <span>Derived summary statistics · No clinical interpretation</span>
           {syntheticRelease && <span>Synthetic test data · Not biological evidence</span>}
         </div>

@@ -11,14 +11,14 @@ CONTEXTS = {
     "python": [".dockerignore", "docker/python.Dockerfile", "config", "src",
                "pyproject.toml", "requirements.lock", "aifi_models/README"],
     "r": ["docker/r-conversion.Dockerfile", "scripts/convert_rds.R"],
-    "site": [".dockerignore", "docker/site.Dockerfile", "config/studies.json",
+    "site": [".dockerignore", "docker/site.Dockerfile", "config/studies.json", "config/frontend.json",
              "scripts/render_report_index.py", "site"],
 }
 SITE_EXCLUDED = (
     "site/node_modules/", "site/.npm-cache/", "site/.playwright-browsers/",
     "site/dist/", "site/public/data/", "site/data-inputs/", "site/public/pathways/",
 )
-SITE_INCLUDED = {"site/data-inputs/cell-type-hierarchy.json", "site/public/pathways/.gitkeep"}
+SITE_INCLUDED = {"site/public/pathways/.gitkeep"}
 
 
 def context_files(kind: str) -> list[str]:

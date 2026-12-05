@@ -4,6 +4,7 @@ import { absoluteFractionPoints, clipFractionInterval, pointBasedFractionAxis } 
 
 const row = (overrides: Partial<FractionAgeEstimate>): FractionAgeEstimate => ({
   cellType: 'Treg',
+  tissue: 'pbmc',
   denominator: 'l1_parent',
   referenceBin: '20-30',
   referenceMeanFraction: null,

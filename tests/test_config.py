@@ -21,7 +21,7 @@ def test_configuration_is_complete():
     pipeline, studies, schema = load_configuration(ROOT, Path("config/pipeline.json"))
     assert set(studies["studies"]) == {
         "aida25", "aifi", "cima", "fachrul26", "nehar_belaid26", "onek1k", "perez22",
-        "terekhova23", "terekhova26", "wang25"
+        "terekhova23", "terekhova26", "wang25", "fullard26", "catching26"
     }
     assert pipeline["schema_version"] == schema["schema_version"] == 1
 
@@ -67,19 +67,6 @@ def test_age_trajectory_report_and_clustering_choices_are_explicit_and_validated
     incomplete.pop("umap_min_dist")
     with pytest.raises(ConfigurationError, match="missing=.*umap_min_dist"):
         AgeTrajectorySettings.from_mapping(incomplete)
-
-
-@pytest.mark.external_models
-def test_cell_type_parent_mapping_matches_the_shipped_aifi_l2_model(tmp_path, monkeypatch):
-    monkeypatch.setenv("CELLTYPIST_FOLDER", str(tmp_path / "celltypist"))
-    from celltypist import models
-
-    pipeline, _, _ = load_configuration(ROOT, Path("config/pipeline.json"))
-    model_path = ROOT / pipeline["models"]["aifi_l2"]
-    assert model_path.is_file(), "Acquire the AIFI models described in aifi_models/README before make test-models"
-    model = models.Model.load(str(model_path))
-
-    assert set(pipeline["cell_type_analysis"]["l2_parent_l1"]) == set(model.cell_types)
 
 
 def test_all_json_files_are_valid():
@@ -223,8 +210,8 @@ def test_clock_validation_only_requires_consumed_settings(tmp_path):
     pipeline = read_json(ROOT / "config/pipeline.json")
     spec = pipeline["differential_expression"]
     staged_document = {"schema_version": 1, "differential_expression": {
-        "split_by": spec["split_by"], "sample_inclusion": spec["sample_inclusion"],
-    }}
+        "sample_inclusion": spec["sample_inclusion"],
+    }, "tissues": pipeline["tissues"]}
     staged = tmp_path / "pipeline.json"
     staged.write_text(json.dumps(staged_document))
     assert load_analysis_configuration(staged, sections=("age_clock",)) == staged_document

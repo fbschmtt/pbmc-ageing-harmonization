@@ -48,7 +48,8 @@ pipeline = load_analysis_configuration(
 sc.settings.verbosity = 0
 report = read_json(analysis_dir / "report.json")
 adata = sc.read_h5ad(analysis_path)
-cell_type_name = str(primitive.obs["aifi_l2_majority"].iloc[0])
+cell_type_column = str(report.get("cell_type_column", "harmonized_celltype"))
+cell_type_name = str(primitive.obs[cell_type_column].iloc[0])
 site_assets = CellTypeAssets(output_dir, cell_type_name)
 status_label = str(report.get("status", "unknown")).replace("_", " ").title()
 hero_samples = (
@@ -70,7 +71,7 @@ summary_metrics = [
 ]
 display(HTML(render_report_header(
     title=cell_type_name,
-    eyebrow="PBMC ageing · per-cell-type report",
+    eyebrow=f"{report.get('tissue', 'blood').title()} ageing · per-cell-type report",
     subtitle=(
         "Descriptive sample-level and single-cell diagnostics. "
         "Cell-level associations are not independent-sample inference."

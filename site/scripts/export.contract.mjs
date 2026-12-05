@@ -4,16 +4,18 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { exportAtlas } from './export.mjs'
+import { writeDeManifest } from '../tests/de-manifest-fixture.mjs'
 
 test('export preserves model context, missing estimates and test warnings', async () => {
   const root = await mkdtemp(join(tmpdir(), 'atlas-export-'))
   try {
-    const dir = join(root, 'per_type', 'monocyte', 'differential_expression')
+    const dir = join(root, 'per_type', 'brain-monocyte', 'differential_expression')
     await mkdir(dir, { recursive: true })
     await writeFile(
       join(dir, 'run_metadata.json'),
       JSON.stringify({
         cell_type: 'Monocyte',
+        tissue: 'brain',
         analysis_mode: 'test_only',
         interpretation_warning: 'Synthetic data',
         models: [
@@ -46,12 +48,18 @@ test('export preserves model context, missing estimates and test warnings', asyn
       join(dir, 'age_bin.csv'),
       'gene,age_bin,log2FoldChange\nGENE1,30-40,0.2\nGENE1,20-30,0\nGENE2,20-30,\n',
     )
+    await writeDeManifest(join(root, 'per_type'), [{
+      id: 'brain-monocyte', label: 'Monocyte', tissue: 'brain',
+      directory: 'brain-monocyte/differential_expression',
+    }])
     const out = join(root, 'atlas.json')
     await exportAtlas(join(root, 'per_type'), out)
     const release = JSON.parse(await readFile(out, 'utf8'))
     const cell = release.cellTypes[0],
       model = cell.models[0]
     assert.equal(cell.warning, 'Synthetic data')
+    assert.equal(cell.tissue, 'brain')
+    assert.equal(cell.id, 'brain-monocyte')
     assert.equal(cell.analysisMode, 'test_only')
     assert.deepEqual(model.studies, { study_a: 10 })
     assert.equal(model.design, '~ age')
@@ -60,8 +68,8 @@ test('export preserves model context, missing estimates and test warnings', asyn
     assert.equal(model.records[1].effect, null)
     assert.equal(model.records[1].padj, null)
     assert.equal(cell.models.length, 1)
-    assert.equal(cell.trajectoryAsset, 'age-previews/monocyte.json')
-    const preview = JSON.parse(await readFile(join(root, 'age-previews', 'monocyte.json'), 'utf8'))
+    assert.equal(cell.trajectoryAsset, 'age-previews/brain-monocyte.json')
+    const preview = JSON.parse(await readFile(join(root, 'age-previews', 'brain-monocyte.json'), 'utf8'))
     assert.equal(preview.referenceBin, '20-30')
     assert.deepEqual(preview.genes.GENE1, [
       { bin: '20-30', effect: 0 },
@@ -84,13 +92,16 @@ test('exports supported trajectory and parent-fraction summaries without donor d
   try {
     const input = join(root, 'analysis', 'per_type')
     const type = join(input, 'monocyte', 'differential_expression')
+    const bloodType = join(input, 'blood-monocyte', 'differential_expression')
     const trajectories = join(root, 'analysis', 'combined', 'trajectory')
     await mkdir(type, { recursive: true })
+    await mkdir(bloodType, { recursive: true })
     await mkdir(trajectories, { recursive: true })
     await writeFile(
       join(type, 'run_metadata.json'),
       JSON.stringify({
         cell_type: 'Monocyte',
+        tissue: 'brain',
         analysis_mode: 'test_only',
         interpretation_warning: 'Synthetic data',
         models: [
@@ -109,6 +120,23 @@ test('exports supported trajectory and parent-fraction summaries without donor d
       join(type, 'reference_expression.csv'),
       'cell_type,gene,reference_bin,n_studies,n_samples,reference_cpm\nMonocyte,GENE1,20-30,2,11,123.4\n',
     )
+    await writeFile(
+      join(bloodType, 'run_metadata.json'),
+      JSON.stringify({
+        cell_type: 'Monocyte',
+        tissue: 'pbmc',
+        models: [{ model: 'merged', status: 'complete', results_by_covariate: { age: 'merged.csv' } }],
+      }),
+    )
+    await writeFile(join(bloodType, 'merged.csv'), 'gene,log2FoldChange,padj\nGENE1,0.2,0.02\n')
+    await writeFile(
+      join(bloodType, 'reference_expression.csv'),
+      'cell_type,gene,reference_bin,n_studies,n_samples,reference_cpm\nMonocyte,GENE1,20-30,3,14,999.4\n',
+    )
+    await writeDeManifest(input, [
+      { id: 'brain-monocyte', label: 'Monocyte', tissue: 'brain', directory: 'monocyte/differential_expression' },
+      { id: 'pbmc-monocyte', label: 'Monocyte', tissue: 'pbmc', directory: 'blood-monocyte/differential_expression' },
+    ])
     await writeFile(
       join(type, 'fraction_model_diagnostics.tsv'),
       'cell_type\taifi_l1_parent\tresponse\tstudy\tn_samples\tmean_fraction\tresidual_sd\tbinomial_sampling_sd\tcovariates\nMonocyte\tMyeloid\tfraction_within_aifi_l1_parent\tstudy_a\t10\t0.25\t0.12\t0.03\tage;sex\n',
@@ -136,19 +164,21 @@ test('exports supported trajectory and parent-fraction summaries without donor d
           bins.join(',') +
           ',' +
           bins.map((bin) => `raw_${bin}`).join(','),
-        'GENE1,Monocyte,GENE1 | Monocyte,2,1,-1,0.001,0,1,2,3,4,5,6,0,-1,1,2,3,4,5',
+        'GENE1,brain::Monocyte,GENE1 | brain::Monocyte,2,1,-1,0.001,0,1,2,3,4,5,6,0,-1,1,2,3,4,5',
+        'GENE1,blood::Monocyte,GENE1 | blood::Monocyte,1,2,-1,0.002,0,1,2,3,4,5,6,0,-1,1,2,3,4,5',
         'GENE2,Unknown,GENE2 | Unknown,2,1,-1,0.001,0,1,2,3,4,5,6,0,-1,1,2,3,4,5',
       ].join('\n'),
     )
     const out = join(root, 'data', 'de-index.json')
     const counts = await exportAtlas(input, out)
-    assert.equal(counts.trajectory.input, 2)
-    assert.equal(counts.trajectory.exported, 1)
+    assert.equal(counts.trajectory.input, 3)
+    assert.equal(counts.trajectory.exported, 2)
     assert.deepEqual(counts.trajectory.excluded, { cell_type_not_exported: 1 })
     const atlas = JSON.parse(await readFile(join(root, 'data', 'pipeline-trajectory-index.json'), 'utf8'))
     const catalogue = JSON.parse(await readFile(out, 'utf8'))
+    const brainCell = catalogue.cellTypes.find((cell) => cell.tissue === 'brain')
     const reference = JSON.parse(
-      await readFile(join(root, 'data', catalogue.cellTypes[0].referenceExpressionAsset), 'utf8'),
+      await readFile(join(root, 'data', brainCell.referenceExpressionAsset), 'utf8'),
     )
     assert.equal(reference.referenceBin, '20-30')
     assert.deepEqual(reference.genes.GENE1, { cpm: 123.4, studies: 2, samples: 11 })
@@ -156,15 +186,21 @@ test('exports supported trajectory and parent-fraction summaries without donor d
     assert.match(preview, /<circle /)
     assert.equal(atlas.records[0].valueAtMaxAbsChange, 5)
     assert.deepEqual(atlas.records[0].trajectory, [0, 1, 2, 3, 4, 5, 6])
-    assert.equal(atlas.records[0].referenceExpression, 123.4)
-    assert.equal(atlas.records[0].referenceExpressionStudies, 2)
-    assert.equal(atlas.records[0].referenceExpressionSamples, 11)
+    const brainRecord = atlas.records.find((record) => record.tissue === 'brain')
+    const bloodRecord = atlas.records.find((record) => record.tissue === 'pbmc')
+    assert.equal(brainRecord.cellType, 'Monocyte')
+    assert.equal(brainRecord.referenceExpression, 123.4)
+    assert.equal(brainRecord.referenceExpressionStudies, 2)
+    assert.equal(brainRecord.referenceExpressionSamples, 11)
+    assert.equal(bloodRecord.cellType, 'Monocyte')
+    assert.equal(bloodRecord.referenceExpression, 999.4)
     assert.equal(atlas.warning, 'Synthetic data')
     const composition = JSON.parse(
       await readFile(join(root, 'data', 'pipeline-composition-index.json'), 'utf8'),
     )
     assert.deepEqual(composition.records[0], {
       cellType: 'Monocyte',
+      tissue: 'brain',
       parent: 'Myeloid',
       study: 'study_a',
       samples: 10,
@@ -176,6 +212,7 @@ test('exports supported trajectory and parent-fraction summaries without donor d
     })
     assert.deepEqual(composition.coefficients[0], {
       cellType: 'Monocyte',
+      tissue: 'brain',
       parent: 'Myeloid',
       study: 'study_a',
       covariate: 'age',
@@ -188,6 +225,7 @@ test('exports supported trajectory and parent-fraction summaries without donor d
     })
     assert.deepEqual(composition.ageEstimates[0], {
       cellType: 'Monocyte',
+      tissue: 'brain',
       parent: 'Myeloid',
       group: 'study_a',
       denominator: 'l1_parent',

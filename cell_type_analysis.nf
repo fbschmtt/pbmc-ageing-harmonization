@@ -4,7 +4,7 @@ include { VALIDATE_CONFIGURATION } from './modules/configuration'
 
 include { CELL_TYPE_ANALYSIS } from './workflows/cell_type_analysis'
 
-include { parseCellTypeSelection; selectCellTypes; pairCellTypeInputs } from './modules/cell_type_selection'
+include { parseCellTypeSelection; selectCellTypes; pairCellTypeInputs; tissueSlugPrefix; namespaceCellTypeSelection } from './modules/cell_type_selection'
 
 include {
     SPLIT_CELL_TYPES
@@ -19,6 +19,16 @@ workflow {
     }
     def root = file(params.project_dir)
     def pipeline_config_file = file(root.resolve('config/pipeline.json'), checkIfExists: true)
+    def pipeline = new groovy.json.JsonSlurper().parse(pipeline_config_file)
+    def tissue = params.tissue ?: pipeline.default_tissue ?: 'blood'
+    def slug_prefix = tissueSlugPrefix(tissue)
+    selected_slugs = namespaceCellTypeSelection(tissue, selected_slugs)
+    def tissue_spec = pipeline.tissues[tissue]
+    if (!tissue_spec) error "Unknown tissue '${tissue}' in pipeline configuration"
+    def reference_entry = pipeline.annotation_references.find { name, reference ->
+        (reference.tissue ?: name) == tissue
+    }
+    def reference = reference_entry?.value
 
     def report_template = channel.value(file(root.resolve('reports/cell_type_report.py'), checkIfExists: true))
 
@@ -63,12 +73,21 @@ workflow {
         if (!params.merged_input) {
             error 'Provide --merged_input, for example output/harmonization/merged/single_cell_merged.h5ad'
         }
-        def pipeline = new groovy.json.JsonSlurper().parse(pipeline_config_file)
-        merged_input = channel.value(file(params.merged_input, checkIfExists: true))
-        if (!params.split_only) models = channel.value([
-            file(root.resolve(pipeline.models.aifi_l1 as String), checkIfExists: true),
-            file(root.resolve(pipeline.models.aifi_l2 as String), checkIfExists: true),
-        ])
+        merged_input = channel.value(tuple(tissue, file(params.merged_input, checkIfExists: true)))
+        if (!params.split_only) {
+            def model_paths = []
+            if (reference?.kind == 'pretrained') {
+                def model_levels = reference.cell_type_model_levels ?: reference.model_keys.keySet()
+                model_paths = model_levels.collect { level ->
+                    def model_key = reference.model_keys[level]
+                    file(root.resolve(pipeline.models[model_key] as String), checkIfExists: true)
+                }
+            } else if (reference?.kind == 'train' && reference_entry) {
+                def model_path = file(params.outdir).resolve("harmonization/reference/${reference_entry.key}.pkl")
+                if (model_path.isFile()) model_paths = [file(model_path, checkIfExists: true)]
+            }
+            models = channel.value(tuple(tissue, model_paths))
+        }
     }
     def selected_inputs = report_inputs != null ? report_inputs : analysis_inputs
     def config_input = selected_inputs != null
@@ -77,17 +96,23 @@ workflow {
     VALIDATE_CONFIGURATION(config_input, ['processing', 'cell_type_analysis'], [:], [])
     def pipeline_config = VALIDATE_CONFIGURATION.out.config
     if (analysis_inputs != null) {
-        ANALYSE_EXISTING_CELL_TYPE_SPLITS(analysis_inputs, pipeline_config)
+        ANALYSE_EXISTING_CELL_TYPE_SPLITS(analysis_inputs, pipeline_config, tissue, tissue_spec.cell_type_column)
         report_inputs = ANALYSE_EXISTING_CELL_TYPE_SPLITS.out
     }
     if (merged_input != null) {
         if (params.split_only) {
-            SPLIT_CELL_TYPES(merged_input, pipeline_config)
+            def split_inputs = merged_input.combine(pipeline_config).map { current_tissue, input, config ->
+                tuple(current_tissue, input, config, tissue_spec.cell_type_column, slug_prefix)
+            }
+            SPLIT_CELL_TYPES(split_inputs)
         } else {
             def de_results = channel.fromPath(
                 "${params.outdir}/analysis/per_type/*/differential_expression", type: 'dir', checkIfExists: false,
             ).map { directory -> tuple(directory.parent.name, directory) }
-            CELL_TYPE_ANALYSIS(merged_input, pipeline_config, report_template, models, selected_slugs, de_results)
+            def tissue_specs = channel.value(tuple(
+                tissue, tissue_spec.cell_type_column, slug_prefix, selected_slugs,
+            ))
+            CELL_TYPE_ANALYSIS(merged_input, pipeline_config, report_template, tissue_specs, models, de_results)
         }
     }
 
@@ -107,6 +132,7 @@ workflow {
             report_inputs_with_de,
             pipeline_config,
             report_template,
+            tissue,
         )
 
     }

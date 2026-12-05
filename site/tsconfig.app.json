@@ -17,5 +17,5 @@
     "noEmit": true,
     "jsx": "react-jsx"
   },
-  "include": ["src", "data-inputs/cell-type-hierarchy.json"]
+  "include": ["src", "../config/frontend.json"]
 }

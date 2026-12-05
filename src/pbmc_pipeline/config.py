@@ -380,6 +380,10 @@ def load_analysis_configuration(
         raise ConfigurationError(f"{path}: invalid JSON: {error.msg}") from error
     if not isinstance(pipeline, dict) or pipeline.get("schema_version") != 1:
         raise ConfigurationError("Only configuration schema_version 1 is supported")
+    _validate_tissue_settings(pipeline.get("tissues"))
+    default_tissue = pipeline.get("default_tissue")
+    if default_tissue is not None and default_tissue not in pipeline["tissues"]:
+        raise ConfigurationError(f"default_tissue must name a configured tissue: {default_tissue!r}")
     for section in sections:
         if section == "cell_type_analysis":
             _validate_cell_type_analysis(_configuration_object(pipeline, section))
@@ -387,11 +391,9 @@ def load_analysis_configuration(
             _validate_differential_expression(_configuration_object(pipeline, section))
         elif section == "age_clock":
             spec = _configuration_object(pipeline, "differential_expression")
-            if spec.get("split_by") != "aifi_l2_majority":
-                raise ConfigurationError("differential_expression.split_by must be 'aifi_l2_majority'")
             _validate_sample_inclusion(spec)
         elif section == "integration_benchmark":
-            _validate_integration_benchmark(_configuration_object(pipeline, section))
+            _validate_integration_benchmark(_configuration_object(pipeline, section), pipeline)
         elif section == "processing":
             _validate_analysis_processing(_configuration_object(pipeline, section))
         else:
@@ -425,11 +427,52 @@ def _validate_analysis_processing(processing: dict) -> None:
             raise ConfigurationError(f"processing.neighbors.{key} must be an integer of at least 2")
 
 
+def _validate_tissue_settings(tissues: object) -> None:
+    if not isinstance(tissues, dict) or not tissues:
+        raise ConfigurationError("tissues must define at least one tissue")
+    for tissue, settings in tissues.items():
+        if not isinstance(tissue, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", tissue):
+            raise ConfigurationError(f"Invalid tissue key: {tissue!r}")
+        if not isinstance(settings, dict):
+            raise ConfigurationError(f"tissues.{tissue} must be an object")
+        if settings.get("cell_type_column") != "harmonized_celltype":
+            raise ConfigurationError(f"tissues.{tissue}.cell_type_column must be harmonized_celltype")
+        abundance_parent = settings.get("abundance_parent", {"mode": "cell_type_hierarchy"})
+        if not isinstance(abundance_parent, dict) or abundance_parent.get("mode") not in {
+            "cell_type_hierarchy", "tissue",
+        }:
+            raise ConfigurationError(
+                f"tissues.{tissue}.abundance_parent.mode must be 'cell_type_hierarchy' or 'tissue'"
+            )
+        if abundance_parent["mode"] == "tissue" and not str(abundance_parent.get("label", "")).strip():
+            raise ConfigurationError(f"tissues.{tissue}.abundance_parent.label must be non-empty")
+        if (abundance_parent["mode"] == "cell_type_hierarchy"
+                and "mapping" in abundance_parent
+                and (not isinstance(abundance_parent["mapping"], str)
+                     or not abundance_parent["mapping"].strip())):
+            raise ConfigurationError(f"tissues.{tissue}.abundance_parent.mapping must be non-empty")
+        groupby = settings.get("pseudobulk_groupby")
+        if (not isinstance(groupby, list) or not groupby or len(set(groupby)) != len(groupby)
+                or "sample" not in groupby or settings["cell_type_column"] not in groupby):
+            raise ConfigurationError(
+                f"tissues.{tissue}.pseudobulk_groupby must uniquely include sample and its cell_type_column"
+            )
+        if ("merge_artifact_prefix" in settings
+                and not isinstance(settings["merge_artifact_prefix"], str)):
+            raise ConfigurationError(f"tissues.{tissue}.merge_artifact_prefix must be a string")
+
+
+def tissue_settings(pipeline: dict, tissue: str) -> dict:
+    """Return validated configuration for one tissue."""
+    try:
+        return pipeline["tissues"][tissue]
+    except (KeyError, TypeError) as error:
+        raise ConfigurationError(f"No tissue configuration for {tissue!r}") from error
+
+
 def _validate_cell_type_analysis(cell_type_analysis: dict) -> None:
     if not isinstance(cell_type_analysis.get("analysis_version"), int) or cell_type_analysis["analysis_version"] < 1:
         raise ConfigurationError("cell_type_analysis.analysis_version must be a positive integer")
-    if cell_type_analysis.get("split_by") != "aifi_l2_majority":
-        raise ConfigurationError("cell_type_analysis.split_by must be 'aifi_l2_majority'")
     if not isinstance(cell_type_analysis.get("min_cells"), int) or cell_type_analysis["min_cells"] < 3:
         raise ConfigurationError("cell_type_analysis.min_cells must be an integer of at least 3")
     minimum_cluster_fraction_denominator = cell_type_analysis.get(
@@ -479,10 +522,6 @@ def _validate_differential_expression(
     _validate_sample_inclusion(differential_expression, study_ids=study_ids)
     if differential_expression.get("method") != "pydeseq2":
         raise ConfigurationError("differential_expression.method must be 'pydeseq2'")
-    if differential_expression.get("split_by") != "aifi_l2_majority":
-        raise ConfigurationError(
-            "differential_expression.split_by must be 'aifi_l2_majority'"
-        )
     expected_de_design = "~ study_site + age + sex + log10_total_counts"
     if differential_expression.get("per_study_design") != expected_de_design:
         raise ConfigurationError(
@@ -637,17 +676,62 @@ def _validate_sample_inclusion(
             "differential_expression.sample_inclusion.exclude_subject_prefixes_by_study "
             "must map configured study IDs to non-empty lists of subject prefixes"
         )
+    diagnosis_fields = inclusion.get("exclude_positive_diagnosis_fields_by_study", {})
+    if not isinstance(diagnosis_fields, dict) or any(
+        (study_ids is not None and study_id not in study_ids)
+        or not isinstance(study_id, str) or not study_id
+        or not isinstance(columns, list) or not columns
+        or any(not isinstance(column, str) or not column for column in columns)
+        for study_id, columns in diagnosis_fields.items()
+    ):
+        raise ConfigurationError(
+            "differential_expression.sample_inclusion.exclude_positive_diagnosis_fields_by_study "
+            "must map configured study IDs to non-empty field lists"
+        )
 
 
-def _validate_integration_benchmark(benchmark: dict) -> None:
-    if benchmark.get("annotation_level") != "l2":
-        raise ConfigurationError("integration_benchmark.annotation_level must be 'l2'")
+def _validate_integration_benchmark(benchmark: dict, pipeline: dict) -> None:
     max_benchmark_cells = benchmark.get("max_cells")
     if max_benchmark_cells is not None and (
         not isinstance(max_benchmark_cells, int) or isinstance(max_benchmark_cells, bool)
         or max_benchmark_cells < 1
     ):
         raise ConfigurationError("integration_benchmark.max_cells must be a positive integer")
+    tissue_settings = benchmark.get("tissues")
+    if not isinstance(tissue_settings, dict) or not tissue_settings:
+        raise ConfigurationError("integration_benchmark.tissues must be a non-empty object")
+    references = pipeline.get("annotation_references", {})
+    for tissue, settings in tissue_settings.items():
+        if tissue not in pipeline.get("tissues", {}) or not isinstance(settings, dict):
+            raise ConfigurationError(
+                f"integration_benchmark.tissues.{tissue} must name a configured tissue and be an object"
+            )
+        reference_name = settings.get("reference")
+        if reference_name not in references:
+            raise ConfigurationError(
+                f"integration_benchmark.tissues.{tissue}.reference must name a configured annotation reference"
+            )
+        reference = references[reference_name]
+        required_text = ("reference_column", "reference_label", "prediction_label")
+        if any(not isinstance(settings.get(key), str) or not settings[key] for key in required_text):
+            raise ConfigurationError(
+                f"integration_benchmark.tissues.{tissue} requires non-empty reference_column, "
+                "reference_label, and prediction_label"
+            )
+        if reference.get("kind") == "pretrained":
+            if settings["prediction_label"] not in reference.get("model_keys", {}):
+                raise ConfigurationError(
+                    f"integration_benchmark.tissues.{tissue}.prediction_label must name a configured model level"
+                )
+        elif reference.get("kind") == "train":
+            if settings["prediction_label"] != reference.get("label_column"):
+                raise ConfigurationError(
+                    f"integration_benchmark.tissues.{tissue}.prediction_label must match the trained reference label_column"
+                )
+        else:
+            raise ConfigurationError(
+                f"integration_benchmark.tissues.{tissue} uses an unsupported annotation reference"
+            )
     methods = benchmark.get("methods")
     if not isinstance(methods, list) or not methods:
         raise ConfigurationError("integration_benchmark.methods must be a non-empty list")
@@ -703,6 +787,63 @@ def _validate_integration_benchmark(benchmark: dict) -> None:
             )
 
 
+def validate_annotation_references(pipeline: dict) -> None:
+    """Validate configured supplied or trainable CellTypist references."""
+    references = pipeline.get("annotation_references")
+    if not isinstance(references, dict) or not references:
+        raise ConfigurationError("annotation_references must be a non-empty object")
+    for name, reference in references.items():
+        if (not isinstance(name, str) or re.fullmatch(r"[a-z][a-z0-9_]*", name) is None
+                or not isinstance(reference, dict)):
+            raise ConfigurationError("annotation reference names and entries must be valid")
+        prefix = reference.get("label_prefix")
+        if not isinstance(prefix, str) or re.fullmatch(r"[a-z][a-z0-9_]*", prefix) is None:
+            raise ConfigurationError(f"annotation reference {name}: invalid label_prefix")
+        if reference.get("tissue") not in pipeline.get("tissues", {}):
+            raise ConfigurationError(f"annotation reference {name}: invalid tissue")
+        kind = reference.get("kind")
+        if kind == "pretrained":
+            keys = reference.get("model_keys")
+            if not isinstance(keys, dict) or not keys or any(
+                not isinstance(key, str) or key not in pipeline.get("models", {})
+                for key in keys.values()
+            ):
+                raise ConfigurationError(f"annotation reference {name}: invalid model_keys")
+            if reference.get("canonical_prediction") not in keys:
+                raise ConfigurationError(
+                    f"annotation reference {name}: canonical_prediction must name a configured model level"
+                )
+        elif kind == "train":
+            for key in ("reference_study", "label_column"):
+                if not isinstance(reference.get(key), str) or not reference[key].strip():
+                    raise ConfigurationError(f"annotation reference {name}: invalid {key}")
+            inputs = reference.get("inputs")
+            if (not isinstance(inputs, list) or not inputs
+                    or any(not isinstance(path, str) or not path for path in inputs)
+                    or len(set(inputs)) != len(inputs)):
+                raise ConfigurationError(f"annotation reference {name}: invalid inputs")
+            for key, minimum in (("max_cells", len(inputs)), ("random_seed", 0),
+                                 ("top_genes_per_class", 1)):
+                value = reference.get(key)
+                if not isinstance(value, int) or isinstance(value, bool) or value < minimum:
+                    raise ConfigurationError(f"annotation reference {name}: invalid {key}")
+            features = reference.get("features")
+            if (not isinstance(features, dict)
+                    or features.get("duplicate_policy") not in {"sum", "error"}
+                    or not isinstance(features.get("source_column"), str)
+                    or not features["source_column"]):
+                raise ConfigurationError(f"annotation reference {name}: invalid features")
+            if reference.get("counts_source") != "X":
+                raise ConfigurationError(f"annotation reference {name}: only X counts are supported")
+            if reference.get("canonical_prediction") != reference.get("label_column"):
+                raise ConfigurationError(
+                    f"annotation reference {name}: canonical_prediction must match its trained model label_column"
+                )
+        else:
+            raise ConfigurationError(f"annotation reference {name}: invalid kind")
+
+
+
 def validate_configuration(
     pipeline: dict,
     studies: dict,
@@ -713,12 +854,38 @@ def validate_configuration(
         raise ConfigurationError("Only configuration schema_version 1 is supported")
     if not studies.get("studies"):
         raise ConfigurationError("No studies are configured")
+    validate_annotation_references(pipeline)
     test_inputs: list[str] = []
     merge = pipeline.get("merge", {})
-    groupby = merge.get("pseudobulk", {}).get("groupby", [])
-    if not groupby or not {"sample", "aifi_l2_majority"}.issubset(groupby):
+    pseudobulk = merge.get("pseudobulk", {})
+    if pseudobulk.get("sample_subject_relationship") != "one_to_one":
         raise ConfigurationError(
-            "merge.pseudobulk.groupby must include sample and aifi_l2_majority"
+            "merge.pseudobulk.sample_subject_relationship must be 'one_to_one'"
+        )
+    _validate_tissue_settings(pipeline.get("tissues"))
+    cell_type_analysis = pipeline.get("cell_type_analysis", {})
+    for tissue, settings in pipeline["tissues"].items():
+        parent = settings.get("abundance_parent", {"mode": "cell_type_hierarchy"})
+        if parent["mode"] != "cell_type_hierarchy":
+            continue
+        mapping_name = parent.get("mapping", "l2_parent_l1")
+        mapping = cell_type_analysis.get(mapping_name)
+        if not isinstance(mapping, dict) or not mapping or not all(
+            isinstance(label, str) and label.strip() and isinstance(group, str) and group.strip()
+            for label, group in mapping.items()
+        ):
+            raise ConfigurationError(
+                f"tissues.{tissue}.abundance_parent references invalid "
+                f"cell_type_analysis.{mapping_name} mapping"
+            )
+    configured_tissues = set(pipeline["tissues"])
+    default_tissue = pipeline.get("default_tissue")
+    if default_tissue is not None and default_tissue not in configured_tissues:
+        raise ConfigurationError(f"default_tissue must name a configured tissue: {default_tissue!r}")
+    study_tissues = {study.get("tissue") for study in studies.get("studies", {}).values()}
+    if not study_tissues.issubset(configured_tissues):
+        raise ConfigurationError(
+            f"Studies use tissues without pipeline configuration: {sorted(study_tissues - configured_tissues)}"
         )
     pseudobulk_metadata = schema.get("pseudobulk_metadata")
     if (
@@ -734,9 +901,7 @@ def validate_configuration(
     single_cell = merge.get("single_cell", {})
     if single_cell.get("gene_join") not in {"inner"}:
         raise ConfigurationError("merge.single_cell.gene_join currently supports only 'inner'")
-    if single_cell.get("annotation_level") != "l2":
-        raise ConfigurationError("merge.single_cell.annotation_level must be 'l2'")
-    _validate_integration_benchmark(_configuration_object(pipeline, "integration_benchmark"))
+    _validate_integration_benchmark(_configuration_object(pipeline, "integration_benchmark"), pipeline)
     if pipeline.get("cell_type_analysis"):
         _validate_analysis_processing(_configuration_object(pipeline, "processing"))
         _validate_cell_type_analysis(_configuration_object(pipeline, "cell_type_analysis"))
@@ -747,6 +912,8 @@ def validate_configuration(
         )
 
     for study_id, study in studies["studies"].items():
+        if not isinstance(study_id, str) or re.fullmatch(r"[a-z][a-z0-9_]*", study_id) is None:
+            raise ConfigurationError(f"Invalid study ID: {study_id!r}")
         missing_keys = {"input", "test_input", "publication_doi", "counts_source", "preparation", "annotation"} - study.keys()
         if missing_keys:
             raise ConfigurationError(f"{study_id}: missing keys {sorted(missing_keys)}")
@@ -760,7 +927,26 @@ def validate_configuration(
             or not re.fullmatch(r"10\.[^/]+/.+", publication_doi)
         ):
             raise ConfigurationError(f"{study_id}: publication_doi must be a DOI string")
-        test_inputs.append(study["test_input"])
+        shards = study.get("shards")
+        if shards is None:
+            test_inputs.append(study["test_input"])
+        else:
+            if not isinstance(shards, list) or not shards or not all(isinstance(s, dict) for s in shards):
+                raise ConfigurationError(f"{study_id}: shards must be a non-empty list")
+            ids = [s.get("id") for s in shards]
+            inputs = [s.get("input") for s in shards]
+            fixtures = [s.get("test_input") for s in shards]
+            if (any(not isinstance(s, str) or re.fullmatch(r"[a-z][a-z0-9_]*", s) is None for s in ids)
+                    or len(set(ids)) != len(ids)):
+                raise ConfigurationError(f"{study_id}: shard IDs must be unique identifiers")
+            if (any(not isinstance(s, str) or not s for s in inputs + fixtures)
+                    or len(set(inputs)) != len(inputs) or len(set(fixtures)) != len(fixtures)):
+                raise ConfigurationError(f"{study_id}: shard inputs and fixtures must be unique paths")
+            if inputs[0] != study["input"] or fixtures[0] != study["test_input"]:
+                raise ConfigurationError(f"{study_id}: first shard must match input and test_input")
+            if study.get("conversion"):
+                raise ConfigurationError(f"{study_id}: conversion of sharded studies is not supported")
+            test_inputs.extend(fixtures)
         counts_source = study["counts_source"]
         if not isinstance(counts_source, str) or not counts_source:
             raise ConfigurationError(f"{study_id}: counts_source must be a non-empty string")
@@ -806,9 +992,27 @@ def validate_configuration(
         if not isinstance(annotation, dict) or annotation.get("method") != "celltypist":
             raise ConfigurationError(f"{study_id}: annotation.method must be celltypist")
         levels = annotation.get("levels")
-        if not isinstance(levels, list) or not levels or not set(levels).issubset({"l1", "l2", "l3"}):
+        reference_name = annotation.get("reference", "blood")
+        reference = pipeline["annotation_references"].get(reference_name)
+        if reference is None:
+            raise ConfigurationError(f"{study_id}: unknown annotation reference {reference_name!r}")
+        if reference["tissue"] != study.get("tissue"):
+            raise ConfigurationError(f"{study_id}: annotation reference tissue does not match study")
+        if reference["kind"] == "pretrained":
+            if (not isinstance(levels, list) or not levels
+                    or not set(levels).issubset({"l1", "l2", "l3"})):
+                raise ConfigurationError(
+                    f"{study_id}: pretrained CellTypist annotations require levels l1, l2, or l3"
+                )
+            if not set(levels).issubset(reference["model_keys"]):
+                raise ConfigurationError(f"{study_id}: annotation reference lacks configured levels")
+            if reference["canonical_prediction"] not in levels:
+                raise ConfigurationError(
+                    f"{study_id}: annotation levels must include its reference's canonical_prediction"
+                )
+        elif levels is not None:
             raise ConfigurationError(
-                f"{study_id}: celltypist annotation.levels must contain l1, l2, or l3"
+                f"{study_id}: trained-reference annotations use the configured model label without levels"
             )
         conversion = study.get("conversion")
         if conversion is not None:
@@ -823,8 +1027,25 @@ def validate_configuration(
             if not all(isinstance(conversion[key], str) and conversion[key] for key in required_conversion):
                 raise ConfigurationError(f"{study_id}: conversion values must be non-empty strings")
 
+    for name, reference in pipeline["annotation_references"].items():
+        if reference["kind"] != "train":
+            continue
+        study = studies["studies"].get(reference["reference_study"])
+        if study is None:
+            raise ConfigurationError(f"annotation reference {name}: reference study is not registered")
+        inputs = [shard["input"] for shard in study.get("shards", [])] or [study["input"]]
+        if inputs != reference["inputs"]:
+            raise ConfigurationError(f"annotation reference {name}: inputs differ from reference study shards")
+
     if len(test_inputs) != len(set(test_inputs)):
         raise ConfigurationError("Study test_input filenames must be unique")
+    artifact_ids = [
+        f"{study_id}__{shard['id']}" if study.get("shards") else study_id
+        for study_id, study in studies["studies"].items()
+        for shard in (study.get("shards") or [{}])
+    ]
+    if len(artifact_ids) != len(set(artifact_ids)):
+        raise ConfigurationError("Study and shard output identifiers must be unique")
 
     if input_sources is not None:
         _validate_input_sources(studies, input_sources)
@@ -869,6 +1090,9 @@ def _validate_input_sources(studies: dict, input_sources: dict) -> None:
             raise ConfigurationError(
                 f"{study_id}: expression input is absent from input_sources: {expression_path}"
             )
+        missing_shards = {shard["input"] for shard in study.get("shards", [])} - paths_by_study[study_id]
+        if missing_shards:
+            raise ConfigurationError(f"{study_id}: shard inputs absent from input_sources: {sorted(missing_shards)}")
         missing_dependencies = set(study["preparation"].get("dependencies", [])) - paths_by_study[study_id]
         if missing_dependencies:
             raise ConfigurationError(

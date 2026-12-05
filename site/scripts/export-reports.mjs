@@ -5,6 +5,7 @@ import { access, copyFile, mkdir, readFile, readdir, stat, writeFile } from 'nod
 import { dirname, join, relative, resolve, isAbsolute } from 'node:path'
 import { optimizePng } from './png.mjs'
 import { exists, hashFile } from './release-sources.mjs'
+import { readDifferentialExpressionIndex } from './de-manifest.mjs'
 
 async function optional(path) {
   try {
@@ -15,10 +16,11 @@ async function optional(path) {
   }
 }
 
-export async function studyReportNames(input) {
+export async function studyReportEntries(input) {
   const directory = resolve(input, '../../harmonization/harmonization_qc')
   const runManifest = await optional(resolve(input, '../../run_manifest.json'))
   let selected = null
+  const shardRecords = new Map()
   if (runManifest) {
     const manifest = JSON.parse(runManifest.toString('utf8'))
     if (
@@ -27,6 +29,10 @@ export async function studyReportNames(input) {
     )
       throw new Error('Invalid selected studies in run manifest')
     selected = new Set(manifest.selected_studies)
+    for (const item of manifest.study_shards || []) {
+      if (item && typeof item.artifact_id === 'string' && typeof item.study === 'string')
+        shardRecords.set(item.artifact_id, item)
+    }
   }
   let entries
   try {
@@ -36,26 +42,50 @@ export async function studyReportNames(input) {
     throw error
   }
   return entries
-    .filter(
-      (entry) => entry.isDirectory() && entry.name !== 'merged' && (!selected || selected.has(entry.name)),
+    .filter((entry) => entry.isDirectory() && entry.name !== 'merged')
+    .map((entry) => {
+      const record = shardRecords.get(entry.name)
+      const study = record?.study || entry.name
+      return {
+        path: `../../harmonization/harmonization_qc/${entry.name}/report.html`,
+        artifactId: entry.name,
+        study,
+        shard: record && record.shard !== 'single' ? record.shard : null,
+        tissue: record?.tissue || null,
+      }
+    })
+    .filter((entry) => !selected || selected.has(entry.study))
+    .sort(
+      (left, right) =>
+        left.study.localeCompare(right.study) || left.artifactId.localeCompare(right.artifactId),
     )
-    .map((entry) => `../../harmonization/harmonization_qc/${entry.name}/report.html`)
-    .sort()
+}
+
+export async function studyReportNames(input) {
+  return (await studyReportEntries(input)).map((entry) => entry.path)
 }
 
 // HTML is stored under a release-specific path so cached reports cannot be
 // mistaken for another release. Companion downloads are intentionally omitted.
 export async function exportReports(input, stage, releaseId, cellTypes, onProgress) {
+  const { cells: manifestCells } = await readDifferentialExpressionIndex(input, {
+    required: cellTypes.length > 0,
+  })
+  const directories = new Map(manifestCells.map((cell) => [cell.id, cell.sourceDirectory]))
+  const missingDirectories = cellTypes.map((cell) => cell.id).filter((id) => !directories.has(id))
+  if (missingDirectories.length)
+    throw new Error(`DE index cell types are absent from manifests: ${missingDirectories.join(', ')}`)
   const reports = []
   const candidates = [
-    ...(await studyReportNames(input)).map((name) => ({
-      source: resolve(input, name),
-      name: name.replace('../../', ''),
-      label: `${name.split('/').at(-2)} harmonization diagnostics`,
-      study: name.split('/').at(-2),
+    ...(await studyReportEntries(input)).map((entry) => ({
+      source: resolve(input, entry.path),
+      name: entry.path.replace('../../', ''),
+      label: `${entry.study}${entry.shard ? ` · shard ${entry.shard}` : ''} harmonization diagnostics`,
+      study: entry.study,
+      shard: entry.shard,
     })),
     ...cellTypes.map((cell) => ({
-      source: join(input, cell.id, 'differential_expression', 'report.html'),
+      source: join(directories.get(cell.id) || '', 'report.html'),
       name: `analysis/per_type/${cell.id}/differential_expression/report.html`,
       label: `${cell.label} differential expression`,
       cellType: cell.label,
@@ -93,6 +123,7 @@ export async function exportReports(input, stage, releaseId, cellTypes, onProgre
       label: candidate.label,
       cellType: candidate.cellType,
       study: candidate.study,
+      shard: candidate.shard,
       warning: candidate.warning,
       bytes: (await stat(target)).size,
       sha256: await hashFile(target, (bytesRead) =>
@@ -103,44 +134,45 @@ export async function exportReports(input, stage, releaseId, cellTypes, onProgre
     })
     onProgress?.(`Copied and hashed report: ${candidate.name}`)
   }
-  // The executed QC notebook keeps each matplotlib figure as a PNG output.
-  // Export only the two dataset-tab figures, avoiding the much larger notebook
-  // and report HTML payloads in the interactive page.
+  // QC figures are published through a named, versioned asset manifest.
   const qcRoot = resolve(input, '../../harmonization/harmonization_qc')
-  for (const study of await studyReportNames(input)) {
-    const id = study.split('/').at(-2)
-    const notebook = await optional(join(qcRoot, id, 'executed.ipynb'))
-    if (!notebook) continue
-    const cells = JSON.parse(notebook.toString('utf8')).cells || []
-    const figures = { umap: null, heatmap: null }
-    for (let index = 0; index < cells.length; index++) {
-      const cell = cells[index]
-      const sourceText = Array.isArray(cell.source) ? cell.source.join('') : cell.source || ''
-      const heading = cell.cell_type === 'markdown' ? sourceText : ''
-      const key = heading.includes('AIFI L2 UMAP')
-        ? 'umap'
-        : heading.includes('Study labels versus AIFI predictions')
-          ? 'heatmap'
-          : null
-      if (!key) continue
-      const next = cells[index + 1]
-      const output = next?.outputs?.find((item) => item.data?.['image/png'])
-      if (output) {
-        const image = output.data['image/png']
-        figures[key] = Buffer.from(Array.isArray(image) ? image.join('') : image, 'base64')
-      }
-    }
-    for (const [kind, bytes] of Object.entries(figures)) {
-      if (!bytes) continue
-      const path = `images/${releaseId}/studies/${id}-${kind}.png`
+  for (const entry of await studyReportEntries(input)) {
+    const manifestPath = join(qcRoot, entry.artifactId, 'qc-assets.json')
+    const manifestBytes = await optional(manifestPath)
+    if (!manifestBytes) continue
+    const manifest = JSON.parse(manifestBytes.toString('utf8'))
+    if (manifest.schemaVersion !== 1 || !Array.isArray(manifest.assets))
+      throw new Error(`Invalid QC asset manifest: ${manifestPath}`)
+    for (const asset of manifest.assets) {
+      if (
+        !asset ||
+        !['study_umap', 'study_heatmap'].includes(asset.name) ||
+        typeof asset.label !== 'string' ||
+        typeof asset.path !== 'string' ||
+        typeof asset.sha256 !== 'string' ||
+        asset.path.startsWith('/') ||
+        asset.path.split('/').includes('..')
+      )
+        throw new Error(`Invalid QC figure entry in ${manifestPath}`)
+      const source = resolve(qcRoot, entry.artifactId, asset.path)
+      const relativeSource = relative(join(qcRoot, entry.artifactId), source)
+      if (relativeSource.startsWith('..') || isAbsolute(relativeSource))
+        throw new Error(`QC figure path escapes its report directory: ${asset.path}`)
+      const bytes = await readFile(source)
+      if (createHash('sha256').update(bytes).digest('hex') !== asset.sha256)
+        throw new Error(`QC figure checksum disagrees with ${manifestPath}: ${asset.path}`)
+      const imageName = asset.name.replace(/^study_/, '')
+      const path = `images/${releaseId}/studies/${entry.artifactId}-${imageName}.png`
       const target = join(stage, path)
       await mkdir(dirname(target), { recursive: true })
       const optimized = optimizePng(bytes)
       await writeFile(target, optimized)
       reports.push({
         path,
-        kind: `study_${kind}`,
-        study: id,
+        kind: asset.name,
+        label: asset.label,
+        study: entry.study,
+        shard: entry.shard || undefined,
         bytes: optimized.length,
         sha256: createHash('sha256').update(optimized).digest('hex'),
       })
@@ -173,7 +205,19 @@ export async function exportReports(input, stage, releaseId, cellTypes, onProgre
   if (reports.length) {
     const reportRoot = join(stage, 'reports', releaseId)
     const script = fileURLToPath(new URL('../../scripts/render_report_index.py', import.meta.url))
-    execFileSync('python3', [script, '--outdir', reportRoot], { stdio: 'inherit' })
+    execFileSync(
+      'python3',
+      [
+        script,
+        '--outdir',
+        reportRoot,
+        '--run-manifest',
+        resolve(input, '../../run_manifest.json'),
+        '--studies-config',
+        fileURLToPath(new URL('../../config/studies.json', import.meta.url)),
+      ],
+      { stdio: 'inherit' },
+    )
     const indexPath = `reports/${releaseId}/index.html`
     const bytes = await readFile(join(stage, indexPath))
     reports.push({

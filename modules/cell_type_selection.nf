@@ -8,14 +8,23 @@ def parseCellTypeSelection(value) {
     return selected
 }
 
+def tissueSlugPrefix(tissue) {
+    return "${tissue}-"
+}
+
+def namespaceCellTypeSelection(tissue, selected) {
+    def prefix = tissueSlugPrefix(tissue)
+    return selected.collect { slug -> slug.startsWith(prefix) ? slug : "${prefix}${slug}" }
+}
+
 // Let channel operators raise errors directly so Nextflow prints the useful message.
-def selectCellTypes(entries, selected) {
+def selectCellTypes(entries, selected, boolean allowEmpty = false) {
     def slugs = entries.collect { entry -> entry[0].toString() }
     def duplicates = slugs.countBy { slug -> slug }.findAll { _slug, count -> count > 1 }.keySet()
     if (duplicates) {
         return [error: "Duplicate cell-type inputs: ${duplicates.sort().join(', ')}"]
     }
-    if (!slugs) {
+    if (!slugs && !allowEmpty) {
         return [error: 'No cell-type inputs are available']
     }
     def missing = selected - slugs

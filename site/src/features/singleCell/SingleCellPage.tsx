@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { CellTypeSelector } from '../../components/CellTypeSelector'
+import { findCellType } from '../../data/cellTypeSelection'
+import { groupCellTypes } from '../../data/cellTypeHierarchy'
 import { ChoiceMenu } from '../../components/ChoiceMenu'
 import { validAsset, type SingleCell, type SingleCellIndex } from '../../data/contracts.mjs'
 import { fetchReleaseAsset } from '../../data/release'
-import { groupCellTypes } from '../../data/cellTypeHierarchy'
 import { formatNumber } from '../../theme/format'
 import './singleCell.css'
 
@@ -20,13 +21,15 @@ export function SingleCellPage({
   const [loading, setLoading] = useState(true)
   const [cluster, setCluster] = useState<string | null>(null)
 
-  const hasPreferred = index?.cellTypes.some((item) => item.label === preferredCellType) ?? false
-  const selected = index?.cellTypes.find((item) => item.label === preferredCellType) ?? index?.cellTypes[0]
+  const preferred = index ? findCellType(index.cellTypes, preferredCellType) : undefined
+  const hasPreferred = Boolean(preferred)
+  const selected = preferred ?? index?.cellTypes[0]
   const selectedCluster = data?.groups.find((group) => group.cluster === cluster) ?? data?.groups[0]
   const fractionDetail = data?.fractionDetails?.find((item) => item.cluster === selectedCluster?.cluster)
-  const imageSource = (image: string) => image.startsWith('single-cell-images/')
-    ? `${import.meta.env.BASE_URL}data/${image}?release=${encodeURIComponent(data?.releaseId || '')}`
-    : `data:image/png;base64,${image}`
+  const imageSource = (image: string) =>
+    image.startsWith('single-cell-images/')
+      ? `${import.meta.env.BASE_URL}data/${image}?release=${encodeURIComponent(data?.releaseId || '')}`
+      : `data:image/png;base64,${image}`
   const maxFitRows = Math.max(0, ...(data?.fractionDetails ?? []).map((item) => item.fits.length))
 
   useEffect(() => {
@@ -70,6 +73,30 @@ export function SingleCellPage({
     }
   }, [selected?.path, selected?.label])
 
+  const groups = index?.cellTypes.reduce<{ tissue: string; items: SingleCellIndex['cellTypes'] }[]>(
+    (result, item) => {
+      const tissue = item.tissue ?? (item.id.startsWith('brain-') ? 'brain' : 'blood')
+      let group = result.find((candidate) => candidate.tissue === tissue)
+      if (!group) {
+        group = { tissue, items: [] }
+        result.push(group)
+      }
+      group.items.push(item)
+      return result
+    },
+    [],
+  ).flatMap(({ tissue, items }) => {
+    const tissueLabel = tissue === 'brain' ? 'Brain' : 'PBMC'
+    return groupCellTypes([...new Set(items.map((item) => item.label))]).map((group) => ({
+      label: group.label === 'Other' ? `${tissueLabel} · Other` : group.label,
+      options: group.cellTypes.flatMap((label) =>
+        items
+          .filter((item) => item.label === label)
+          .map((item) => ({ value: item.id, label: item.label })),
+      ),
+    }))
+  })
+
   return (
     <section className="single-cell-page">
       <h1 className="visually-hidden">Cell states</h1>
@@ -81,14 +108,8 @@ export function SingleCellPage({
           <div className="single-cell-controls">
             <CellTypeSelector
               label="Cell type"
-              value={selected.label}
-              groups={groupCellTypes(index.cellTypes.map((item) => item.label)).map((group) => ({
-                label: group.label,
-                options: group.cellTypes.map((type) => ({
-                  value: type,
-                  label: type,
-                })),
-              }))}
+              value={selected.id}
+              groups={groups ?? []}
               onChange={onSelectCellType}
             />
             {data && (
@@ -115,9 +136,9 @@ export function SingleCellPage({
       {!loading && !index && !error && <p>Single-cell summaries are unavailable in this release.</p>}
       {index && selected && preferredCellType && !hasPreferred && (
         <p className="single-cell-notice" role="status">
-          Cell-state results are unavailable for {preferredCellType}. Showing {selected.label}, the first
-          cell type with a completed single-cell analysis.{' '}
-          <button type="button" onClick={() => onSelectCellType(selected.label)}>
+          Cell-state results are unavailable for {preferredCellType}. Showing {selected.label}, the first cell
+          type with a completed single-cell analysis.{' '}
+          <button type="button" onClick={() => onSelectCellType(selected.id)}>
             Use {selected.label} across views
           </button>
         </p>
@@ -132,9 +153,7 @@ export function SingleCellPage({
       {index && !index.cellTypes.length && (
         <p>There are no completed single-cell analyses in this release.</p>
       )}
-      {index && selected && !data && !error && (
-        <p role="status">Loading {selected.label}…</p>
-      )}
+      {index && selected && !data && !error && <p role="status">Loading {selected.label}…</p>}
 
       {data && (
         <div className="single-cell-layout">
@@ -300,17 +319,14 @@ export function SingleCellPage({
                           </td>
                         </tr>
                       ))}
-                      {Array.from(
-                        { length: maxFitRows - fractionDetail.fits.length },
-                        (_, index) => (
-                          <tr key={`empty-${index}`} className="single-cell-fit-placeholder" aria-hidden="true">
-                            <td>&nbsp;</td>
-                            <td>&nbsp;</td>
-                            <td>&nbsp;</td>
-                            <td>&nbsp;</td>
-                          </tr>
-                        ),
-                      )}
+                      {Array.from({ length: maxFitRows - fractionDetail.fits.length }, (_, index) => (
+                        <tr key={`empty-${index}`} className="single-cell-fit-placeholder" aria-hidden="true">
+                          <td>&nbsp;</td>
+                          <td>&nbsp;</td>
+                          <td>&nbsp;</td>
+                          <td>&nbsp;</td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>

@@ -19,6 +19,7 @@ def test_manifest_records_requested_selected_and_skipped_studies(tmp_path, monke
         "--input", str(source_input), "--input-labels", "input_data/aifi/source.h5ad",
         "--requested-studies", "aifi,terekhova23,wang25", "--studies", "aifi",
         "--skipped-studies", "terekhova23,wang25", "--pipeline-revision", "test",
+        "--shards-json", '[{"study":"aifi","shard":"single","artifact_id":"aifi","input":"input_data/aifi/source.h5ad","converted":false}]',
         "--python-image", "python:test", "--r-image", "r:test", "--output", str(output),
     ])
 
@@ -28,6 +29,8 @@ def test_manifest_records_requested_selected_and_skipped_studies(tmp_path, monke
     assert manifest["requested_studies"] == ["aifi", "terekhova23", "wang25"]
     assert manifest["selected_studies"] == ["aifi"]
     assert manifest["skipped_studies"] == ["terekhova23", "wang25"]
+    assert manifest["study_shards"] == [{"study": "aifi", "shard": "single", "artifact_id": "aifi",
+                                         "input": "input_data/aifi/source.h5ad", "converted": False}]
     assert manifest["inputs"] == [{
         "path": "input_data/aifi/source.h5ad",
         "sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",

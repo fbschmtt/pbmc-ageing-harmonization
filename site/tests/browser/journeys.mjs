@@ -50,6 +50,16 @@ async function choosePageFromGroup(page, parent, child) {
   // so match the visible page label within the selected menu instead.
   await menu.locator('.nav-menu-panel button').filter({ has: page.getByText(child, { exact: true }) }).click()
 }
+async function chooseDatasetTissue(page, tissue) {
+  const menu = page.locator('.site-nav .nav-menu').filter({
+    has: page.locator('summary').filter({ hasText: 'Datasets' }),
+  })
+  await menu.locator('summary').click()
+  const label = tissue.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
+  const option = menu.locator('.nav-menu-panel button').filter({ has: page.getByText(label, { exact: true }) })
+  await visible(option)
+  await option.click()
+}
 async function openApp(page, url) {
   await installOfflineRoutes(page, url)
   await page.goto(url)
@@ -216,7 +226,9 @@ test('built synthetic release supports atlas journeys and fails safely', { timeo
         const saved = await savedEvent
         assert.equal(saved.suggestedFilename(), 'cd14-monocyte-age-combined.csv')
         assert.equal(await saved.failure(), null)
-        const savedBytes = await readFile(await saved.path())
+        const savedPath = join(root, 'combined-age-download.csv')
+        await saved.saveAs(savedPath)
+        const savedBytes = await readFile(savedPath)
         const expectedBytes = gunzipSync(await readFile(join(dist, 'data', combined.downloadAsset)))
         assert.ok(savedBytes.equals(expectedBytes), 'Saved CSV differs from the exported download')
         assert.equal(await page.locator('.volcano-explorer-gene-set').evaluate((node) => node.open), true)
@@ -289,7 +301,9 @@ test('built synthetic release supports atlas journeys and fails safely', { timeo
         const saved = await savedEvent
         assert.match(saved.suggestedFilename(), /\.csv\.gz$/)
         assert.equal(await saved.failure(), null)
-        assert.match(gunzipSync(await readFile(await saved.path())).toString('utf8'), /gene,log2FoldChange|gene,baseMean/)
+        const savedPath = join(root, 'compressed-age-download.csv.gz')
+        await saved.saveAs(savedPath)
+        assert.match(gunzipSync(await readFile(savedPath)).toString('utf8'), /gene,log2FoldChange|gene,baseMean/)
       } finally {
         await context.close()
       }
@@ -790,7 +804,7 @@ test('built synthetic release supports atlas journeys and fails safely', { timeo
         const index = built.assets.find((asset) => asset.kind === 'report_index')
         assert.ok((await reportLink.getAttribute('href')).endsWith(index.path))
         const [popup] = await Promise.all([page.waitForEvent('popup'), reportLink.click()])
-        await visible(popup.getByRole('heading', { name: 'PBMC ageing analysis reports' }))
+        await visible(popup.getByRole('heading', { name: 'Human tissue ageing analysis reports' }))
         await popup.getByRole('link', { name: 'DE & abundance' }).click()
         await visible(popup.getByRole('heading', { name: 'Fixture DE report' }))
         assert.ok(popup.url().endsWith(report.path))
@@ -805,7 +819,9 @@ test('built synthetic release supports atlas journeys and fails safely', { timeo
       try {
         const page = await context.newPage()
         await openApp(page, served.url)
-        await page.getByRole('button', { name: 'Datasets', exact: true }).click()
+        const study = built.context.studies.find((item) => item.id === 'study_a')
+        assert.ok(study, 'Missing dataset fixture: study_a')
+        await chooseDatasetTissue(page, study.tissue || 'other')
         await visible(page.getByRole('heading', { name: 'study_a', exact: true }))
         assert.equal(
           await page.getByRole('link', { name: '10.1234/fixture' }).getAttribute('href'),
@@ -875,14 +891,14 @@ test('built synthetic release supports atlas journeys and fails safely', { timeo
         await chooseMenu(page, 'Cell type', 'CD16 monocyte')
         await page.getByRole('button', { name: 'Composition', exact: true }).click()
         await visible(
-          page.getByText('Fraction summaries are unavailable for CD16 monocyte. Showing CD14 monocyte.'),
+          page.getByText('Fraction summaries are unavailable for PBMC · CD16 monocyte. Showing PBMC · CD14 monocyte.'),
         )
         await assertMenu(page, 'Cell type', 'CD14 monocyte')
         await choosePageFromGroup(page, 'Differential expression', 'By cell type')
         await visible(menuTrigger(page, 'Cell type'))
         await assertMenu(page, 'Cell type', 'CD16 monocyte')
         await page.getByRole('button', { name: 'Composition', exact: true }).click()
-        await page.getByRole('button', { name: 'Use CD14 monocyte' }).click()
+        await page.getByRole('button', { name: 'Use PBMC · CD14 monocyte across views' }).click()
         await choosePageFromGroup(page, 'Differential expression', 'By cell type')
         await visible(menuTrigger(page, 'Cell type'))
         await assertMenu(page, 'Cell type', 'CD14 monocyte')

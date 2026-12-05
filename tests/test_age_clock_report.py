@@ -6,10 +6,10 @@ import pytest
 from pbmc_pipeline.age_clock_report import main
 
 
-@pytest.mark.parametrize("cell_type", [None, "cd14-monocyte"])
+@pytest.mark.parametrize("cell_type", [None, "cd14-monocyte", "blood-cd14-monocyte"])
 def test_root_render_refreshes_each_selected_cell_type_comparison(tmp_path, monkeypatch, cell_type):
     report_root = tmp_path / "per_type"
-    for label, slug in [("CD14 monocyte", "cd14-monocyte"), ("CD8 T cell", "cd8-t-cell")]:
+    for label, slug in [("CD14 monocyte", "blood-cd14-monocyte"), ("CD8 T cell", "blood-cd8-t-cell")]:
         for method in ("elastic_net", "rank_elastic_net"):
             directory = report_root / slug / "ageing_clock" / method
             directory.mkdir(parents=True)
@@ -32,7 +32,7 @@ def test_root_render_refreshes_each_selected_cell_type_comparison(tmp_path, monk
         arguments += ["--cell-type", cell_type]
     monkeypatch.setattr(sys, "argv", arguments)
     main()
-    expected_slugs = {"cd14-monocyte"} if cell_type else {"cd14-monocyte", "cd8-t-cell"}
+    expected_slugs = {"blood-cd14-monocyte"} if cell_type else {"blood-cd14-monocyte", "blood-cd8-t-cell"}
     comparisons = {directory for directory, template in calls if template == "age_clock_comparison_report.py"}
     assert comparisons == {report_root / slug / "ageing_clock" for slug in expected_slugs}
     methods = {directory for directory, template in calls if template == "age_clock_report.py"}

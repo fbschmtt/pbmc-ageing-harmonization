@@ -1,6 +1,7 @@
 import { crossTypeSources } from './export-cross-type.mjs'
 import { createHash } from 'node:crypto'
 import { readSingleCellAssets } from './single-cell-assets.mjs'
+import { readDifferentialExpressionIndex } from './de-manifest.mjs'
 import { createReadStream } from 'node:fs'
 import { access, readFile, readdir } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
@@ -41,10 +42,12 @@ export async function files(dir) {
 }
 export async function sourceInventory(input, onSlowHash) {
   const result = []
-  const singleCellManifest = join(input, 'cell_type_manifest.json')
-  if (await exists(singleCellManifest))
-    result.push({ path: 'cell_type_manifest.json', sha256: await hashFile(singleCellManifest) })
-  for (const entry of await readdir(input, { withFileTypes: true })) {
+  const entries = await readdir(input, { withFileTypes: true })
+  for (const entry of entries.filter((item) => item.isFile() && /^cell_type_manifest_[a-z0-9_-]+\.json$/.test(item.name))) {
+    const path = join(input, entry.name)
+    result.push({ path: entry.name, sha256: await hashFile(path) })
+  }
+  for (const entry of entries) {
     if (!entry.isDirectory()) continue
     for (const file of ['report.json', 'executed.ipynb', 'markers.tsv']) {
       const path = join(input, entry.name, 'analysis', file)
@@ -61,11 +64,17 @@ export async function sourceInventory(input, onSlowHash) {
         result.push({ path: relative(input, path), sha256: await hashFile(path) })
       }
     }
-    const dir = join(input, entry.name, 'differential_expression')
-    if (!(await exists(dir))) continue
+  }
+  const { cells, manifestPaths } = await readDifferentialExpressionIndex(input, { required: false })
+  for (const path of manifestPaths)
+    result.push({ path: relative(input, path), sha256: await hashFile(path) })
+  for (const cell of cells) {
+    const dir = cell.sourceDirectory
     const metadataPath = join(dir, 'run_metadata.json')
-    if (!(await exists(metadataPath))) continue
+    if (!(await exists(metadataPath))) throw new Error(`${cell.id}: missing manifest-listed run_metadata.json`)
     const metadata = JSON.parse(await readFile(metadataPath, 'utf8'))
+    if (metadata.cell_type !== cell.label || metadata.tissue !== cell.tissue)
+      throw new Error(`${cell.id}: DE manifest identity disagrees with run_metadata.json`)
     const names = new Set([
       'run_metadata.json',
       'diagnostics.json',
@@ -102,19 +111,5 @@ export async function sourceInventory(input, onSlowHash) {
         sha256: await hashFile(path, (bytesRead) => onSlowHash?.(`../combined/trajectory/${name}`, bytesRead)),
       })
   }
-  const deManifest = resolve(
-    input,
-    '..',
-    'combined',
-    'differential_expression',
-    'differential_expression.json',
-  )
-  if (await exists(deManifest))
-    result.push({
-      path: '../combined/differential_expression/differential_expression.json',
-      sha256: await hashFile(deManifest, (bytesRead) =>
-        onSlowHash?.('../combined/differential_expression/differential_expression.json', bytesRead),
-      ),
-    })
   return result.sort((a, b) => a.path.localeCompare(b.path))
 }

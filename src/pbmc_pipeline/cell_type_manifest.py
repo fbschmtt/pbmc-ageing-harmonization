@@ -26,6 +26,7 @@ def write_cell_type_manifest(
     split_manifest_path: Path | None = None,
     analysed_slugs: list[str] | None = None,
     selected_slugs: list[str] | None = None,
+    tissue: str = "blood",
 ) -> dict:
     config = json.loads(config_path.read_text())
     analysis = config["cell_type_analysis"]
@@ -46,7 +47,8 @@ def write_cell_type_manifest(
         types.append({
             "slug": report_dir.name,
             "cell_type": report["cell_type"],
-            "aifi_l1_parent": report["aifi_l1_parent"],
+            "tissue": tissue,
+            "aifi_l1_parent": report.get("aifi_l1_parent"),
             "status": report["status"],
             "n_cells": report["n_cells"],
             "n_clusters": report.get("n_clusters"),
@@ -90,6 +92,7 @@ def write_cell_type_manifest(
     document = {
         "schema_version": 2,
         "kind": "cell_type_analysis",
+        "tissue": tissue,
         "status": "partial" if failed_types else "complete",
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "merged_input": {"path": str(input_path), "sha256": _sha256(input_path)},
@@ -109,11 +112,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Validate and write a cell-type analysis manifest")
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--config", type=Path, required=True)
-    parser.add_argument("--model", type=Path, nargs="+", required=True)
+    parser.add_argument("--model", type=Path, nargs="*", default=[])
     parser.add_argument("--split-manifest", type=Path)
     parser.add_argument("--analysed-slug", action="append", default=[])
     parser.add_argument("--selected-slug", action="append", default=[])
     parser.add_argument("--report-dir", type=Path, nargs="*", default=[])
+    parser.add_argument("--tissue", default="blood")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     write_cell_type_manifest(
@@ -121,6 +125,7 @@ def main() -> None:
         report_dirs=args.report_dir, output_path=args.output,
         split_manifest_path=args.split_manifest, analysed_slugs=args.analysed_slug,
         selected_slugs=args.selected_slug,
+        tissue=args.tissue,
     )
 
 

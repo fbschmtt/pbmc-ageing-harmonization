@@ -9,7 +9,7 @@ include { INTEGRATION_BENCHMARK } from './workflows/integration_benchmark'
 include { TOP_GENE_PROFILES } from './workflows/gene_profiles'
 include { AGE_CLOCKS } from './workflows/age_clocks'
 include { GENERATE_SYNTHETIC_PSEUDOBULK } from './modules/synthetic_inputs'
-include { parseCellTypeSelection } from './modules/cell_type_selection'
+include { parseCellTypeSelection; tissueSlugPrefix; namespaceCellTypeSelection } from './modules/cell_type_selection'
 
 workflow {
     def mode = params.mode.toString()
@@ -46,17 +46,23 @@ workflow {
         mode != 'harmonization' && switches.run_clocks ? clockOptions(params) : [:], registries)
     def config = VALIDATE_CONFIGURATION.out.config
     def single_cell = null
-    def pseudobulk = null
+    def pseudobulks = null
+    def reference_models = channel.empty()
     if (mode == 'analysis') {
-        single_cell = channel.value(file(params.merged_input, checkIfExists: true))
-        pseudobulk = channel.value(file(params.pseudobulk_input, checkIfExists: true))
+        def analysis_tissue = params.tissue ?: settings.default_tissue ?: 'blood'
+        single_cell = channel.value(tuple(analysis_tissue, file(params.merged_input, checkIfExists: true)))
+        pseudobulks = channel.value(tuple(analysis_tissue,
+            file(params.pseudobulk_input, checkIfExists: true)))
     } else {
         CORE(root, mode == 'full' || switches.merge_single_cell, config)
         single_cell = CORE.out.single_cell
-        pseudobulk = CORE.out.pseudobulk
+        pseudobulks = CORE.out.pseudobulks
+        reference_models = CORE.out.reference
     }
     if (mode != 'harmonization') {
-        def analysis_input = pseudobulk
+        def default_tissue = params.tissue ?: settings.default_tissue ?: 'blood'
+        def analysis_input = pseudobulks.filter { tissue, _path -> tissue == default_tissue }
+            .map { _tissue, path -> path }
         if (switches.synthetic_analysis) {
             GENERATE_SYNTHETIC_PSEUDOBULK(config)
             analysis_input = GENERATE_SYNTHETIC_PSEUDOBULK.out.pseudobulk
@@ -72,22 +78,72 @@ workflow {
             analysis_input, config, DIFFERENTIAL_EXPRESSION.out.models,
             params.top_age_gene_count as int, root,
         )
+        def requested_cell_types = parseCellTypeSelection(params.cell_types)
+        def tissue_specs = channel.fromList(settings.tissues.collect { tissue, specification ->
+            def slug_prefix = tissueSlugPrefix(tissue)
+            def tissue_selection = tissue == default_tissue
+                ? namespaceCellTypeSelection(tissue, requested_cell_types)
+                : []
+            tuple(
+                tissue,
+                specification.cell_type_column,
+                slug_prefix,
+                tissue_selection,
+            )
+        })
+        def cell_type_models = channel.empty()
+        settings.annotation_references.each { reference_name, reference ->
+            def tissue = reference.tissue ?: reference_name
+            if (reference.kind == 'pretrained') {
+                def model_levels = reference.cell_type_model_levels ?: reference.model_keys.keySet()
+                def model_paths = model_levels.collect { level ->
+                    def model_key = reference.model_keys[level]
+                    file(root.resolve(settings.models[model_key] as String), checkIfExists: true)
+                }
+                cell_type_models = cell_type_models.mix(channel.value(tuple(tissue, model_paths)))
+            } else if (mode == 'analysis') {
+                cell_type_models = cell_type_models.mix(channel.value(tuple(tissue, [])))
+            } else {
+                cell_type_models = cell_type_models.mix(reference_models
+                    .filter { name, _model, _report -> name == reference_name }
+                    .map { _name, model, _report -> tuple(tissue, [model]) })
+            }
+        }
         CELL_TYPE_ANALYSIS(
-            single_cell, config,
+            single_cell,
+            config,
             channel.value(file(root.resolve('reports/cell_type_report.py'), checkIfExists: true)),
-            channel.value([
-                file(root.resolve(settings.models.aifi_l1 as String), checkIfExists: true),
-                file(root.resolve(settings.models.aifi_l2 as String), checkIfExists: true),
-            ]),
-            parseCellTypeSelection(params.cell_types), DIFFERENTIAL_EXPRESSION.out.models,
+            tissue_specs,
+            cell_type_models,
+            DIFFERENTIAL_EXPRESSION.out.models,
         )
         if (switches.run_clocks) {
             AGE_CLOCKS(analysis_input, config, params.clock_cell_type ?: '', root)
         }
         if (switches.run_benchmark) {
+            def benchmark_settings = settings.integration_benchmark.tissues
+            def benchmark_model_records = channel.empty()
+            benchmark_settings.each { tissue, benchmark_spec ->
+                def reference = settings.annotation_references[benchmark_spec.reference]
+                if (reference.kind == 'pretrained') {
+                    def model_path = root.resolve(settings.models[reference.model_keys[benchmark_spec.prediction_label]] as String)
+                    benchmark_model_records = benchmark_model_records.mix(
+                        channel.value(tuple(tissue, file(model_path, checkIfExists: true)))
+                    )
+                } else {
+                    benchmark_model_records = benchmark_model_records.mix(
+                        reference_models
+                            .filter { name, _model, _report -> name == benchmark_spec.reference }
+                            .map { _name, model, _report -> tuple(tissue, model) }
+                    )
+                }
+            }
+            def benchmark_inputs = single_cell
+                .filter { tissue, _input -> benchmark_settings.containsKey(tissue) }
+                .join(benchmark_model_records, by: 0)
+                .map { tissue, input, model -> tuple(tissue, input, model) }
             INTEGRATION_BENCHMARK(
-                single_cell, config,
-                channel.value(file(root.resolve(settings.models.aifi_l2 as String), checkIfExists: true)),
+                benchmark_inputs, config,
                 settings.integration_benchmark.methods,
                 channel.value(file(root.resolve('reports/integration_benchmark_report.py'), checkIfExists: true)),
             )

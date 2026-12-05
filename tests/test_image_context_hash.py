@@ -22,17 +22,19 @@ def test_context_hash_changes_for_copied_sources_and_ignored_optional_color_tabl
     assert context.context_hash("python") != second
 
 
-def test_site_context_excludes_generated_files_and_tracks_hierarchy(tmp_path, monkeypatch):
+def test_site_context_excludes_generated_files_and_tracks_frontend_config(tmp_path, monkeypatch):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     monkeypatch.setattr(context, "ROOT", tmp_path)
     (tmp_path / ".gitignore").write_text("site/node_modules/\nsite/data-inputs/\n")
-    for directory in ("site/node_modules", "site/data-inputs", "site/src"):
+    for directory in ("site/node_modules", "site/data-inputs", "site/src", "config"):
         (tmp_path / directory).mkdir(parents=True)
     (tmp_path / "site/src/App.tsx").write_text("app")
     dependencies = tmp_path / "site/node_modules/package.json"
     dependencies.write_text("first")
-    hierarchy = tmp_path / "site/data-inputs/cell-type-hierarchy.json"
+    hierarchy = tmp_path / "config/frontend.json"
     hierarchy.write_text("first")
+    legacy_hierarchy = tmp_path / "site/data-inputs/cell-type-hierarchy.json"
+    legacy_hierarchy.write_text("ignored legacy file")
     first = context.context_hash("site")
     dependencies.write_text("second")
     assert context.context_hash("site") == first

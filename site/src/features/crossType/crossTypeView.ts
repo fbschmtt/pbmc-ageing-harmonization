@@ -6,7 +6,10 @@ export function visibleGenes(index: CrossTypeIndex, query: string, minimum: numb
 }
 export function orderedResults(index: CrossTypeIndex, detail: CrossTypeGene) {
   const records = new Map(detail.records.map((row) => [row.cellType, row]))
-  return index.cellTypes.map((cellType) => ({ cellType, result: records.get(cellType) ?? null }))
+  return index.cellTypes.map((cellType) => {
+    const [tissue, label] = cellType.includes('::') ? cellType.split('::', 2) : ['', cellType]
+    return { cellType, tissue, label, result: records.get(cellType) ?? null }
+  })
 }
 export function patternExtent(patterns: { mean: number[] }[]) {
   return Math.max(0.25, ...patterns.flatMap((pattern) => pattern.mean.map(Math.abs)))

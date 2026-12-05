@@ -99,11 +99,19 @@ def _read_10x_tar_obs(path: Path) -> pd.DataFrame:
 
 
 def _read_10x_tar(path: Path) -> ad.AnnData:
-    """Read every complete 10x triplet in a GEO tar archive in memory."""
-    parts = []
-    with tarfile.open(path) as archive:
+    """Read a 10x archive, holding at most one sample matrix in RAM at a time.
+
+    Nehar-Belaid ships many subject triplets in one tar. Materializing all of
+    them and then concatenating duplicated the entire expression payload in
+    memory. Write each triplet to temporary H5AD and concatenate those files
+    on disk; the final AnnData is then loaded as the one logical study input.
+    """
+    with tarfile.open(path) as archive, tempfile.TemporaryDirectory(prefix="pbmc-10x-tar-") as temporary:
         prefixes = _archive_prefixes(archive)
-        for prefix, feature_member in prefixes:
+        if not prefixes:
+            raise ValueError(f"No complete 10x Matrix Market triplets found in {path}")
+        part_paths = []
+        for index, (prefix, feature_member) in enumerate(prefixes):
             subject_id = _subject_id(prefix)
             barcodes = _read_tsv_gz(archive, f"{prefix}_barcodes.tsv.gz").iloc[:, 0].astype(str)
             features = _read_tsv_gz(archive, feature_member)
@@ -126,10 +134,17 @@ def _read_10x_tar(path: Path) -> ad.AnnData:
             )
             cell_ids = pd.Index([f"{subject_id}__{barcode}" for barcode in barcodes], name="cell_id")
             obs = pd.DataFrame({"subject_id": subject_id, "barcode": barcodes.to_numpy()}, index=cell_ids)
-            parts.append(ad.AnnData(X=matrix, obs=obs, var=var.copy()))
-    if not parts:
-        raise ValueError(f"No complete 10x Matrix Market triplets found in {path}")
-    result = ad.concat(parts, axis=0, join="outer", merge="first", index_unique=None)
+            part = ad.AnnData(X=matrix, obs=obs, var=var)
+            part_path = Path(temporary) / f"part_{index:05d}.h5ad"
+            part.write_h5ad(part_path, compression=None)
+            part_paths.append(part_path)
+            del part, matrix, obs, var, features, barcodes
+        combined_path = Path(temporary) / "combined.h5ad"
+        ad.experimental.concat_on_disk(
+            part_paths, combined_path, join="outer", merge="first", index_unique=None,
+            max_loaded_elems=10_000_000,
+        )
+        result = ad.read_h5ad(combined_path)
     # Preserve original IDs in ``var["gene_id"]`` but avoid naming the feature
     # index ``gene_id``: outer concatenation can make its values diverge from
     # that column before the generated test fixture is written.

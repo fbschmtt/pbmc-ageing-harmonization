@@ -5,21 +5,23 @@
 ## QC reports
 
 Passing `--qc` executes the tracked `reports/qc_report.py` template after each
-harmonized H5AD is written. Each study gets a separate directory:
+harmonized H5AD is written. Single-file studies use the study ID as the report
+directory; each shard of a multi-file study uses its artifact ID (`<study>__<shard>`):
 
 ```text
-output/harmonization/harmonization_qc/<study>/
+output/harmonization/harmonization_qc/<study-or-artifact-id>/
 ├── executed.ipynb
 └── report.html
 ```
 
 The report includes provenance, metadata completeness, cohort
-composition, count-depth checks, UMAPs, canonical PBMC marker expression, and
-study-label/AIFI-label comparisons. All plots use the complete harmonized study.
-When stored UMAP coordinates and AIFI L2 annotations are available, the report
-includes a standalone AIFI L2 plot with a transparent background. When study
-labels and AIFI L2 annotations are available, it also includes a comparison
-heatmap with a transparent background. The optional published color table and
+composition, count-depth checks, UMAPs, and available study-label/reference-label
+comparisons. Blood reports include canonical PBMC marker expression. All plots
+use the complete harmonized study shard. Reference-label plots use the tissue's
+canonical annotation: AIFI L2 for blood and the Fullard-trained subclass
+prediction for brain. When the input contains the reference embedding, the
+report includes its UMAP and a study-label/reference-label comparison heatmap
+as named, checksummed QC figures. The optional published AIFI color table and
 the deterministic fallback are described in the
 [AIFI model setup](../../aifi_models/README).
 
@@ -34,8 +36,8 @@ pbmc-qc \
   --study onek1k
 ```
 
-The merge workflow renders one combined document at
-`output/harmonization/harmonization_qc/merged/`. It
+The merge workflow renders one combined document per tissue at
+`output/harmonization/harmonization_qc/merged/<tissue>/`. Each report
 covers pseudobulk composition, technical covariates, and a covariate-completeness
 heatmap showing the fraction of pseudobulk profiles missing each covariate per study. String
 metadata uses the canonical `not_provided` value for both source missingness and
@@ -43,13 +45,14 @@ explicitly unreported fields, while numeric metadata uses `NaN`. The pseudobulk 
 union retains all input counts. Shared-gene availability, hypothetical count
 loss under the all-study intersection, and the highest-count excluded gene are
 reported with the cross-cell-type expression atlas, where that intersection is
-actually used. Cross-study UMAP and benchmark AIFI-L2 comparisons belong to the
+actually used. Cross-study UMAP and benchmark reference-label comparisons belong to the
 separate integration benchmark; they are computed on the cells selected for
 that benchmark and do not provide a full-data embedding if the configured cap
 is exceeded.
-The merged artifact retains per-study labels in `aifi_l2_majority` for all
-downstream grouping and splitting. Run `make run-integration-benchmark` after
-the core workflow to create a diagnostic H5AD with UMAPs and CellTypist labels
+Merged artifacts use `harmonized_celltype` for grouping and splitting across
+tissues. Model-specific predictions, including AIFI L1 and L3, remain available
+as separate observation columns. Run `make run-integration-benchmark TISSUE=blood`
+or `make run-integration-benchmark TISSUE=brain` after the core workflow to create a diagnostic H5AD with UMAPs and CellTypist labels
 majority-voted on each method's graph. Per-method checkpoint files retain the
 graphs in Nextflow's work cache for sparse edge-overlap calculations; the final
 H5AD omits the graphs and PCA matrices. Scanorama is temporarily disabled in the active
@@ -63,12 +66,13 @@ behavior. The report and JSON sidecar record source and selected cell counts,
 fraction, strategy, and seed. The input is opened in backed mode, and only the
 selected rows are materialized. The published artifact does not duplicate the
 merged expression matrix. Graph edge overlap and per-study versus benchmark
-AIFI-L2 label concordance are diagnostic comparisons, not acceptance
-thresholds.
+reference-label concordance are diagnostic comparisons, not acceptance
+thresholds. Blood uses the configured AIFI L2 reference; brain uses the trained
+Fullard26 subclass model. Results are published in separate tissue directories.
 The benchmark runs each configured method as its own sequential Nextflow task.
 Its checkpoint H5AD remains in Nextflow's work cache for `-resume`, while the
 small status JSON is published under
-`harmonization/integration_benchmark/methods/` as soon as the task completes.
+`harmonization/integration_benchmark/<tissue>/methods/` as soon as the task completes.
 `-resume` reuses completed method tasks after an interruption. The final
 artifact and report combine successful methods; ordinary method errors are
 recorded and do not prevent later methods from running. A partial report lists
@@ -80,8 +84,9 @@ Timestamped benchmark stage progress is captured in the Nextflow task log
 other process output. The terminal shows Nextflow task progress. Set
 `INTEGRATION_BENCHMARK_LOG_LEVEL=DEBUG` for additional diagnostics. Production
 and test targets use the standard Python image.
-Its `report.html` has separate embedding-integration and type-calling sections,
-including graph edge overlap and per-study-versus-benchmark AIFI-L2 concordance.
+Each tissue's `report.html` has separate embedding-integration and type-calling
+sections, including graph edge overlap and per-study-versus-benchmark
+reference-label concordance.
 `output/run_manifest.json` records requested, selected, and skipped studies,
 image references, configuration checksum, and checksums of the merged
 deliverables. For Make-driven runs, `pipeline_revision` defaults to
@@ -102,7 +107,7 @@ opened directly in a browser or served from a static file host, plus an
 `executed.ipynb` that retains code and outputs for technical reproduction. The
 HTML report hides implementation cells and execution prompts, adds a compact
 summary/navigation layer, and is the reader-facing analysis artifact; the
-notebook is the audit artifact. The separate [static presentation site](../site/README.md#static-presentation-site)
+notebook is the audit artifact. The separate [Tissue Ageing Explorer](../site/README.md#tissue-ageing-explorer)
 uses exported structured results rather than parsing notebook HTML.
 
 #### Report navigation
@@ -114,9 +119,9 @@ remain stable if its text changes.
 
 ## Single cell analysis reports
 
-The optional downstream workflow opens the completed merged single-cell H5AD in
-read-only backed mode and splits it by the retained per-study
-`aifi_l2_majority` call. It materializes and writes one type at a time, keeping
+The optional downstream workflow opens the selected tissue's merged single-cell
+H5AD in read-only backed mode and splits it by `harmonized_celltype`. It
+materializes and writes one type at a time, keeping
 the full sparse expression matrix on disk during splitting. AnnData still loads
 the observation metadata into memory, and the largest individual type must fit
 in memory while its split is written. Experimental benchmark labels are never
@@ -132,7 +137,7 @@ Harmony correction, clustering, and marker ranking are in
 `pbmc_pipeline.cell_type.analyse_cell_type`.
 `RENDER_CELL_TYPE_REPORT` then loads
 that analysis artifact plus the primitive raw-count H5AD to create the executed
-notebook and HTML. It also plots the retained per-study `aifi_l3_majority`
+notebook and HTML. Blood reports may also plot the retained per-study AIFI L3
 labels; no merged L3 prediction is created. Global neighbours are deliberately
 not copied into the split artifacts.
 During report execution, the notebook also computes an unintegrated UMAP from
@@ -144,6 +149,7 @@ target, for example:
 
 ```bash
 make run-cell-type-analysis CELL_TYPES=cd14-monocyte,naive-cd4-t-cell
+make run-cell-type-analysis TISSUE=brain CELL_TYPES=brain-astro,brain-oligo
 make run-cell-type-analysis-test CELL_TYPES=cd14-monocyte,naive-cd4-t-cell
 ```
 
@@ -162,27 +168,32 @@ fractions for eligible samples with no cells in a cluster, and excludes
 samples below `cell_type_analysis.min_cluster_fraction_denominator_cells`.
 Cluster-fraction plots show a pooled study-unadjusted linear trend and separate
 per-study linear trends when each has at least two distinct ages.
-The configured `cell_type_analysis.l2_parent_l1` map supplies the parent label
-in `report.json` and the cell-type manifest, and defines the parent denominator
-for DE abundance. The split and analysis H5ADs do not carry a derived parent
-column or per-sample abundance totals.
+Tissue-configured parent mappings define the denominator for DE abundance:
+blood uses its AIFI L2-to-L1 mapping and brain uses the Fullard subclass-to-class
+mapping. The blood cell-type report records its configured parent in
+`report.json` and the cell-type manifest; the brain analysis uses its configured
+class mapping for abundance. Split and analysis H5ADs do not carry a derived
+parent column or per-sample abundance totals.
 
 ```bash
 make run-cell-type-analysis
 ```
 
-This downstream workflow requires an existing merged single-cell H5AD at
-`<outdir>/harmonization/merged/single_cell_merged.h5ad`. Override that location with
-`MERGED_INPUT=/path/to/single_cell_merged.h5ad`.
+This downstream workflow requires the selected tissue's existing merged
+single-cell H5AD. `TISSUE=blood` is the default; `TISSUE=brain` selects the
+brain merge. Default paths use the configured merge prefix (`single_cell_merged.h5ad`
+for blood and `brain_single_cell_merged.h5ad` for brain). Override the input
+with `MERGED_INPUT=/path/to/single_cell_merged.h5ad`.
 When a per-type analysis or report fails, the merged-input workflow continues
 with other types. The report index lists successful types and names failed
 types; the cell-type manifest records whether each failure occurred during
 analysis or report rendering. Nextflow logs contain the underlying error.
 
-For a complete production run, `make run-all` executes the core workflow with
-single-cell merging enabled, then runs differential expression, detailed
-profiles for the ten lowest-adjusted-p-value age-DE genes in each cell type,
-and cell-type analysis/reporting in order. The profiles are written under
+For a complete production run, `make run-all` executes the core workflow,
+then dispatches differential expression, gene profiles, and cell-type analysis
+for each tissue represented by the selected studies. It also runs detailed
+profiles for the ten lowest-adjusted-p-value age-DE genes in each cell type.
+The profiles are written under
 `<outdir>/analysis/per_gene/<cell-type-slug>/<gene-slug>/`. Run
 `make profile-top-age-genes TOP_AGE_GENE_COUNT=5` to change the number or to
 rerun profiling from existing merged DE results and pseudobulk data. The
@@ -194,8 +205,10 @@ first, then `make run-cell-type-analysis-test` to consume the test merge under
 The central HTML report index is written to `<outdir>/index.html`. It links
 to the merged and per-study harmonization QC reports, integration benchmark,
 combined cross-cell-type analysis, and per-type residual, DE, and age-clock
-reports. When present, the run manifest limits study QC links to its selected
-studies, and the cell-type manifest defines the per-type list. Without a
+reports. Study QC reports are grouped by tissue, with all shards for a study
+listed together. When present, the run manifest maps shard artifacts to studies
+and limits QC links to its selected studies; the cell-type manifest defines
+the per-type list. Without a
 cell-type manifest, the index discovers types from available report files.
 Age-clock entries include the merged method comparison and each method's report,
 based on the clock manifest. Core, integration-benchmark, DE, cell-type, and
@@ -225,7 +238,7 @@ reports; it requires the corresponding split to already exist. It runs the
 analysis and rendering stages for that one type. Create only the reusable splits
 from an existing merge with `make split-cell-types-test`, or run `make run-test`
 followed by `make run-cell-type-analysis-test` for all types. A targeted rerun
-refreshes that type directory but not `cell_type_manifest.json`; rerun the
+refreshes that type directory but not its `cell_type_manifest_<tissue>.json`; rerun the
 all-type workflow before treating the published report set as a new
 manifest-backed release. `cd14-monocyte` is the default targeted test type
 because it is well represented in the bundled multi-study fixture.
@@ -245,7 +258,7 @@ test merge and reports when that merge is absent. The production equivalent is
 
 Each published type directory under `output/analysis/per_type/` contains its
 raw-count `split.h5ad`, `analysis/analysis.h5ad`, HTML report, executed notebook,
-and report tables. `cell_type_manifest.json` records the exact merged input,
+and report tables. `cell_type_manifest_<tissue>.json` records the exact merged input,
 configuration, reference-model checksums, analysis specification, completed
 type reports, and any failed type and stage. A failed type does not prevent
 other reports from being published: the manifest records partial status and

@@ -9,9 +9,8 @@ import pandas as pd
 import seaborn as sns
 from IPython.display import HTML, Markdown, display
 
-from pbmc_pipeline.cell_type_colors import set_aifi_l2_scanpy_palette
+from pbmc_pipeline.cell_type_colors import set_harmonized_celltype_palette
 from pbmc_pipeline.report_theme import render_report_header
-from pbmc_pipeline.reporting import aifi_l2_concordance
 
 with warnings.catch_warnings():
     warnings.filterwarnings(
@@ -34,6 +33,9 @@ sampling = run_report.get("sampling", {
     "strategy": "none",
     "seed": "not recorded",
 })
+reference_column = run_report["reference_column"]
+reference_label = run_report["reference_label"]
+tissue_label = run_report.get("tissue", "tissue").replace("_", " ").title()
 method_labels = {
     "unintegrated_pca": "unintegrated PCA",
     "harmony": "Harmony",
@@ -47,8 +49,8 @@ active_method_labels = [
 
 # %%
 display(HTML(render_report_header(
-    title="Global integration benchmark",
-    eyebrow="PBMC ageing · integration and type calling",
+    title=f"{tissue_label} integration benchmark",
+    eyebrow=f"{tissue_label} ageing · integration and type calling",
     subtitle=(
         f"Compare {', '.join(active_method_labels)} embeddings, "
         "then assess CellTypist calls made from each method's own neighbor graph."
@@ -77,7 +79,6 @@ display(Markdown(
 # embedding is paired with the graph used to produce it.
 
 # %%
-reference_column = "aifi_l2_study_majority"
 methods = run_report["methods"]
 method_order = {
     "unintegrated_pca": 0,
@@ -137,8 +138,8 @@ for method in embedding_methods:
     }.get(method["name"], method["name"].replace("_", " ").title())
     display(Markdown(f"### {heading}"))
     key = method["embedding_key"]
-    set_aifi_l2_scanpy_palette(adata, reference_column)
-    for color, title in [("study", "Study"), (reference_column, "Per-study AIFI L2")]:
+    set_harmonized_celltype_palette(adata, reference_column)
+    for color, title in [("study", "Study"), (reference_column, reference_label)]:
         sc.pl.embedding(
             adata, basis=key, color=color, title=f"{method['name']}: {title}",
             legend_loc="right margin", size=max(2, 120000 / adata.n_obs), show=False,
@@ -154,26 +155,25 @@ for method in embedding_methods:
 # CellTypist majority-voting predictions are generated on each method's own
 # graph. Sparse edge overlap is calculated during aggregation and recorded
 # below; the published H5AD omits the graph matrices.
-# Concordance rows are per-study AIFI-L2 labels and columns are benchmark calls;
+# Concordance rows are per-study reference labels and columns are benchmark calls;
 # values are row-normalized cell fractions.
 
 # %%
 figure, axes = plt.subplots(1, len(methods), figsize=(7 * len(methods), 6), squeeze=False)
 for axis, method in zip(axes.flat, methods):
     prediction_column = method["label_column"]
-    concordance = aifi_l2_concordance(
-        adata.obs[[reference_column, prediction_column]].rename(
-            columns={reference_column: "aifi_l2_majority"}
-        ),
-        prediction_column,
+    concordance = pd.crosstab(
+        adata.obs[reference_column].astype(str),
+        adata.obs[prediction_column].astype(str),
+        normalize="index",
     )
     sns.heatmap(
         concordance, cmap="viridis", vmin=0, annot=concordance.shape[0] <= 15,
         fmt=".2f", ax=axis,
     )
     axis.set_title(method["name"])
-    axis.set_xlabel("Benchmark AIFI L2")
-    axis.set_ylabel("Per-study AIFI L2")
+    axis.set_xlabel(f"Benchmark {reference_label}")
+    axis.set_ylabel(reference_label)
 figure.tight_layout()
 plt.show()
 

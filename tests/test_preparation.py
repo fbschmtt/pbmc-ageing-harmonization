@@ -6,7 +6,15 @@ import pandas as pd
 import pytest
 
 from pbmc_pipeline.preparation import PreparationError, prepare_study, read_prepared_cells
-from pbmc_pipeline.studies import aida25, cima, fachrul26, nehar_belaid26, perez22, terekhova26
+from pbmc_pipeline.studies import (
+    aida25,
+    cima,
+    fachrul26,
+    nehar_belaid26,
+    perez22,
+    terekhova23,
+    terekhova26,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -35,6 +43,7 @@ def test_onek_adapter_materializes_exactly_one_canonical_row_per_cell(tmp_path):
     summary = prepare_study(
         ROOT, "onek1k", {
             "publication_doi": "10.1126/science.abf3041",
+            "tissue": "blood",
             "preparation": {"adapter": "onek1k"},
         }, _schema(),
         expression, output, report, source_obs_output_path=source_obs_output,
@@ -49,6 +58,7 @@ def test_onek_adapter_materializes_exactly_one_canonical_row_per_cell(tmp_path):
     ]
     assert prepared["technology"].tolist() == ["10X3'v2", "10X3'v2"]
     assert prepared["study"].tolist() == ["onek1k", "onek1k"]
+    assert prepared["tissue"].tolist() == ["blood", "blood"]
     assert prepared["study_doi"].tolist() == ["10.1126/science.abf3041"] * 2
     source_obs = pd.read_csv(source_obs_output, index_col="cell_id")
     assert source_obs.index.tolist() == ["cell_a", "cell_b"]
@@ -148,6 +158,61 @@ def test_aida_adapter_uses_level4_labels_and_prefixes_site(monkeypatch):
 
     assert prepared.loc["cell_a", "study_celltype"] == "CD4_T_CM_IL7Rhi"
     assert prepared.loc["cell_a", "study_site"] == "aida_IN"
+    assert prepared.loc["cell_a", "sample"] == "aida_IN_donor_1"
+    assert prepared.loc["cell_a", "subject"] == "donor_1_IN"
+
+
+def test_aida_adapter_namespaces_reused_donor_ids_by_country(monkeypatch):
+    source = pd.DataFrame(
+        {
+            "donor_id": ["donor_1", "donor_1"], "Country": ["IN", "JP"],
+            "Annotation_Level4": ["T cell", "T cell"],
+            "development_stage": ["45-year-old stage"] * 2,
+            "sex": ["Female"] * 2, "BMI": [24.0] * 2,
+            "self_reported_ethnicity": ["Asian"] * 2,
+            "assay": ["10x 5' v2"] * 2, "alignment_software": ["Cell Ranger"] * 2,
+            "reference_genome": ["GRCh38"] * 2, "intronic_reads_counted": ["yes"] * 2,
+        },
+        index=["cell_in", "cell_jp"],
+    )
+    metadata = pd.DataFrame({
+        "DCP_ID": ["donor_1", "donor_1"], "Country": ["India", "Japan"],
+        "scRNA-seq Experimental Batch": ["batch_1", "batch_2"],
+        "Smoking Status": ["0", "0"],
+    })
+    monkeypatch.setattr(aida25.pd, "read_excel", lambda *args, **kwargs: metadata)
+
+    prepared = aida25.prepare_cells(source, ROOT)
+
+    assert prepared["sample"].tolist() == ["aida_IN_donor_1", "aida_JP_donor_1"]
+    assert prepared["subject"].tolist() == ["donor_1_IN", "donor_1_JP"]
+
+
+def test_terekhova_adapter_uses_tube_lookup_but_retains_first_tube_per_donor(tmp_path, monkeypatch):
+    source = pd.DataFrame(
+        {"Cluster_names": ["T cell"] * 4}, index=["cell_1", "cell_2", "cell_3", "cell_4"]
+    )
+    lookup = pd.DataFrame({
+        "cell_id": source.index,
+        "Tube_id": ["d1_v1", "d1_v2", "d2_v1", "d2_v2"],
+    })
+    visits = pd.DataFrame({
+        "Donor_id": ["d1", "d2"], "Gender": ["Female", "Male"],
+        "Ethnicity": ["European", "European"], "Age_group": ["40-49", "50-59"],
+        "Visit_1_Tube_id": ["d1_v1", "d2_v1"], "Visit_1_Age": [42, 55],
+        "Visit_1_BMI": [23, 24], "Visit_2_Tube_id": ["d1_v2", "d2_v2"],
+        "Visit_2_Age": [43, 56], "Visit_2_BMI": [23, 24],
+        "Visit_3_Tube_id": [None, None], "Visit_3_Age": [None, None],
+        "Visit_3_BMI": [None, None],
+    })
+    monkeypatch.setattr(terekhova23.pd, "read_csv", lambda *args, **kwargs: lookup)
+    monkeypatch.setattr(terekhova23.pd, "read_excel", lambda *args, **kwargs: visits)
+
+    prepared = terekhova23.prepare_cells(source, tmp_path)
+
+    assert prepared.index.tolist() == ["cell_1", "cell_3"]
+    assert prepared["sample"].tolist() == ["d1_v1", "d2_v1"]
+    assert prepared["subject"].tolist() == ["d1", "d2"]
 
 
 def test_perez_adapter_uses_embedded_metadata():

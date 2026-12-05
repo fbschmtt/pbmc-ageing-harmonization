@@ -23,7 +23,7 @@
       },
       {
         "id": "brain-glia",
-        "label": "Glia and macrophages",
+        "label": "Glia",
         "groupLabel": "Brain — glia",
         "match": { "exact": ["Astro", "Micro", "Oligo", "OPC", "PVM"] }
       },
@@ -67,15 +67,23 @@
             "label": "B and plasma cells",
             "groupLabel": "PBMC — B and plasma cells",
             "match": {
-              "exact": ["PC", "Plasma cell"],
-              "includes": ["B cell"]
+              "exact": [
+                "Effector B cell",
+                "Memory B cell",
+                "Naive B cell",
+                "PC",
+                "Plasma cell",
+                "Transitional B cell"
+              ]
             }
           },
           {
             "id": "pbmc-nk",
             "label": "NK cells and ILCs",
             "groupLabel": "PBMC — NK cells",
-            "match": { "exact": ["ILC"], "includes": ["NK"] }
+            "match": {
+              "exact": ["CD56bright NK cell", "CD56dim NK cell", "ILC", "Proliferating NK cell"]
+            }
           }
         ]
       },
@@ -87,13 +95,15 @@
             "id": "pbmc-monocytes",
             "label": "Monocytes",
             "groupLabel": "PBMC — monocytes",
-            "match": { "includes": ["monocyte"] }
+            "match": {
+              "exact": ["CD14 monocyte", "CD16 monocyte", "Intermediate monocyte"]
+            }
           },
           {
             "id": "pbmc-dendritic",
             "label": "Dendritic cells",
             "groupLabel": "PBMC — dendritic cells",
-            "match": { "exact": ["pDC", "ASDC"], "prefixes": ["cDC"] }
+            "match": { "exact": ["ASDC", "cDC1", "cDC2", "pDC"] }
           }
         ]
       },
@@ -103,6 +113,13 @@
         "groupLabel": "PBMC — platelets",
         "scope": false,
         "match": { "exact": ["Platelet"] }
+      },
+      {
+        "id": "pbmc-other-aifi",
+        "label": "Other AIFI labels",
+        "groupLabel": "Other",
+        "scope": false,
+        "match": { "exact": ["Erythrocyte", "Progenitor cell"] }
       }
     ]
   }

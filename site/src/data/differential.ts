@@ -13,13 +13,17 @@ export type ReferenceExpression = {
 }
 const combinedAgeResultCache = new Map<string, Promise<Gene | null>>()
 
-export function loadCombinedAgeResult(cellType: string, gene: string): Promise<Gene | null> {
-  const key = `${cellType.toLocaleLowerCase()}\0${gene.toLocaleUpperCase()}`
+export function findDifferentialCell(release: DifferentialRelease, cellType: string, tissue?: string) {
+  return release.cellTypes.find((item) => item.label === cellType && (!tissue || item.tissue === tissue))
+}
+
+export function loadCombinedAgeResult(cellType: string, gene: string, tissue?: string): Promise<Gene | null> {
+  const key = `${tissue?.toLocaleLowerCase() ?? '*'}\0${cellType.toLocaleLowerCase()}\0${gene.toLocaleUpperCase()}`
   const cached = combinedAgeResultCache.get(key)
   if (cached) return cached
   const request = (async () => {
     const release = await loadDifferential()
-    const cell = release.cellTypes.find((item) => item.label === cellType)
+    const cell = findDifferentialCell(release, cellType, tissue)
     const model = cell?.models.find((item) => item.model === 'merged' && item.covariate === 'age')
     if (!cell || !model) return null
     const find = (records: Gene[]) =>
@@ -33,8 +37,8 @@ export function loadCombinedAgeResult(cellType: string, gene: string): Promise<G
   request.catch(() => combinedAgeResultCache.delete(key))
   return request
 }
-export async function loadCombinedAgeEffect(cellType: string, gene: string): Promise<number | null> {
-  return (await loadCombinedAgeResult(cellType, gene))?.effect ?? null
+export async function loadCombinedAgeEffect(cellType: string, gene: string, tissue?: string): Promise<number | null> {
+  return (await loadCombinedAgeResult(cellType, gene, tissue))?.effect ?? null
 }
 export async function loadDifferential(): Promise<DifferentialRelease> {
   const value = await fetchReleaseAsset('de-index.json')

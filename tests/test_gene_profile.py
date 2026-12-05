@@ -130,6 +130,7 @@ def test_study_age_bin_trajectories_exclude_bins_below_cutoff_and_handle_no_refe
 
 def test_profile_model_cache_drops_series_metadata_before_h5ad_write(tmp_path) -> None:
     obs = pd.DataFrame({"status": pd.Series(["yes", "no"], dtype="string")})
+    obs.index = ["pb_0", "pb_1"]
     model = ad.AnnData(
         X=np.array([[1], [2]], dtype=np.int64),
         obs=obs,
@@ -159,6 +160,7 @@ def test_profile_cache_preserves_missing_text_metadata(tmp_path, dtype, values) 
         'age': [30.0, 50.0],
         'size_factors': [0.8, 1.2],
     })
+    obs.index = ['pb_0', 'pb_1']
     model = ad.AnnData(X=np.array([[2], [3]]), obs=obs)
     missing = model.obs['smoking_status'].isna().tolist()
 
@@ -267,7 +269,7 @@ def test_profile_gene_rejects_study_specific_gene_before_fitting(tmp_path) -> No
                 "sex": "female" if index % 2 == 0 else "male",
                 "n_cells": 15,
                 "total_counts": 100 + index,
-                "aifi_l2_majority": "CD14 monocyte",
+                "harmonized_celltype": "CD14 monocyte",
             })
     obs = pd.DataFrame(rows, index=[f"pb_{i}" for i in range(len(rows))])
     var = pd.DataFrame(

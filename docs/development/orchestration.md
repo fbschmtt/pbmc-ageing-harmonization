@@ -75,7 +75,7 @@ the scientific task.
 A preflight failure is fatal. Independent scientific/report task failures retain
 the existing partial-run policy after validation succeeds. Preflight itself neither rebuilds core nor refits scientific inputs. Focused
 report commands continue to reuse prepared artifacts when they remain valid.
-`make workflow-test-preflight` uses the locked `.venv` and real validators to test
+`make test-workflow CHECKS=preflight` uses the locked `.venv` and real validators to test
 valid configuration, invalid analysis/clock settings and malformed core registries
 without fitting or notebook execution. CI's unit and main-workflow stub tests cover
 the validation rules and fatal dependency barrier separately.
@@ -107,7 +107,7 @@ it must not replace a whole cell-type directory shared with other analyses.
 Moving a process into a named workflow changes its task name and can invalidate
 old cache entries. The public focused entry points remain available, but the
 first run after this orchestration migration may recompute tasks. Keep Nextflow's
-cache and work directories for subsequent resumes. `make workflow-test-resume`
+cache and work directories for subsequent resumes. `make test-workflow CHECKS=resume`
 checks that two genes share one preparation task, identical runs reuse all tasks,
 and changing only the report template reruns rendering alone.
 
@@ -180,10 +180,10 @@ The failed fit remains marked `failed`, and the DE and workflow summaries remain
 The default remains strict; verification rejects partial results. A run with no
 completed DE models still fails collection even when partial results are allowed.
 
-`make workflow-test-failures` injects fitting failures, rendering failures, and
+`make test-workflow CHECKS=failures` injects fitting failures, rendering failures, and
 an all-failed cell-type branch into the production process definitions. It
 asserts continued sibling work, retained scientific artifacts, and partial
-summaries. `make workflow-test-main-failures` additionally invokes the actual
+summaries. `make test-workflow CHECKS=main-failures` additionally invokes the actual
 `main.nf` entry point with one failed DE fit, DE report, or benchmark method per
 case. It checks that unrelated branches finish, cell reports consume current DE
 fits despite failed DE rendering, and queued benchmark methods continue after
@@ -202,7 +202,7 @@ unchanged.
 
 ## Integration tests and finalization
 
-`make workflow-test-modes` previews the production entry point with placeholder
+`make test-workflow CHECKS=modes` previews the production entry point with placeholder
 inputs. It checks every mode, benchmark defaults and overrides, optional clocks,
 single-cell merge requirements, and preflight failures without executing tasks.
 

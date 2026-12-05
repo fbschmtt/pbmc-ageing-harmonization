@@ -16,7 +16,9 @@ def prepare_cells(source, root):
     return canonical(joined, "aida25", {
         "study_celltype": {"source": "Annotation_Level4"},
         "sample": {"concat": [{"constant": "aida"}, "Country", "donor_id"], "separator": "_"},
-        "subject": {"source": "donor_id"},
+        # inferred: source donor IDs are only unique within country; namespace
+        # them to match the country-qualified sample identity.
+        "subject": {"concat": ["donor_id", "Country"], "separator": "_"},
         "age": {"source": "development_stage", "replace": {"-year-old stage": ""}, "dtype": "float"},
         "sex": {"source": "sex", "lower": True},
         "bmi": {"source": "BMI", "dtype": "float"},

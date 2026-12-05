@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import copy
+import hashlib
 import json
 import logging
 import os
@@ -21,6 +23,7 @@ def main() -> None:
     parser.add_argument("--project-root", type=Path, default=Path.cwd())
     parser.add_argument("--input", type=Path, help="Override the configured input (one study only)")
     parser.add_argument("--prepared-obs", type=Path, help="Prepared one-row-per-cell metadata table")
+    parser.add_argument("--reference-model", type=Path, help="Trained reference model for tissue annotation")
     parser.add_argument("--output", type=Path, help="Override the H5AD output (one study only)")
     parser.add_argument("--report-output", type=Path, help="Override the JSON report (one study only)")
     parser.add_argument("--test", action="store_true", help="Use downsampled test inputs")
@@ -33,7 +36,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.qc and args.validate_only:
         parser.error("--qc cannot be combined with --validate-only")
-    if args.study == "all" and any((args.input, args.prepared_obs, args.output, args.report_output)):
+    if args.study == "all" and any((args.input, args.prepared_obs, args.output, args.report_output, args.reference_model)):
         parser.error("path overrides require exactly one --study")
     if args.validate_only and args.output:
         parser.error("--output cannot be combined with --validate-only")
@@ -50,8 +53,32 @@ def main() -> None:
         parser.error(f"unknown study: {', '.join(sorted(unknown))}")
     for study_id in selected:
         try:
+            study = copy.deepcopy(studies[study_id])
+            reference_name = study["annotation"].get("reference", "blood")
+            reference = pipeline["annotation_references"][reference_name]
+            study_schema = schema
+            study_pipeline = pipeline
+            if reference["kind"] == "train":
+                if args.reference_model is None and not args.validate_only:
+                    parser.error(f"--reference-model is required for {reference_name}")
+                from .reference_harmonize import reference_schema
+
+                study_schema = reference_schema(schema)
+                study_pipeline = copy.deepcopy(pipeline)
+                study_pipeline["processing"]["exclude_vdj_regex"] = r"(?!)"
+                study["provenance"].update({"reference": reference_name,
+                    "reference_study": reference["reference_study"],
+                    "reference_label": reference["label_column"]})
+                if args.reference_model is None:
+                    study["annotation"]["trained_model"] = "not_run"
+                else:
+                    model_path = args.reference_model.resolve()
+                    with model_path.open("rb") as handle:
+                        model_sha = hashlib.file_digest(handle, "sha256").hexdigest()
+                    study["annotation"]["trained_model"] = str(model_path)
+                    study["provenance"]["model_sha256"] = model_sha
             report = harmonize_study(
-                root, study_id, studies[study_id], pipeline, schema,
+                root, study_id, study, study_pipeline, study_schema,
                 test=args.test, validate_only=args.validate_only,
                 input_path=args.input,
                 prepared_obs_path=args.prepared_obs,

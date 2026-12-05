@@ -14,6 +14,7 @@
 
 # %%
 import json
+import hashlib
 import os
 import warnings
 from pathlib import Path
@@ -25,7 +26,7 @@ import seaborn as sns
 from IPython.display import HTML, Markdown, display
 from scipy import sparse
 
-from pbmc_pipeline.cell_type_colors import set_aifi_l2_scanpy_palette
+from pbmc_pipeline.cell_type_colors import set_harmonized_celltype_palette
 from pbmc_pipeline.report_theme import render_report_header
 from pbmc_pipeline.reporting import distinct_sample_batch_assignments
 
@@ -43,12 +44,34 @@ sc.settings.verbosity = 1
 input_path = Path(os.environ["QC_INPUT_H5AD"])
 run_report_path = Path(os.environ["QC_RUN_REPORT"])
 study = os.environ["QC_STUDY"]
+qc_asset_dir = Path(os.environ["QC_ASSET_DIR"])
+qc_asset_records = []
+
+
+def publish_qc_figure(name, label, figure):
+    """Write a named image referenced by the versioned QC asset manifest."""
+    path = qc_asset_dir / "site-assets" / f"{name}.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(path, format="png", bbox_inches="tight")
+    qc_asset_records.append({
+        "name": name,
+        "label": label,
+        "path": path.relative_to(qc_asset_dir).as_posix(),
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    })
+
+
+def write_qc_asset_manifest():
+    qc_asset_dir.mkdir(parents=True, exist_ok=True)
+    path = qc_asset_dir / "qc-assets.json"
+    path.write_text(json.dumps({"schemaVersion": 1, "assets": qc_asset_records}, indent=2) + "\n")
 run_report = json.loads(run_report_path.read_text())
 adata_backed = sc.read_h5ad(input_path, backed="r")
 obs = adata_backed.obs.copy()
 display(HTML(render_report_header(
     title=study,
-    eyebrow="PBMC ageing · per-study QC",
+    eyebrow=("Brain ageing · per-input QC" if "tissue" in obs and (obs["tissue"].astype(str) == "brain").all()
+             else "PBMC ageing · per-study QC"),
     subtitle="Harmonized single-cell metadata, labels, and expression diagnostics.",
     metrics=[
         ("Status", str(run_report.get("status", "unknown"))),
@@ -140,7 +163,7 @@ else:
 # ## Cell-type composition
 
 # %%
-label_columns = [column for column in ["study_celltype", "aifi_l1_majority", "aifi_l2_majority", "aifi_l3_majority"] if column in obs]
+label_columns = [column for column in ["study_celltype", "aifi_l1_majority", "aifi_l2_majority", "aifi_l3_majority", "harmonized_celltype"] if column in obs]
 fig, axes = plt.subplots(len(label_columns), 1, figsize=(11, 4.5 * len(label_columns)))
 axes = np.atleast_1d(axes)
 for ax, column in zip(axes, label_columns):
@@ -161,8 +184,8 @@ adata_backed.file.close()
 # %% [markdown]
 # ### Highly variable genes
 #
-# The ranking uses Scanpy's normalized mean-dispersion method. VDJ genes are
-# excluded from the highlighted set, matching embedding selection.
+# The ranking uses Scanpy's normalized mean-dispersion method and the
+# tissue-specific feature exclusions used for embedding selection.
 
 # %%
 required_hvg_columns = {"means", "dispersions_norm", "highly_variable"}
@@ -220,25 +243,29 @@ plt.tight_layout(); plt.show()
 # ### Stored UMAP embeddings
 
 # %%
-umap_columns = [column for column in ["study_celltype", "aifi_l1_majority", "aifi_l2_majority"] if column in adata.obs]
+umap_columns = [column for column in ["study_celltype", "aifi_l1_majority", "aifi_l2_majority", "harmonized_celltype"] if column in adata.obs]
 if "X_umap" in adata.obsm and umap_columns:
-    set_aifi_l2_scanpy_palette(adata)
+    set_harmonized_celltype_palette(adata)
     sc.pl.umap(adata, color=umap_columns, ncols=2, size=max(2, 120000 / adata.n_obs), show=False)
     plt.show()
 else:
     display(Markdown("_No stored UMAP coordinates were available._"))
 
 # %% [markdown]
-# ### AIFI L2 UMAP
+# ### Reference-label UMAP
 
 # %%
-if "X_umap" in adata.obsm and "aifi_l2_majority" in adata.obs:
-    set_aifi_l2_scanpy_palette(adata)
+reference_column = next((name for name in ("harmonized_celltype",) if name in adata.obs), None)
+if "X_umap" in adata.obsm and reference_column:
+    set_harmonized_celltype_palette(adata)
     with plt.rc_context({"figure.facecolor": "none", "axes.facecolor": "none", "savefig.transparent": True}):
-        sc.pl.umap(adata, color="aifi_l2_majority", title="AIFI L2", size=max(2, 120000 / adata.n_obs), show=False)
+        sc.pl.umap(adata, color=reference_column, title=reference_column, size=max(2, 120000 / adata.n_obs), show=False)
+        publish_qc_figure(
+            "study_umap", "Reference-label UMAP", plt.gcf(),
+        )
         plt.show()
 else:
-    display(Markdown("_No stored UMAP or AIFI L2 annotations were available._"))
+    display(Markdown("_No stored UMAP or reference annotations were available._"))
 
 # %% [markdown]
 # ## Canonical PBMC marker expression
@@ -253,27 +280,35 @@ marker_panels = {
 }
 present = {panel: [gene for gene in genes if gene in adata.var_names] for panel, genes in marker_panels.items()}
 present = {panel: genes for panel, genes in present.items() if genes}
-groupby = "aifi_l2_majority" if "aifi_l2_majority" in adata.obs else "study_celltype"
-if present:
+groupby = next((name for name in ("harmonized_celltype", "study_celltype") if name in adata.obs))
+if present and not ("tissue" in adata.obs and (adata.obs["tissue"].astype(str) == "brain").all()):
     expression = adata.copy()
     sc.pp.normalize_total(expression, target_sum=1e4)
     sc.pp.log1p(expression)
     sc.pl.dotplot(expression, present, groupby=groupby, standard_scale="var", show=False)
     plt.show()
 else:
-    display(Markdown("_None of the configured canonical markers were present._"))
+    display(Markdown("_PBMC marker panels are unavailable or not applicable to this input._"))
 
 # %% [markdown]
-# ## Study labels versus AIFI predictions
+# ## Study labels versus reference predictions
 
 # %%
-if {"study_celltype", "aifi_l2_majority"} <= set(obs.columns):
+prediction_column = next((name for name in ("harmonized_celltype",) if name in obs), None)
+if "study_celltype" in obs and prediction_column:
     top_study = obs["study_celltype"].astype(str).value_counts().head(20).index
-    top_aifi = obs["aifi_l2_majority"].astype(str).value_counts().head(20).index
-    selected = obs["study_celltype"].astype(str).isin(top_study) & obs["aifi_l2_majority"].astype(str).isin(top_aifi)
-    agreement = pd.crosstab(obs.loc[selected, "study_celltype"], obs.loc[selected, "aifi_l2_majority"], normalize="index")
+    top_aifi = obs[prediction_column].astype(str).value_counts().head(20).index
+    selected = obs["study_celltype"].astype(str).isin(top_study) & obs[prediction_column].astype(str).isin(top_aifi)
+    agreement = pd.crosstab(obs.loc[selected, "study_celltype"], obs.loc[selected, prediction_column], normalize="index")
     with plt.rc_context({"figure.facecolor": "none", "axes.facecolor": "none", "savefig.transparent": True}):
         plt.figure(figsize=(max(8, 0.5 * agreement.shape[1]), max(6, 0.4 * agreement.shape[0])))
         sns.heatmap(agreement, cmap="viridis", vmin=0, vmax=1)
-        plt.title("AIFI L2 composition within study-provided labels")
-        plt.xlabel("AIFI L2"); plt.ylabel("Study label"); plt.tight_layout(); plt.show()
+        plt.title("Reference label composition within study-provided labels")
+        plt.xlabel(prediction_column); plt.ylabel("Study label"); plt.tight_layout()
+        publish_qc_figure(
+            "study_heatmap", "Study labels versus reference predictions", plt.gcf(),
+        )
+        plt.show()
+
+# %%
+write_qc_asset_manifest()

@@ -51,6 +51,19 @@ studies, and sample counts so the actual support can be checked.
 | Gene profiles | The PyDESeq2 age model uses the combined primary design. The exploratory age-bin model uses the same core adjustments; the per-study-slope and mixed models adjust for sex and library depth. These profile models do not add BMI, CMV, or smoking. |
 | Expression atlas and residual WGCNA | Atlas technology contrasts are descriptive, not covariate-adjusted DE. WGCNA's metadata associations are post-fit associations with module eigengenes, not covariate adjustment in the gene-level fit. |
 
+The across-type comparison reads the per-type age-bin fits from the shared
+`analysis/per_type` output, including both blood and brain when both have been
+run. It reports each type's own omnibus FDR and largest age-bin effect; it does
+not pool tests across tissues. Tissue-qualified identifiers keep same-named
+types distinct. Trajectory shape clustering uses the age bins shared by the
+eligible types, and cross-type residual clustering is omitted when inputs span
+tissues because those cohorts do not have matched samples.
+
+When both tissue pseudobulk merges are available, the combined report also
+builds the expression atlas and gene-availability accounting across all blood
+and brain source studies. It uses each input's native cell-type label column
+and qualifies cell-type names by tissue in the combined summaries.
+
 For a future covariate-focused analysis with a within-study support rule, define
 the minimum sample and group counts explicitly before fitting. The current
 combined DE implementation uses complete cases and global design
@@ -58,8 +71,8 @@ estimability, so it can retain a study even when that study does not contain
 both levels of a categorical contrast.
 
 The separate `differential_expression.nf` workflow consumes the merged
-sample-level pseudobulk H5AD. It first lists retained per-study
-`aifi_l2_majority` labels, then runs one independent task per label. Each task
+sample-level pseudobulk H5AD for one tissue. It first lists that tissue's
+`harmonized_celltype` labels, then runs one independent task per label. Each task
 loads the same small merged pseudobulk H5AD and subsets its label in memory; it
 does not materialize a per-type pseudobulk H5AD. Per-study models adjust for
 `study_site` when multiple sites remain in that study, along with age, sex, and
@@ -102,13 +115,16 @@ Direct `pbmc-differential-expression-report --result-dir ...` invocations requir
 `--analysis-dir ...` from `pbmc-de-diagnostics --result-dir ... --output-dir ... --config ...`.
 
 Pseudobulk `n_cells` values are summed within `study × sample` for the
-retained-PBMC denominator and within `study × sample × configured L1 parent`
-for the parent denominator. The abundance input includes every observed sample
+retained-tissue denominator and within `study × sample × configured parent
+compartment` for the parent denominator. Blood uses the configured AIFI L2-to-L1
+map. Brain uses the observed Fullard `subclass`-to-`class` hierarchy; the same
+mapping applies to the predicted Fullard subclass labels in Catching. The
+abundance input includes every observed sample
 for each reported type, with zero cells for sample/type combinations absent
 from the pseudobulk table. Each fraction view applies its own denominator
 cutoff (currently 10 cells); the per-type DE pseudobulk cell filter does not
 exclude zero-count abundance observations. The configured L2-to-L1 map remains
-in `cell_type_analysis.l2_parent_l1`; it is applied to retained L2 labels, not
+in `cell_type_analysis.l2_parent_l1`; it is applied to retained blood labels, not
 the independent `aifi_l1_majority` classifier output. The existing OLS,
 bootstrap, and plot implementation moved from the cell-type report section.
 Denominator and bootstrap settings are configured under
@@ -116,7 +132,7 @@ Denominator and bootstrap settings are configured under
 per-type DE report.
 
 The report also fits separate study-specific age-bin OLS fraction models for
-both retained-PBMC and L1-parent denominators. Each supported bin is contrasted
+both retained-tissue and configured parent-compartment denominators. Each supported bin is contrasted
 with the same study's 20–30 bin; the fitted coefficients are aligned at zero
 and are not absolute fractions. In the Composition tab, these contrasts are
 offset by each study's model-adjusted reference fraction so the trajectory
@@ -213,6 +229,11 @@ the manifest are published beneath
 `<outdir>/analysis/combined/differential_expression/`; per-cell-type results
 and task fit records are under
 `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/`.
+For brain DE, the sample filter also excludes Fullard samples with an explicit
+positive value in any configured diagnosis field. Missing, negative, and
+“Not assessed” values remain eligible, and Catching samples remain eligible
+because its source contains no diagnosis fields. Harmonization retains all
+samples, so these fields are available for later disease-focused models.
 
 The DE manifest's `results_by_cell_type` index lists the per-study and combined
 result paths for each covariate (or an empty result set) for each cell-type
@@ -269,7 +290,7 @@ for archived summaries and Nextflow task-log commands.
 Each per-type DE task writes an `abundance_input.tsv` with one row for every
 sample observed in the merged pseudobulk input, including zero-count
 sample/type combinations. Pseudobulk `n_cells` supplies the type numerator and
-the retained-PBMC and parent-compartment denominators. These reports therefore
+the retained-tissue and parent-compartment denominators. These reports therefore
 do not require per-cell abundance columns in split H5ADs. The per-type DE
 inclusion filter does not exclude zero-count abundance rows.
 

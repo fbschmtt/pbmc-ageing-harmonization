@@ -60,6 +60,7 @@ def create_synthetic_pseudobulk(
     seed: int = 413,
     samples_per_study: int | None = None,
     cells_per_pseudobulk: int = 15,
+    tissue: str = "blood",
 ) -> Path:
     """Write a small pseudobulk H5AD with estimable, deliberately synthetic fits.
 
@@ -67,6 +68,9 @@ def create_synthetic_pseudobulk(
     ``check_synthetic_de.py`` verifies that the fitted coefficients recover them.
     """
     studies = list(SYNTHETIC_STUDY_TECHNOLOGIES)
+    if tissue not in {"blood", "brain"}:
+        raise ValueError("tissue must be 'blood' or 'brain'")
+    label_column = "harmonized_celltype"
     if samples_per_study is None:
         samples_per_study = _default_samples_per_study(trajectory_settings, len(studies))
     if samples_per_study < 6:
@@ -75,7 +79,8 @@ def create_synthetic_pseudobulk(
         raise ValueError("cells_per_pseudobulk must meet the configured DE cell cutoff (10)")
 
     rng = np.random.default_rng(seed)
-    cell_types = ["CD14 monocyte", "Naive CD4 T cell"]
+    cell_types = (["CD14 monocyte", "Naive CD4 T cell"] if tissue == "blood"
+                  else ["Astro", "EN_L2_3_IT"])
     adult_age_bin_starts = list(range(
         trajectory_settings.reference_bin_start_age,
         trajectory_settings.strict_age_cutoff_exclusive,
@@ -233,13 +238,14 @@ def create_synthetic_pseudobulk(
                         "smoking_status": smoking_status,
                         "n_cells": int(cells_per_pseudobulk),
                         "total_counts": int(counts.sum()),
-                        "aifi_l2_majority": cell_type,
+                        label_column: cell_type,
+                        "tissue": tissue,
                     }
                 )
                 count_rows.append(counts)
 
     obs = pd.DataFrame(rows, index=pd.Index(
-        [f"{row['study']}::{row['sample']}::{row['aifi_l2_majority']}" for row in rows],
+        [f"{row['study']}::{row['sample']}::{row[label_column]}" for row in rows],
         name="pseudobulk_id",
     ))
     matrix = np.vstack(count_rows)
@@ -300,6 +306,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=413)
     parser.add_argument("--samples-per-study", type=int)
     parser.add_argument("--cells-per-pseudobulk", type=int, default=15)
+    parser.add_argument("--tissue", choices=("blood", "brain"), default="blood")
     args = parser.parse_args()
     pipeline = read_json(args.config)
     trajectory_settings = AgeTrajectorySettings.from_mapping(
@@ -319,6 +326,7 @@ def main() -> None:
         seed=args.seed,
         samples_per_study=samples_per_study,
         cells_per_pseudobulk=args.cells_per_pseudobulk,
+        tissue=args.tissue,
     )
     print(output)
 

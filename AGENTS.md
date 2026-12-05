@@ -7,6 +7,11 @@ See the [documentation index](docs/README.md); these rules take precedence over 
 - Preserve existing user changes in a dirty worktree.
 - Ask before making an assumption that would materially change scientific
   analysis, workflow behavior, or output semantics.
+- Before changing a cross-cutting identifier, output path, or metadata contract,
+  use `rg` to map its producers, consumers, tests, Make targets, and docs; update
+  the contract cohesively before running focused checks. If a check exposes an
+  unsearched caller, rescan the remaining references before making another
+  isolated fix.
 - Keep exploratory inputs, diagnostics, and reports under
   `output/experiments/<name>/` so they remain accessible in the shared workspace.
 
@@ -41,7 +46,7 @@ See the [documentation index](docs/README.md); these rules take precedence over 
   test node or add related files when appropriate. Documentation-only edits need
   `make docs-check`, not scientific or frontend runs.
 - Entry-point modes and Make routing use focused orchestration unit tests,
-  `make workflow-test-modes`, and `make docs-check`. Do not rerun calculations
+  `make test-workflow CHECKS=modes`, and `make docs-check`. Do not rerun calculations
   or reports unless the change also affects task inputs, dependencies, or outputs.
 - Broaden validation only for an identified coverage gap, a failure, or a new
   change. Stop once the relevant checks pass. Before starting a costly workflow,
@@ -55,16 +60,16 @@ See the [documentation index](docs/README.md); these rules take precedence over 
 - Use synthetic DE checks for positive fitting coverage with production inclusion
   filters, and check that their artifacts reach the ordinary cell-type reports.
 - For producer/consumer wiring, publication ownership, or failure-policy changes,
-  run `make workflow-test-failures`. Add only the affected scientific workflow
+  run `make test-workflow CHECKS=failures`. Add only the affected scientific workflow
   when changed runtime inputs/calculations need coverage beyond its stubs;
   entry-point routing alone does not require scientific execution. For changes to
   main-entry failure propagation or DE handoffs, also use
-  `make workflow-test-main-failures` (stubs, no scientific fitting).
+  `make test-workflow CHECKS=main-failures` (stubs, no scientific fitting).
 - Keep configuration preflight fatal and ahead of scientific fan-out, including
   conversion. For changes to validation or its gates, use focused preflight/config
-  unit tests and `make workflow-test-preflight`; use the main stub failure check
+  unit tests and `make test-workflow CHECKS=preflight`; use the main stub failure check
   when the dependency barrier changes.
-- For DE publication or staging changes, run `make workflow-test-publication`
+- For DE publication or staging changes, run `make test-workflow CHECKS=publication`
   and the focused scientific workflow when calculations or inputs also change.
 - Nextflow submission alone is not validation: confirm task `.exitcode` and
   published deliverables. Use the artifact validators to detect ignored failures,

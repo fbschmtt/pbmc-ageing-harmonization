@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def check_publication(outdir: Path) -> None:
-    directory = outdir / "analysis/per_type/test-type/differential_expression"
+    directory = outdir / "analysis/per_type/blood-test-type/differential_expression"
     expected = (
         "run_metadata.json", "merged.csv", "diagnostics.json",
         "fraction_model_coefficients.tsv", "residual_wgcna/metadata.json",

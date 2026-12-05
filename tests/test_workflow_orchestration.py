@@ -81,6 +81,66 @@ def test_composed_suite_has_one_nextflow_invocation_and_no_direct_scientific_bat
     assert '-resume' not in result.stdout
 
 
+def test_named_workflow_contract_checks_have_one_make_entrypoint():
+    result = subprocess.run(
+        ['make', '-n', 'test-workflow', 'CHECKS=modes,preflight'],
+        cwd=ROOT, text=True, capture_output=True, check=True,
+    )
+    assert 'scripts.run_workflow_tests' in result.stdout
+    assert '--checks "modes,preflight"' in result.stdout
+    assert 'workflow-test-modes' not in result.stdout
+
+
+def test_tissue_merge_artifact_prefix_is_applied_after_grouping_studies():
+    core = (ROOT / 'workflows/core.nf').read_text()
+    assert 'file_list.collect { expression -> tuple(tissue, expression) }' in core
+    assert "def tissue_prefixes = pipeline['tissues'].collectEntries" in core
+    assert 'tissuePrefix.call(tissue)' in core
+    assert 'inconsistent merge artifact prefixes' not in core
+
+
+def test_analysis_modules_declare_the_python_container_on_their_processes():
+    modules = {
+        'gene_profiles.nf': ('COLLECT_PROFILE_DE_CONTEXT', 'SELECT_PROFILE_GENES',
+                             'PREPARE_GENE_PROFILE_MODEL', 'FIT_GENE_PROFILE',
+                             'RENDER_GENE_PROFILE'),
+        'age_clocks.nf': ('LIST_CLOCK_CELL_TYPES', 'FIT_AGE_CLOCK',
+                          'RENDER_AGE_CLOCK', 'AGGREGATE_AGE_CLOCKS'),
+        'synthetic_inputs.nf': ('GENERATE_SYNTHETIC_PSEUDOBULK',),
+    }
+    for filename, process_names in modules.items():
+        source = (ROOT / 'modules' / filename).read_text()
+        assert 'container params.python_image' in source
+        for process_name in process_names:
+            assert f'process {process_name} {{' in source
+
+
+def test_age_clock_fit_publishes_the_directory_output_under_its_cell_type_slug():
+    source = (ROOT / 'modules/age_clocks.nf').read_text()
+    assert "filename.toString().tokenize('/').last() == 'ageing_clock'" in source
+    assert '"${slug}/ageing_clock"' in source
+
+
+def test_de_collector_publishes_shared_per_type_assets_file_by_file():
+    source = (ROOT / 'modules/differential_expression.nf').read_text()
+    collector = source.split('process WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST', 1)[1]
+    publisher = source.split('process PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS', 1)[1]
+    assert "if (filename == 'analysis/per_type')\n                return null" in collector
+    assert "path 'published/**', emit: assets" in publisher
+    assert "filename.substring('published/'.length())" in publisher
+
+
+def test_verify_does_not_launch_the_separate_workflow_contract_suite():
+    result = subprocess.run(
+        ['make', '-n', 'verify'], cwd=ROOT, text=True, capture_output=True, check=True,
+    )
+    for check in (
+        'check_workflow_modes.py', 'check_configuration_preflight', 'check_workflow_failures',
+        'check_main_workflow_failures', 'check_workflow_resume', 'check_shard_workflow',
+    ):
+        assert check not in result.stdout
+
+
 def test_partial_workflow_summary_is_not_treated_as_success_in_strict_suite(tmp_path):
     # The public strict validator must reject partial runs even when old artifacts exist.
     (tmp_path / 'workflow_summary.json').write_text(json.dumps({'status': 'partial', 'tasks': [{}]}))
@@ -105,12 +165,36 @@ def test_successful_task_with_partial_analysis_marks_the_run_partial(tmp_path):
     assert summary['partial_artifacts'][0]['status'] == 'partial'
 
 
+def test_tissue_scoped_summaries_do_not_look_like_missing_workflow_outputs(tmp_path):
+    blood = tmp_path / 'blood-task'
+    brain = tmp_path / 'brain-task'
+    blood.mkdir()
+    brain.mkdir()
+    (blood / 'blood').mkdir()
+    (blood / 'blood/integration_benchmark.json').write_text('{"status":"complete"}')
+    (brain / 'brain').mkdir()
+    (brain / 'brain/integration_benchmark.json').write_text('{"status":"complete"}')
+    (blood / 'cell_type_manifest_blood.json').write_text('{"status":"complete"}')
+    (brain / 'cell_type_manifest_brain.json').write_text('{"status":"complete"}')
+    trace = tmp_path / 'trace.tsv'
+    trace.write_text(
+        'name\tstatus\texit\tworkdir\n'
+        f'INTEGRATION_BENCHMARK:AGGREGATE_INTEGRATION_METHODS (aggregate blood integration benchmark methods)\tCOMPLETED\t0\t{blood}\n'
+        f'INTEGRATION_BENCHMARK:AGGREGATE_INTEGRATION_METHODS (aggregate brain integration benchmark methods)\tCOMPLETED\t0\t{brain}\n'
+        f'CELL_TYPE_ANALYSIS:WRITE_CELL_TYPE_MANIFEST (cell-type analysis manifest)\tCOMPLETED\t0\t{blood}\n'
+        f'CELL_TYPE_ANALYSIS:WRITE_CELL_TYPE_MANIFEST (cell-type analysis manifest)\tCOMPLETED\t0\t{brain}\n'
+    )
+    summary = summarize_trace(trace, returncode=0, command=['nextflow', 'run'])
+    assert summary['status'] == 'complete'
+    assert summary['partial_artifacts'] == []
+
+
 @pytest.mark.parametrize('contents', [None, '{invalid', '[]'])
 def test_unreadable_application_summary_cannot_make_a_run_complete(tmp_path, contents):
     workdir = tmp_path / 'task'
     workdir.mkdir()
     if contents is not None:
-        (workdir / 'cell_type_manifest.json').write_text(contents)
+        (workdir / 'cell_type_manifest_blood.json').write_text(contents)
     trace = tmp_path / 'trace.tsv'
     trace.write_text('name\tstatus\texit\tworkdir\n'
                      f'CELL_TYPE_ANALYSIS:WRITE_CELL_TYPE_MANIFEST\tCOMPLETED\t0\t{workdir}\n')
@@ -194,9 +278,48 @@ def test_make_routes_modes_to_the_shared_main_entry(target, mode, extra):
     assert ('-resume' in result.stdout) == (not target.endswith('-test'))
 
 
+@pytest.mark.parametrize('target', ['run-analysis', 'run-analysis-test'])
+def test_analysis_make_routes_tissue_to_matching_single_cell_and_pseudobulk_inputs(target):
+    result = subprocess.run(
+        ['make', '-n', target, 'TISSUE=brain', 'OUTDIR=output/brain-contract'],
+        cwd=ROOT, text=True, capture_output=True, check=True,
+    )
+    assert '--merged_input "output/brain-contract/harmonization/merged/brain_single_cell_merged.h5ad"' in result.stdout
+    assert '--pseudobulk_input "output/brain-contract/harmonization/merged/brain_pseudobulk_merged.h5ad"' in result.stdout
+    assert '--tissue "brain"' in result.stdout
+
+
 def test_full_make_run_allows_explicit_benchmark_opt_out():
     result = subprocess.run(
         ['make', '-n', 'run-all', 'RUN_BENCHMARK=false', 'NF_PROFILE=standard'],
         cwd=ROOT, text=True, capture_output=True, check=True,
     )
     assert '--run_benchmark "false"' in result.stdout
+
+
+def test_standalone_benchmark_routes_brain_input_and_tissue_configuration():
+    result = subprocess.run(
+        ['make', '-n', 'run-integration-benchmark', 'TISSUE=brain', 'OUTDIR=output/brain-benchmark'],
+        cwd=ROOT, text=True, capture_output=True, check=True,
+    )
+    assert '--merged_input "output/brain-benchmark/harmonization/merged/brain_single_cell_merged.h5ad"' in result.stdout
+    assert '--tissue "brain"' in result.stdout
+
+
+def test_cross_tissue_report_always_receives_distinct_blood_and_brain_inputs():
+    result = subprocess.run(
+        ['make', '-n', 'run-cross-tissue-comparison', 'TISSUE=brain', 'OUTDIR=output/contract'],
+        cwd=ROOT, text=True, capture_output=True, check=True,
+    )
+    assert '--pseudobulk-input /work/output/contract/harmonization/merged/pseudobulk_merged.h5ad' in result.stdout
+    assert '--pseudobulk-input /work/output/contract/harmonization/merged/brain_pseudobulk_merged.h5ad' in result.stdout
+    assert result.stdout.count('--pseudobulk-input') == 2
+
+
+def test_brain_de_routes_brain_pseudobulk_and_tissue_label():
+    result = subprocess.run(
+        ['make', '-n', 'run-de', 'TISSUE=brain', 'OUTDIR=output/contract'],
+        cwd=ROOT, text=True, capture_output=True, check=True,
+    )
+    assert '--pseudobulk_input "output/contract/harmonization/merged/brain_pseudobulk_merged.h5ad"' in result.stdout
+    assert '--tissue "brain"' in result.stdout

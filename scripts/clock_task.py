@@ -31,7 +31,7 @@ def fit(args) -> None:
     else:
         # Staging paths differ per task; the cohort identity belongs to the shared source.
         fitted.manifest['input'] = args.input_identity
-        publish_age_clock_fit(fitted, args.output_dir)
+        publish_age_clock_fit(fitted, args.output_dir, slug=args.slug)
     args.status.write_text(json.dumps(status, indent=2) + '\n')
 
 

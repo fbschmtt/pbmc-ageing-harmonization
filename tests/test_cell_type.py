@@ -14,8 +14,14 @@ from pbmc_pipeline.cell_type import (
 
 PIPELINE = {
     "processing": {"output_compression": "gzip"},
+    "tissues": {
+        tissue: {
+            "cell_type_column": "harmonized_celltype",
+            "pseudobulk_groupby": ["sample", "harmonized_celltype"],
+        }
+        for tissue in ("blood", "brain")
+    },
     "cell_type_analysis": {
-        "split_by": "aifi_l2_majority",
         "l2_parent_l1": {"Memory B cell": "B cell", "Naive CD4 T cell": "T cell"},
     },
 }
@@ -26,7 +32,7 @@ def test_split_cell_types_writes_raw_count_partitions_without_global_embedding(t
         X=sparse.csr_matrix([[1, 0], [2, 3], [4, 5]]),
         obs=pd.DataFrame(
             {
-                "aifi_l2_majority": ["Memory B cell", "Memory B cell", "Naive CD4 T cell"],
+                "harmonized_celltype": ["Memory B cell", "Memory B cell", "Naive CD4 T cell"],
                 "study": ["one"] * 3,
                 "sample": ["one", "one", "two"],
             },
@@ -41,15 +47,53 @@ def test_split_cell_types_writes_raw_count_partitions_without_global_embedding(t
     document = split_cell_types(source_path, tmp_path / "cells", tmp_path / "cell_types.json", PIPELINE)
 
     assert [(item["cell_type"], item["slug"], item["n_cells"]) for item in document["cell_types"]] == [
-        ("Memory B cell", "memory-b-cell", 2), ("Naive CD4 T cell", "naive-cd4-t-cell", 1)
+        ("Memory B cell", "blood-memory-b-cell", 2), ("Naive CD4 T cell", "blood-naive-cd4-t-cell", 1)
     ]
-    split = ad.read_h5ad(tmp_path / "cells" / "memory-b-cell.h5ad")
+    split = ad.read_h5ad(tmp_path / "cells" / "blood-memory-b-cell.h5ad")
     assert split.obs_names.tolist() == ["a", "b"]
     assert not split.obsm
     assert split.X.toarray().tolist() == [[1, 0], [2, 3]]
     assert "n_cells_in_sample" not in split.obs
     assert "n_cells_in_sample_l1_parent" not in split.obs
-    assert json.loads((tmp_path / "cell_types.json").read_text())["split_by"] == "aifi_l2_majority"
+    assert json.loads((tmp_path / "cell_types.json").read_text())["split_by"] == "harmonized_celltype"
+
+
+def test_split_any_tissue_automatically_prefixes_its_slugs(tmp_path):
+    source = ad.AnnData(
+        X=sparse.csr_matrix([[1, 0], [2, 3]]),
+        obs=pd.DataFrame(
+            {"harmonized_celltype": ["Astro", "EN_L2_3_IT"], "study": ["fullard26"] * 2},
+            index=["a", "b"],
+        ),
+        var=pd.DataFrame(index=["A", "B"]),
+    )
+    source_path = tmp_path / "brain.h5ad"
+    source.write_h5ad(source_path)
+
+    manifest = split_cell_types(
+        source_path, tmp_path / "brain_cells", tmp_path / "brain_types.json", PIPELINE,
+        tissue="brain", split_by="harmonized_celltype",
+    )
+
+    assert [record["slug"] for record in manifest["cell_types"]] == ["brain-astro", "brain-en-l2-3-it"]
+    assert manifest["split_by"] == "harmonized_celltype"
+    assert ad.read_h5ad(tmp_path / "brain_cells" / "brain-astro.h5ad").obs["harmonized_celltype"].tolist() == ["Astro"]
+
+
+def test_split_uses_an_arbitrary_tissue_key_as_prefix(tmp_path):
+    source = ad.AnnData(
+        X=sparse.csr_matrix([[1]]),
+        obs=pd.DataFrame({"harmonized_celltype": ["Stromal cell"]}, index=["a"]),
+        var=pd.DataFrame(index=["A"]),
+    )
+    source_path = tmp_path / "tissue.h5ad"
+    source.write_h5ad(source_path)
+    pipeline = {**PIPELINE, "tissues": {**PIPELINE["tissues"], "muscle": {
+        "cell_type_column": "harmonized_celltype", "pseudobulk_groupby": ["sample", "harmonized_celltype"],
+    }}}
+    manifest = split_cell_types(source_path, tmp_path / "muscle_cells", tmp_path / "muscle_types.json",
+                                pipeline, tissue="muscle")
+    assert [record["slug"] for record in manifest["cell_types"]] == ["muscle-stromal-cell"]
 
 
 def test_analysis_marks_small_cell_type_without_attempting_an_embedding(tmp_path):
@@ -61,7 +105,7 @@ def test_analysis_marks_small_cell_type_without_attempting_an_embedding(tmp_path
                 "sample": ["one"] * 3,
                 "age": [20, 20, 20],
                 "n_cells_in_sample": [3] * 3,
-                "aifi_l2_majority": ["Naive CD4 T cell"] * 3,
+                "harmonized_celltype": ["Naive CD4 T cell"] * 3,
                 "aifi_l1_parent_for_l2": ["T cell"] * 3,
             },
             index=["a", "b", "c"],
@@ -72,6 +116,7 @@ def test_analysis_marks_small_cell_type_without_attempting_an_embedding(tmp_path
     primitive.write_h5ad(input_path)
     pipeline = {
         "processing": {"output_compression": "gzip"},
+        "tissues": PIPELINE["tissues"],
         "cell_type_analysis": {
             "min_cells": 4,
             "l2_parent_l1": {"Naive CD4 T cell": "T cell"},
@@ -82,6 +127,34 @@ def test_analysis_marks_small_cell_type_without_attempting_an_embedding(tmp_path
 
     assert report["status"] == "insufficient_cells"
     assert ad.read_h5ad(tmp_path / "analysis" / "analysis.h5ad").n_obs == 3
+
+
+def test_analyse_brain_label_column_without_blood_taxonomy(tmp_path):
+    primitive = ad.AnnData(
+        X=sparse.csr_matrix([[1, 0], [2, 3]]),
+        obs=pd.DataFrame(
+            {"harmonized_celltype": ["Astro", "Astro"], "study": ["fullard26"] * 2},
+            index=["a", "b"],
+        ),
+        var=pd.DataFrame(index=["A", "B"]),
+    )
+    input_path = tmp_path / "brain-astro.h5ad"
+    primitive.write_h5ad(input_path)
+    pipeline = {
+        "processing": {"output_compression": "gzip"},
+        "cell_type_analysis": {"min_cells": 50},
+    }
+
+    report = analyse_cell_type(
+        input_path, tmp_path / "brain_analysis", pipeline,
+        split_by="harmonized_celltype", tissue="brain",
+    )
+
+    assert report["status"] == "insufficient_cells"
+    assert report["cell_type_column"] == "harmonized_celltype"
+    assert report["cell_type"] == "Astro"
+    assert report["tissue"] == "brain"
+    assert report["aifi_l1_parent"] is None
 
 
 def test_marker_table_adds_group_when_scanpy_returns_a_single_cluster_without_one():
@@ -108,6 +181,7 @@ def test_unintegrated_umap_uses_native_pcs_and_keeps_integrated_graph_and_embedd
     adata.uns["neighbors"] = {"connectivities_key": "connectivities"}
     adata.obsp["connectivities"] = sparse.eye(24, format="csr")
     pipeline = {
+        "tissues": PIPELINE["tissues"],
         "processing": {
             "neighbors": {"n_neighbors": 5, "n_pcs": 4},
             "random_seed": 42,
@@ -140,7 +214,7 @@ def test_analysis_uses_harmony_for_local_neighbors_but_keeps_native_pcs(tmp_path
                 "sample": ["a"] * 15 + ["b"] * 15,
                 "age": [30.0] * 15 + [60.0] * 15,
                 "n_cells_in_sample": [15] * 30,
-                "aifi_l2_majority": ["Naive CD4 T cell"] * 30,
+                "harmonized_celltype": ["Naive CD4 T cell"] * 30,
                 "aifi_l1_parent_for_l2": ["T cell"] * 30,
             },
             index=[f"cell-{index}" for index in range(30)],
@@ -166,6 +240,7 @@ def test_analysis_uses_harmony_for_local_neighbors_but_keeps_native_pcs(tmp_path
     monkeypatch.setattr(sc.pp, "highly_variable_genes", all_genes_are_hvg)
     monkeypatch.setattr(sc.tl, "leiden", two_clusters)
     pipeline = {
+        "tissues": PIPELINE["tissues"],
         "processing": {
             "output_compression": "gzip", "target_sum": 10_000,
             "hvg": {"min_mean": 0.0125, "min_disp": 0.5},

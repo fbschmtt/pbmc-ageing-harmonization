@@ -1,15 +1,13 @@
 validate-study:
 	@case "$(STUDIES)" in all|*,*) echo "validation requires exactly one STUDIES value" >&2; exit 2;; esac
 
-validate-test: validate-study image-python ## Validate one test fixture in the Python container
+validate-test: validate-study image-python ## Validate all test input shards for one study
 	mkdir -p "$(VALIDATE_OUTDIR)"
-	$(DOCKER_WORKSPACE_RO) $(PYTHON_IMAGE) pbmc-prepare --project-root /work --config config/pipeline.json --study $(STUDIES) --test --output /result/$(STUDIES).test.cells.csv.gz --source-obs-output /result/$(STUDIES).test.source_obs.csv.gz --report-output /result/$(STUDIES).test.prepare.json
-	$(DOCKER_WORKSPACE_RO) $(PYTHON_IMAGE) pbmc-harmonize --project-root /work --config config/pipeline.json --study $(STUDIES) --test --prepared-obs /result/$(STUDIES).test.cells.csv.gz --validate-only --report-output /result/$(STUDIES).test.json
+	$(DOCKER_WORKSPACE_RO) $(PYTHON_IMAGE) python -m pbmc_pipeline.validate_study --project-root /work --study $(STUDIES) --test --output-dir /result
 
-validate-full: validate-study image-python ## Validate one full input in the Python container
+validate-full: validate-study image-python ## Validate all full input shards for one study
 	mkdir -p "$(VALIDATE_OUTDIR)"
-	$(DOCKER_WORKSPACE_RO) $(PYTHON_IMAGE) pbmc-prepare --project-root /work --config config/pipeline.json --study $(STUDIES) --input /work/$(shell jq -r '.studies["$(STUDIES)"].input' config/studies.json) --output /result/$(STUDIES).cells.csv.gz --source-obs-output /result/$(STUDIES).source_obs.csv.gz --report-output /result/$(STUDIES).prepare.json
-	$(DOCKER_WORKSPACE_RO) -e PYTHONFAULTHANDLER=1 $(PYTHON_IMAGE) pbmc-harmonize --project-root /work --config config/pipeline.json --study $(STUDIES) --prepared-obs /result/$(STUDIES).cells.csv.gz --validate-only --report-output /result/$(STUDIES).json
+	$(DOCKER_WORKSPACE_RO) -e PYTHONFAULTHANDLER=1 $(PYTHON_IMAGE) python -m pbmc_pipeline.validate_study --project-root /work --study $(STUDIES) --output-dir /result
 
 BUILD_TEST_R_IMAGE = $(if $(TEST_R_IMAGE_PREREQ),$(MAKE) image-r,@:)
 BUILD_TEST_DATA_R_IMAGE = $(if $(PRODUCTION_R_IMAGE_PREREQ),$(MAKE) image-r,@:)
@@ -65,21 +63,23 @@ run run-test: WORKFLOW_STAGE = core
 run: $(CORE_CONTAINER_PREREQS) ## Resumable production harmonization and merge workflow
 run-test: STUDIES = $(TEST_STUDIES)
 run-test: MERGE_SINGLE_CELL = true
-run-test: $(TEST_CONTAINER_PREREQS) ## Fresh core test; skips unavailable fixtures
+run-test: $(TEST_CONTAINER_PREREQS) $(VENV_DEPS) ## Fresh core test; skips unavailable fixtures
 run run-test:
 	$(if $(NF_TEST_SUFFIX),$(BUILD_TEST_R_IMAGE),@:)
 	$(RUN_NEXTFLOW) run main.nf $(NF_COMMON_ARGS) --mode harmonization --studies "$(STUDIES)" $(MERGE_ARGS) $(NF_RESUME)
+	$(if $(filter run-test,$@),$(VENV_PYTHON) scripts/check_shard_outputs.py --outdir "$(OUTDIR)",@:)
 
 run-all run-analysis run-all-test run-analysis-test: WORKFLOW_STAGE = core,cell_type_analysis,differential_expression,integration_benchmark,analysis
 run-all: $(CORE_CONTAINER_PREREQS) ## Full pipeline including integration benchmarking; optional RUN_CLOCKS
 run-all: PIPELINE_MODE = full
 run-analysis: PIPELINE_MODE = analysis
-run-analysis: PIPELINE_INPUT_ARGS = --merged_input "$(MERGED_INPUT)" --pseudobulk_input "$(PSEUDOBULK_INPUT)"
+run-analysis: PIPELINE_INPUT_ARGS = --merged_input "$(MERGED_INPUT)" --pseudobulk_input "$(PSEUDOBULK_INPUT)" --tissue "$(TISSUE)"
 run-analysis: check-cell-type-analysis-prerequisites check-de-prerequisites $(PYTHON_CONTAINER_PREREQS) ## Downstream analyses from existing merges; optional RUN_BENCHMARK/RUN_CLOCKS
 run-all run-analysis:
 	$(RUN_NEXTFLOW) run main.nf $(NF_COMMON_ARGS) --mode $(PIPELINE_MODE) $(PIPELINE_INPUT_ARGS) --studies "$(STUDIES)" \
 	  --top_age_gene_count "$(TOP_AGE_GENE_COUNT)" $(CELL_TYPE_FILTER_ARGS) --run_clocks "$(RUN_CLOCKS)" $(if $(strip $(RUN_BENCHMARK)),--run_benchmark "$(RUN_BENCHMARK)",) \
 	  --allow_partial_results "$(ALLOW_PARTIAL_RESULTS)" --gene_profile_output "$(GENE_PROFILE_DIR)" --age_clock_output "$(AGE_CLOCK_DIR)" $(CLOCK_WORKFLOW_ARGS) $(NF_RESUME)
+	$(if $(filter run-all,$@),@if grep -q '"tissue": "brain"' "$(OUTDIR)/run_manifest.json"; then $(MAKE) run-de TISSUE=brain OUTDIR="$(OUTDIR)"; fi,@:)
 
 run-all-test run-analysis-test: STUDIES = $(TEST_STUDIES)
 run-all-test run-analysis-test: AGE_CLOCK_METHODS = $(VERIFY_AGE_CLOCK_METHODS)
@@ -91,7 +91,7 @@ run-all-test: ## Fresh composed core plus benchmark, synthetic DE, clocks, profi
 run-analysis-test: check-cell-type-analysis-prerequisites check-de-prerequisites ## Exercise the composed downstream graph using existing test merges
 run-all-test: PIPELINE_MODE = full
 run-analysis-test: PIPELINE_MODE = analysis
-run-analysis-test: PIPELINE_INPUT_ARGS = --merged_input "$(MERGED_INPUT)" --pseudobulk_input "$(PSEUDOBULK_INPUT)"
+run-analysis-test: PIPELINE_INPUT_ARGS = --merged_input "$(MERGED_INPUT)" --pseudobulk_input "$(PSEUDOBULK_INPUT)" --tissue "$(TISSUE)"
 run-all-test run-analysis-test:
 	$(if $(filter run-all-test,$@),$(BUILD_TEST_R_IMAGE),@:)
 	$(RUN_NEXTFLOW) run main.nf $(NF_COMMON_ARGS) --mode $(PIPELINE_MODE) --studies "$(STUDIES)" \
@@ -104,9 +104,26 @@ check-de-prerequisites:
 	@test -f "$(PSEUDOBULK_INPUT)" || { echo "Missing pseudobulk merge: $(PSEUDOBULK_INPUT). Run make run[-test] first." >&2; exit 2; }
 
 run-de run-de-test render-de-reports render-de-reports-test: WORKFLOW_STAGE = differential_expression
-run-de run-de-test: check-de-prerequisites $(PYTHON_CONTAINER_PREREQS) ## Fit DE and render per-type and combined reports
+run-de run-de-test: check-de-prerequisites $(PYTHON_CONTAINER_PREREQS) ## Fit DE and render per-type and combined reports (TISSUE=blood|brain)
 run-de run-de-test:
-	$(RUN_NEXTFLOW) run differential_expression.nf $(NF_COMMON_ARGS) --pseudobulk_input "$(PSEUDOBULK_INPUT)" --allow_partial_results "$(ALLOW_PARTIAL_RESULTS)" $(NF_RESUME)
+	$(RUN_NEXTFLOW) run differential_expression.nf $(NF_COMMON_ARGS) --pseudobulk_input "$(PSEUDOBULK_INPUT)" --tissue "$(TISSUE)" --allow_partial_results "$(ALLOW_PARTIAL_RESULTS)" $(NF_RESUME)
+	@if find "$(OUTDIR)/analysis/per_type" -type f -path '*/differential_expression/run_metadata.json' -exec grep -q '"tissue": "brain"' {} \; -print -quit | grep -q . && find "$(OUTDIR)/analysis/per_type" -type f -path '*/differential_expression/run_metadata.json' -exec grep -q '"tissue": "blood"' {} \; -print -quit | grep -q .; then $(MAKE) run-cross-tissue-comparison OUTDIR="$(OUTDIR)"; fi
+
+run-multi-tissue-test: ## Exercise blood and brain harmonization plus both tissue-specific DE label paths
+	$(MAKE) run-test OUTDIR="$(OUTDIR)" STUDIES="onek1k,fullard26,catching26"
+	$(MAKE) run-de-synthetic-test OUTDIR="$(OUTDIR)"
+	$(MAKE) run-de-synthetic-test OUTDIR="$(OUTDIR)" TISSUE=brain
+
+.PHONY: run-cross-tissue-comparison
+run-cross-tissue-comparison: $(PYTHON_CONTAINER_PREREQS) ## Rebuild the cross-type DE comparison from blood and brain results in the shared output
+	@test -d "$(OUTDIR)/analysis/per_type" || { echo "Missing per-type DE outputs under $(OUTDIR)/analysis/per_type" >&2; exit 2; }
+	@test -f "$(BLOOD_PSEUDOBULK_INPUT)" && test -f "$(BRAIN_EXPRESSION_PSEUDOBULK_INPUT)" || { echo "Cross-tissue comparison requires both blood and brain pseudobulk inputs" >&2; exit 2; }
+	$(DOCKER_WORKSPACE) -e NUMBA_CACHE_DIR=/tmp $(PYTHON_IMAGE) pbmc-trajectory-report \
+	  --differential-expression-dir /work/$(OUTDIR)/analysis/per_type \
+	  --pseudobulk-input /work/$(BLOOD_PSEUDOBULK_INPUT) \
+	  --pseudobulk-input /work/$(BRAIN_EXPRESSION_PSEUDOBULK_INPUT) \
+	  --output-dir /work/$(OUTDIR)/analysis/combined/trajectory \
+	  --config /work/config/pipeline.json --template /work/reports/trajectory_analysis_report.py --project-root /work
 
 render-de-reports render-de-reports-test: CELL_TYPE =
 render-de-reports render-de-reports-test: $(PYTHON_CONTAINER_PREREQS) ## Rerender existing per-type DE results; optional CELL_TYPE
@@ -120,7 +137,7 @@ profile-gene profile-top-age-genes profile-top-age-genes-test: WORKFLOW_STAGE = 
 profile-gene: check-de-prerequisites $(PYTHON_CONTAINER_PREREQS) ## Profile one gene through the shared model, calculation and rendering graph
 profile-gene:
 	@test -n "$(CELL_TYPE)" -a -n "$(GENE)" || { echo "Set CELL_TYPE and GENE" >&2; exit 2; }
-	$(RUN_NEXTFLOW) run gene_profiles.nf $(NF_COMMON_ARGS) --pseudobulk_input "$(PSEUDOBULK_INPUT)" --per_type_de_dir "$(PER_TYPE_DIR)" \
+	$(RUN_NEXTFLOW) run gene_profiles.nf $(NF_COMMON_ARGS) --pseudobulk_input "$(PSEUDOBULK_INPUT)" --tissue "$(TISSUE)" --per_type_de_dir "$(PER_TYPE_DIR)" \
 	  --profile_cell_type "$(CELL_TYPE)" --profile_gene "$(GENE)" --gene_profile_output "$(GENE_PROFILE_DIR)" $(NF_RESUME)
 
 check-top-age-profile-prerequisites: check-de-prerequisites
@@ -132,7 +149,7 @@ profile-top-age-genes-test: TOP_AGE_GENE_COUNT = 2
 profile-top-age-genes-test: NF_RESUME =
 profile-top-age-genes profile-top-age-genes-test: check-top-age-profile-prerequisites $(PYTHON_CONTAINER_PREREQS) ## Profile top merged age-DE genes using one model preparation per type
 profile-top-age-genes profile-top-age-genes-test:
-	$(RUN_NEXTFLOW) run gene_profiles.nf $(NF_COMMON_ARGS) --pseudobulk_input "$(PSEUDOBULK_INPUT)" --per_type_de_dir "$(PER_TYPE_DIR)" \
+	$(RUN_NEXTFLOW) run gene_profiles.nf $(NF_COMMON_ARGS) --pseudobulk_input "$(PSEUDOBULK_INPUT)" --tissue "$(TISSUE)" --per_type_de_dir "$(PER_TYPE_DIR)" \
 	  --gene_profile_output "$(GENE_PROFILE_DIR)" --top_age_gene_count "$(TOP_AGE_GENE_COUNT)" $(NF_RESUME)
 
 run-gene-profile-synthetic-test: OUTDIR = output/test
@@ -146,20 +163,22 @@ check-integration-benchmark-prerequisites:
 	@test -f "$(INTEGRATION_BENCHMARK_INPUT)" || { echo "Missing single-cell merge: $(INTEGRATION_BENCHMARK_INPUT)" >&2; exit 2; }
 
 run-integration-benchmark run-integration-benchmark-test: WORKFLOW_STAGE = integration_benchmark
-run-integration-benchmark run-integration-benchmark-test: check-integration-benchmark-prerequisites $(PYTHON_CONTAINER_PREREQS) ## Run the global integration and annotation benchmark
+run-integration-benchmark run-integration-benchmark-test: check-integration-benchmark-prerequisites $(PYTHON_CONTAINER_PREREQS) ## Run the configured tissue integration and annotation benchmark (TISSUE=blood|brain)
 run-integration-benchmark run-integration-benchmark-test:
-	$(RUN_NEXTFLOW) run integration_benchmark.nf $(NF_COMMON_ARGS) -ansi-log false --merged_input "$(INTEGRATION_BENCHMARK_INPUT)" --log_level "$(INTEGRATION_BENCHMARK_LOG_LEVEL)" $(NF_RESUME)
+	$(RUN_NEXTFLOW) run integration_benchmark.nf $(NF_COMMON_ARGS) -ansi-log false --merged_input "$(INTEGRATION_BENCHMARK_INPUT)" --tissue "$(TISSUE)" --log_level "$(INTEGRATION_BENCHMARK_LOG_LEVEL)" $(NF_RESUME)
 
 check-integration-benchmark-test: OUTDIR = output/test
 check-integration-benchmark-test: $(PYTHON_CONTAINER_PREREQS) ## Validate integration benchmark artifacts
-	$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python scripts/check_integration_benchmark.py --outdir "$(OUTDIR)"
+	$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python scripts/check_integration_benchmark.py --outdir "$(OUTDIR)" --tissue "$(TISSUE)"
 
 # Standalone fixture checks remain convenient; the composed suite generates its fixture once in Nextflow.
 run-de-synthetic-test: OUTDIR = output/test
 run-de-synthetic-test: WORKFLOW_STAGE = differential_expression,analysis
+run-de-synthetic-test: PSEUDOBULK_INPUT = $(SYNTHETIC_DE_INPUT)
 run-de-synthetic-test: $(PYTHON_CONTAINER_PREREQS) ## Fit positive synthetic DE with production inclusion filters
-	$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python -m pbmc_pipeline.synthetic_de --config config/pipeline.json --output "$(SYNTHETIC_DE_DIR)/pseudobulk_merged.h5ad"
-	$(RUN_NEXTFLOW) run differential_expression.nf $(NF_COMMON_ARGS) --pseudobulk_input "$(SYNTHETIC_DE_DIR)/pseudobulk_merged.h5ad" --de_test_mode false --de_synthetic_test_data true
+	$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python -m pbmc_pipeline.synthetic_de --config config/pipeline.json --output "$(PSEUDOBULK_INPUT)" --tissue "$(TISSUE)"
+	$(RUN_NEXTFLOW) run differential_expression.nf $(NF_COMMON_ARGS) --pseudobulk_input "$(PSEUDOBULK_INPUT)" --tissue "$(TISSUE)" --de_test_mode false --de_synthetic_test_data true
+	@if [ "$(TISSUE)" = brain ] && find "$(OUTDIR)/analysis/per_type" -type f -path '*/differential_expression/run_metadata.json' -exec grep -q '"tissue": "blood"' {} \; -print -quit | grep -q .; then $(MAKE) run-cross-tissue-comparison OUTDIR="$(OUTDIR)" PSEUDOBULK_INPUT="$(BLOOD_PSEUDOBULK_INPUT)" BRAIN_EXPRESSION_PSEUDOBULK_INPUT="$(PSEUDOBULK_INPUT)"; fi
 
 run-age-clock run-age-clocks run-age-clock-synthetic-test: WORKFLOW_STAGE = analysis
 run-age-clock: CLOCK_SELECTION_ARGS = --clock_cell_type "$(CELL_TYPE)"
@@ -182,7 +201,7 @@ run-age-clock run-age-clocks:
 check-age-clock-synthetic-test: OUTDIR = output/test
 check-age-clock-synthetic-test: $(PYTHON_CONTAINER_PREREQS) ## Check synthetic clock artifacts
 	python3 scripts/check_workflow_status.py --outdir "$(OUTDIR)"
-	$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python scripts/check_age_clock.py --outdir "$(OUTDIR)" --cell-type "$(CELL_TYPE)" $(AGE_CLOCK_METHOD_ARGS)
+	$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python scripts/check_age_clock.py --outdir "$(OUTDIR)" --cell-type "$(CELL_TYPE)" --tissue "$(TISSUE)" $(AGE_CLOCK_METHOD_ARGS)
 
 aggregate-age-clocks: WORKFLOW_STAGE = analysis
 aggregate-age-clocks: $(PYTHON_CONTAINER_PREREQS) ## Aggregate existing clock predictions through Nextflow without refitting
@@ -198,9 +217,6 @@ run-cell-type-analysis run-cell-type-analysis-test:
 	@set -e; started_after=$$(python3 -c 'import time; print(time.time())'); \
 	$(RUN_NEXTFLOW) run cell_type_analysis.nf $(NF_COMMON_ARGS) --merged_input "$(MERGED_INPUT)" $(CELL_TYPE_FILTER_ARGS) $(NF_RESUME); \
 	if [ -n "$(NF_TEST_SUFFIX)" ]; then python3 scripts/check_cell_type_reports.py --outdir "$(OUTDIR)" --cell-types "$(CELL_TYPES)" --started-after "$$started_after"; fi
-
-check-cell-type-analysis-test-prerequisites: OUTDIR = output/test
-check-cell-type-analysis-test-prerequisites: check-cell-type-analysis-prerequisites
 
 check-cell-type-analysis-prerequisites:
 	@test -f "$(MERGED_INPUT)" || { echo "Missing single-cell merge: $(MERGED_INPUT). Run make run[-test]." >&2; exit 2; }

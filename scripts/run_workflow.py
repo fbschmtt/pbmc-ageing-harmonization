@@ -17,9 +17,13 @@ from scripts.workflow_diagnostics import failure_details, format_failures
 
 # These are declared output contracts, resolved only inside current task work directories.
 APPLICATION_SUMMARIES = {
-    'WRITE_CELL_TYPE_MANIFEST': 'cell_type_manifest.json',
+    'WRITE_CELL_TYPE_MANIFEST': None,
     'WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST': 'analysis/combined/differential_expression/differential_expression.json',
-    'AGGREGATE_INTEGRATION_METHODS': 'integration_benchmark.json',
+    'AGGREGATE_INTEGRATION_METHODS': (
+        'integration_benchmark.json',
+        'blood/integration_benchmark.json',
+        'brain/integration_benchmark.json',
+    ),
     'AGGREGATE_AGE_CLOCKS': 'age_clock_all_types_summary.json',
 }
 
@@ -37,16 +41,26 @@ def summarize_trace(trace: Path, *, returncode: int, command: list[str]) -> dict
             continue
         if row.get('status') not in {'COMPLETED', 'CACHED'}:
             continue
-        path = Path(row['workdir']) / APPLICATION_SUMMARIES[process]
-        try:
-            document = json.loads(path.read_text())
-            if not isinstance(document, dict):
-                raise TypeError('Application summary must be an object')
-        except (OSError, ValueError, TypeError) as error:
-            partial_artifacts.append({'process': row['name'], 'path': str(path), 'status': 'error', 'reason': str(error)})
-            continue
-        if document.get('status') in {'partial', 'failed', 'error'}:
-            partial_artifacts.append({'process': row['name'], 'path': str(path), 'status': document['status']})
+        candidates = APPLICATION_SUMMARIES[process]
+        if process == 'WRITE_CELL_TYPE_MANIFEST':
+            paths = sorted(Path(row['workdir']).glob('cell_type_manifest_*.json'))
+            if not paths:
+                paths = [Path(row['workdir']) / 'cell_type_manifest_<tissue>.json']
+        else:
+            if isinstance(candidates, str):
+                candidates = (candidates,)
+            resolved = [Path(row['workdir']) / candidate for candidate in candidates]
+            paths = [next((candidate for candidate in resolved if candidate.is_file()), resolved[0])]
+        for path in paths:
+            try:
+                document = json.loads(path.read_text())
+                if not isinstance(document, dict):
+                    raise TypeError('Application summary must be an object')
+            except (OSError, ValueError, TypeError) as error:
+                partial_artifacts.append({'process': row['name'], 'path': str(path), 'status': 'error', 'reason': str(error)})
+                continue
+            if document.get('status') in {'partial', 'failed', 'error'}:
+                partial_artifacts.append({'process': row['name'], 'path': str(path), 'status': document['status']})
     details = failure_details(records)
     return {
         'schema_version': 1, 'created_utc': datetime.now(timezone.utc).isoformat(),

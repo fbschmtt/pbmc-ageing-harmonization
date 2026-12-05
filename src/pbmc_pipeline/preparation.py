@@ -16,7 +16,7 @@ class PreparationError(ValueError):
     """Raised when a prepared cell-metadata artifact is not identity-safe."""
 
 
-PREDICTION_COLUMNS = {f"aifi_{level}_majority" for level in ("l1", "l2", "l3")}
+PREDICTION_COLUMNS = {f"aifi_{level}_majority" for level in ("l1", "l2", "l3")} | {"harmonized_celltype"}
 
 
 def prepare_study(
@@ -38,6 +38,7 @@ def prepare_study(
     module = importlib.import_module(f"pbmc_pipeline.studies.{adapter_name}")
     prepared = module.prepare_cells(source_obs, root)
     prepared["study_doi"] = study["publication_doi"]
+    prepared["tissue"] = study["tissue"]
     allow_cell_subset = study["preparation"].get("allow_cell_subset", False)
     prepared = validate_prepared_cells(
         prepared, source_ids, schema, allow_cell_subset=allow_cell_subset

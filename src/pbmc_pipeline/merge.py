@@ -5,21 +5,16 @@ import json
 import logging
 import numbers
 import platform
-import tempfile
 import time
-from collections.abc import Iterable
-from contextlib import ExitStack
 from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 from scipy import sparse
 
 from .config import config_digest
-from .harmonize import _ensure_study_doi_categorical, _normalize_nullable_strings_for_h5ad
 
 LOGGER = logging.getLogger(__name__)
 
@@ -139,118 +134,18 @@ def _write_single_cell_merge_metadata(path: Path, obs, var, uns: dict) -> None:
             ad.io.write_elem(handle, key, value)
 
 
-def pseudobulk_study(
-    input_path: Path,
-    output_path: Path,
-    report_path: Path,
-    pipeline: dict,
-    obs_schema: dict,
-) -> dict:
-    """Sum raw counts and retain only contract-defined bulk metadata."""
-    import anndata as ad
-    import scanpy as sc
+def pseudobulk_study(*args, **kwargs):
+    """Compatibility wrapper for :mod:`pbmc_pipeline.pseudobulk`."""
+    from .pseudobulk import pseudobulk_study as implementation
 
-    spec = pipeline["merge"]["pseudobulk"]
-    groupby = list(spec["groupby"])
-    adata = sc.read_h5ad(input_path)
-    missing = set(groupby) - set(adata.obs)
-    if missing:
-        raise ValueError(f"{input_path}: pseudobulk grouping columns absent: {sorted(missing)}")
-    # Convert categoricals before filling: a missing label must not require a
-    # category mutation in source study metadata.
-    groups = adata.obs[groupby].astype("string").fillna("not_provided").astype(str)
-    group_index = pd.MultiIndex.from_frame(groups)
-    codes, unique = pd.factorize(group_index, sort=True)
-    membership = sparse.csr_matrix(
-        (np.ones(adata.n_obs, dtype=np.int64), (codes, np.arange(adata.n_obs))),
-        shape=(len(unique), adata.n_obs),
-    )
-    counts = membership @ adata.X
-    if not sparse.issparse(counts):
-        counts = sparse.csr_matrix(counts)
-    metadata_columns = list(obs_schema["pseudobulk_metadata"])
-    missing_metadata = set(metadata_columns) - set(adata.obs.columns)
-    if missing_metadata:
-        raise ValueError(
-            f"{input_path}: pseudobulk metadata columns absent: {sorted(missing_metadata)}"
-        )
-    obs = _legacy_bulk_metadata(adata.obs, codes, len(unique), metadata_columns)
-    for position, column in enumerate(groupby):
-        obs[column] = unique.get_level_values(position).astype(str)
-    study_id = str(adata.obs["study"].iloc[0])
-    identifier_values = unique.to_list()
-    if "study" not in groupby:
-        identifier_values = [(study_id, *values) for values in identifier_values]
-    obs.index = pd.Index(
-        ["::".join(values) for values in identifier_values], name="pseudobulk_id"
-    )
-    obs["n_cells"] = np.bincount(codes, minlength=len(unique)).astype(int)
-    obs["total_counts"] = np.asarray(counts.sum(axis=1)).ravel()
-    obs["library_size"] = obs["total_counts"]
-    obs["detected_genes"] = _matrix_nnz_by_row(counts).astype(int)
-    output = ad.AnnData(X=counts, obs=obs, var=adata.var.copy())
-    output.uns["pseudobulk"] = {
-        "groupby": groupby,
-        "metadata_policy": "harmonized_contract_sample_metadata",
-        "source": str(input_path),
-    }
-    output.uns["pipeline_provenance"] = {
-        "artifact_kind": "pseudobulk",
-        "study": study_id,
-        "configuration_sha256": config_digest(pipeline),
-        "input": str(input_path),
-        "pipeline_version": "0.1.0",
-    }
-    _ensure_study_doi_categorical(output)
-    _normalize_nullable_strings_for_h5ad(output)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    # Pseudobulks are small, dense downstream interchange inputs. Keep them
-    # uncompressed; all cell-level H5AD artifacts use the configured compression.
-    output.write_h5ad(output_path, compression=None)
-    report = {
-        "kind": "pseudobulk_study", "status": "complete",
-        "timestamp_utc": datetime.now(timezone.utc).isoformat(), "input": str(input_path),
-        "study": str(adata.obs["study"].iloc[0]), "groupby": groupby,
-        "input_cells": int(adata.n_obs), "input_genes": int(adata.n_vars),
-        "n_pseudobulks": int(output.n_obs), "n_genes": int(output.n_vars),
-        "cells_per_pseudobulk": _distribution(obs["n_cells"]),
-        "configuration_sha256": config_digest(pipeline),
-    }
-    _write_report(report_path, report)
-    return report
+    return implementation(*args, **kwargs)
 
 
-def merge_pseudobulks(
-    input_paths: Iterable[Path], output_path: Path, report_path: Path, pipeline: dict
-) -> dict:
-    """Outer-join per-study pseudobulk matrices, treating missing genes as zero."""
-    import anndata as ad
-    import scanpy as sc
+def merge_pseudobulks(*args, **kwargs):
+    """Compatibility wrapper for :mod:`pbmc_pipeline.pseudobulk`."""
+    from .pseudobulk import merge_pseudobulks as implementation
 
-    paths = list(input_paths)
-    parts = [sc.read_h5ad(path) for path in paths]
-    if not parts:
-        raise ValueError("No pseudobulk inputs supplied")
-    merged = ad.concat(parts, join="outer", merge="same", index_unique=None, fill_value=0)
-    if not merged.obs_names.is_unique:
-        raise ValueError("Pseudobulk identifiers are not unique across studies")
-    obs_type_normalizations = _stringify_mixed_object_columns(merged.obs)
-    _annotate_gene_availability(merged, parts)
-    merged.uns["pipeline_provenance"] = _merge_provenance(
-        "pseudobulk_merge", paths, pipeline, gene_join="outer"
-    )
-    _ensure_study_doi_categorical(merged)
-    _normalize_nullable_strings_for_h5ad(merged)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    # See ``pseudobulk_study``: merged pseudobulk is deliberately uncompressed.
-    merged.write_h5ad(output_path, compression=None)
-    report = _merge_report("pseudobulk_merge", merged, paths, pipeline)
-    report["gene_join_accounting"] = _gene_join_count_accounting(
-        parts, merged.var_names, "outer",
-    )
-    report["obs_type_normalizations"] = obs_type_normalizations
-    _write_report(report_path, report)
-    return report
+    return implementation(*args, **kwargs)
 
 
 def _shared_gene_names(parts: list) -> pd.Index:
@@ -342,177 +237,11 @@ def _link_h5ad_for_merge(source: Path, destination: Path) -> None:
             group.attrs["encoding-version"] = "0.1.0"
 
 
-def merge_single_cells(
-    input_paths: Iterable[Path], output_path: Path, report_path: Path, pipeline: dict
-) -> dict:
-    """Inner-join genes and write a raw-count cross-study cell object.
+def merge_single_cells(*args, **kwargs):
+    """Compatibility wrapper for :mod:`pbmc_pipeline.single_cell_merge`."""
+    from .single_cell_merge import merge_single_cells as implementation
 
-    Expression matrices are concatenated on disk to avoid retaining all source
-    matrices alongside the merged matrix in memory.
-    """
-    import anndata as ad
-    import scanpy as sc
-
-    paths = list(input_paths)
-    if not paths:
-        raise ValueError("No single-cell inputs supplied")
-    spec = pipeline["merge"]["single_cell"]
-    study_id = "merged_single_cell"
-    LOGGER.info(
-        "study=%s step=start inputs=%d gene_join=%s",
-        study_id, len(paths), spec["gene_join"],
-    )
-    # Keep only source metadata in memory; expression data remains backed.
-    started = _start_step(study_id, "read_input_metadata", inputs=len(paths))
-    parts = []
-    concat_temp = None
-    merged = None
-    try:
-        parts = [ad.read_h5ad(path, backed="r") for path in paths]
-        shared_genes = _shared_gene_names(parts)
-        if shared_genes.empty:
-            raise ValueError("Studies have no shared genes for single-cell merge")
-        if spec["gene_join"] == "inner":
-            joined_genes = shared_genes
-        else:
-            joined_genes = parts[0].var_names
-            for part in parts[1:]:
-                joined_genes = joined_genes.union(part.var_names, sort=False)
-        accounting_started = _start_step(
-            study_id, "gene_join_count_accounting", join=spec["gene_join"]
-        )
-        gene_join_accounting = _gene_join_count_accounting(
-            parts, joined_genes, spec["gene_join"],
-        )
-        _log_step(study_id, "gene_join_count_accounting", accounting_started)
-        _log_step(
-            study_id, "read_input_metadata", started,
-            inputs=len(paths), shared_genes=len(shared_genes),
-        )
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        # Temporary lean inputs live beside the final artifact. The on-disk
-        # concat writes directly to output_path, so the merged matrix is never
-        # copied from an intermediate H5AD to the published output.
-        concat_temp = tempfile.TemporaryDirectory(
-            prefix=".single-cell-concat-", dir=output_path.parent
-        )
-        concat_inputs = []
-        csc_inputs = [
-            index for index, part in enumerate(parts)
-            if getattr(part.X, "format", None) == "csc"
-        ]
-        # Close the metadata-only handles before creating lean input copies.
-        for part in parts:
-            part.file.close()
-        for index, source_path in enumerate(paths):
-            started = _start_step(study_id, "prepare_concat_input", input=source_path.name)
-            lean_path = Path(concat_temp.name) / f"input_{index}.h5ad"
-            if index not in csc_inputs:
-                _link_h5ad_for_merge(source_path, lean_path)
-            else:
-                # AnnData's on-disk concat requires a common sparse format.
-                # Convert one CSC source at a time and omit unused slots.
-                conversion_started = _start_step(
-                    study_id, "convert_input_to_csr", input=source_path.name
-                )
-                part = sc.read_h5ad(source_path)
-                part.X = part.X.tocsr()
-                lean = ad.AnnData(X=part.X, obs=part.obs.copy(), var=part.var.copy())
-                lean.write_h5ad(lean_path)
-                del lean, part
-                _log_step(
-                    study_id, "convert_input_to_csr", conversion_started,
-                    input=source_path.name,
-                )
-            concat_inputs.append(lean_path)
-            _log_step(study_id, "prepare_concat_input", started, input=source_path.name)
-        started = _start_step(
-            study_id, "concat_on_disk", inputs=len(paths), gene_join=spec["gene_join"]
-        )
-        # concat_on_disk has a one-input fast path that copies its input file.
-        # Pass an open group in that case so external links in the lean view
-        # are resolved into a self-contained final H5AD.
-        with ExitStack() as stack:
-            concat_sources = concat_inputs
-            if len(concat_inputs) == 1:
-                import h5py
-
-                concat_sources = [stack.enter_context(h5py.File(concat_inputs[0], "r"))]
-            # concat_on_disk does not expose a compression option. Writing its
-            # result directly avoids a full read and compressed rewrite.
-            ad.experimental.concat_on_disk(
-                concat_sources,
-                output_path,
-                join=spec["gene_join"],
-                merge="same",
-                index_unique="::",
-                label="source_study",
-                # The AnnData default can load roughly 400 MB of sparse data at
-                # once. Smaller chunks reduce concat's working set on RAM-limited
-                # production machines.
-                max_loaded_elems=10_000_000,
-            )
-        _log_step(study_id, "concat_on_disk", started)
-        started = _start_step(study_id, "normalize_csr_index_dtypes", path=output_path)
-        _normalize_h5ad_csr_index_dtypes(output_path)
-        _log_step(study_id, "normalize_csr_index_dtypes", started)
-
-        # Open the final H5AD backed. Its obs/var tables are loaded for
-        # metadata work, while X remains on disk throughout finalization.
-        started = _start_step(study_id, "read_merged_metadata", path=output_path)
-        merged = ad.read_h5ad(output_path, backed="r")
-        n_obs, n_vars = merged.n_obs, merged.n_vars
-        if n_vars == 0:
-            raise ValueError("Studies have no shared genes for single-cell merge")
-        metadata = SimpleNamespace(
-            obs=merged.obs,
-            var=merged.var,
-            uns=dict(merged.uns),
-            n_obs=n_obs,
-            n_vars=n_vars,
-        )
-        merged.file.close()
-        merged = None
-        _log_step(
-            study_id, "read_merged_metadata", started,
-            cells=n_obs, genes=n_vars,
-        )
-
-        # The shipped configuration uses an inner join. Keep provenance if a
-        # caller opts into an outer join, where missing features become zeros.
-        if spec["gene_join"] == "outer":
-            started = _start_step(study_id, "gene_availability")
-            _annotate_gene_availability(metadata, parts)
-            _log_step(study_id, "gene_availability", started)
-        metadata.uns["pipeline_provenance"] = _merge_provenance(
-            "single_cell_merge", paths, pipeline, gene_join=spec["gene_join"]
-        )
-        _ensure_study_doi_categorical(metadata)
-        _normalize_nullable_strings_for_h5ad(metadata)
-
-        started = _start_step(study_id, "write_merge_metadata", output=output_path)
-        _write_single_cell_merge_metadata(
-            output_path, metadata.obs, metadata.var, metadata.uns,
-        )
-        _log_step(study_id, "write_merge_metadata", started)
-
-        started = _start_step(study_id, "write_merge_report", output=report_path)
-        report = _merge_report("single_cell_merge", metadata, paths, pipeline)
-        report["gene_join_accounting"] = gene_join_accounting
-        report["integration_benchmark"] = {
-            "status": "not_run",
-            "message": "Run the separate integration benchmark workflow to compute global embeddings and diagnostic CellTypist labels.",
-        }
-        _write_report(report_path, report)
-        _log_step(study_id, "write_merge_report", started)
-        return report
-    finally:
-        if merged is not None:
-            merged.file.close()
-        for part in parts:
-            part.file.close()
-        if concat_temp is not None:
-            concat_temp.cleanup()
+    return implementation(*args, **kwargs)
 
 
 def _distribution(values: pd.Series) -> dict[str, float]:
@@ -592,11 +321,25 @@ def _legacy_bulk_metadata(
 
 def _annotate_gene_availability(merged, parts: list) -> None:
     """Expose which outer-join zeros are synthetic for every source study."""
-    study_to_part = {str(part.obs["study"].iloc[0]): part for part in parts}
-    if len(study_to_part) != len(parts):
-        raise ValueError("Pseudobulk inputs must contain one unique study each")
+    study_to_parts: dict[str, list] = {}
+    for part in parts:
+        if "study" not in part.obs or part.obs.empty:
+            raise ValueError("Pseudobulk inputs must contain a study label")
+        studies = part.obs["study"].astype(str).unique()
+        if len(studies) != 1:
+            raise ValueError("Each pseudobulk input must contain exactly one study")
+        study_to_parts.setdefault(studies[0], []).append(part)
+    if not study_to_parts:
+        raise ValueError("No pseudobulk inputs supplied for gene-availability annotation")
+
     availability: dict[str, np.ndarray] = {}
-    for study_id, part in sorted(study_to_part.items()):
+    for study_id, study_parts in sorted(study_to_parts.items()):
+        gene_universe = set(study_parts[0].var_names)
+        if any(set(part.var_names) != gene_universe for part in study_parts[1:]):
+            raise ValueError(
+                f"Pseudobulk shards have incompatible gene universes for study {study_id}"
+            )
+        part = study_parts[0]
         available = merged.var_names.isin(part.var_names)
         merged.var[f"available_in_{study_id}"] = available
         availability[study_id] = available
@@ -608,7 +351,9 @@ def _annotate_gene_availability(merged, parts: list) -> None:
     merged.var["synthetic_zero_filled_studies"] = availability_frame.apply(
         lambda row: ",".join(row.index[~row.to_numpy()]), axis=1
     )
-    merged.var["has_synthetic_zeros"] = merged.var["n_studies_with_gene"] < len(parts)
+    merged.var["has_synthetic_zeros"] = (
+        merged.var["n_studies_with_gene"] < len(study_to_parts)
+    )
 
 
 def _merge_provenance(kind: str, paths: list[Path], pipeline: dict, *, gene_join: str) -> dict:
@@ -623,11 +368,14 @@ def _merge_provenance(kind: str, paths: list[Path], pipeline: dict, *, gene_join
 
 def _merge_report(kind: str, adata, paths: list[Path], pipeline: dict) -> dict:
     per_study = adata.obs.groupby("study", observed=True).size().sort_index()
+    cell_type_column = "harmonized_celltype"
+    if cell_type_column not in adata.obs:
+        raise ValueError("Pseudobulk merge is missing its configured cell-type label")
     if "n_cells" in adata.obs:
-        celltype = (adata.obs.groupby(["study", "aifi_l2_majority"], observed=True)["n_cells"]
+        celltype = (adata.obs.groupby(["study", cell_type_column], observed=True)["n_cells"]
                     .sum().rename("n_cells").reset_index())
     else:
-        celltype = (adata.obs.groupby(["study", "aifi_l2_majority"], observed=True).size()
+        celltype = (adata.obs.groupby(["study", cell_type_column], observed=True).size()
                     .rename("n_cells").reset_index())
     return {
         "kind": kind, "status": "complete", "timestamp_utc": datetime.now(timezone.utc).isoformat(),
@@ -635,7 +383,8 @@ def _merge_report(kind: str, adata, paths: list[Path], pipeline: dict) -> dict:
         "n_genes": int(adata.n_vars), "observations_by_study": per_study.astype(int).to_dict(),
         "samples_by_study": adata.obs.groupby("study", observed=True)["sample"].nunique().astype(int).to_dict(),
         "subjects_by_study": adata.obs.groupby("study", observed=True)["subject"].nunique().astype(int).to_dict(),
-        "aifi_l2_cells_by_study": celltype.to_dict(orient="records"),
+        "cell_type_column": cell_type_column,
+        "cells_by_study_and_cell_type": celltype.to_dict(orient="records"),
         "genes_with_synthetic_zeros": int(adata.var.get("has_synthetic_zeros", pd.Series(False)).sum()),
         "configuration_sha256": config_digest(pipeline),
         "versions": {"python": platform.python_version(), "anndata": version("anndata"), "scanpy": version("scanpy")},

@@ -14,7 +14,9 @@
     },
     {
       "id": "aifi_celltypist_l1",
-      "studies": ["aifi"],
+      "studies": [
+        "aifi"
+      ],
       "path": "aifi_models/ref_pbmc_clean_celltypist_model_AIFI_L1_2024-04-18.pkl",
       "manual_url": "https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/downloads/models/",
       "source_page": "https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/downloads/models/",
@@ -24,7 +26,9 @@
     },
     {
       "id": "aifi_celltypist_l2",
-      "studies": ["aifi"],
+      "studies": [
+        "aifi"
+      ],
       "path": "aifi_models/ref_pbmc_clean_celltypist_model_AIFI_L2_2024-04-19.pkl",
       "manual_url": "https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/downloads/models/",
       "source_page": "https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/downloads/models/",
@@ -34,7 +38,9 @@
     },
     {
       "id": "aifi_celltypist_l3",
-      "studies": ["aifi"],
+      "studies": [
+        "aifi"
+      ],
       "path": "aifi_models/ref_pbmc_clean_celltypist_model_AIFI_L3_2024-04-19.pkl",
       "manual_url": "https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/downloads/models/",
       "source_page": "https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/downloads/models/",
@@ -221,8 +227,16 @@
     {
       "id": "go_biological_process_gene_sets",
       "studies": [
-        "aida25", "aifi", "cima", "fachrul26", "nehar_belaid26",
-        "onek1k", "perez22", "terekhova23", "terekhova26", "wang25"
+        "aida25",
+        "aifi",
+        "cima",
+        "fachrul26",
+        "nehar_belaid26",
+        "onek1k",
+        "perez22",
+        "terekhova23",
+        "terekhova26",
+        "wang25"
       ],
       "path": "input_data/go/go_biological_process_2023.gmt",
       "url": "https://maayanlab.cloud/Enrichr/geneSetLibrary?mode=text&libraryName=GO_Biological_Process_2023",
@@ -232,14 +246,70 @@
     {
       "id": "go_ontology",
       "studies": [
-        "aida25", "aifi", "cima", "fachrul26", "nehar_belaid26",
-        "onek1k", "perez22", "terekhova23", "terekhova26", "wang25"
+        "aida25",
+        "aifi",
+        "cima",
+        "fachrul26",
+        "nehar_belaid26",
+        "onek1k",
+        "perez22",
+        "terekhova23",
+        "terekhova26",
+        "wang25"
       ],
       "path": "input_data/go/go-basic.obo.gz",
       "url": "https://purl.obolibrary.org/obo/go/go-basic.obo",
       "gzip_after_download": true,
       "source_page": "https://geneontology.org/docs/download-ontology",
       "note": "Pipeline-wide GO hierarchy for reducing redundant enrichment terms. The downloader compresses the retrieved OBO locally; report provenance records its observed data version and hash."
+    },
+    {
+      "id": "fullard26_524a8acc_37e5_44fe_aae9_e9a50e07ed24",
+      "studies": [
+        "fullard26"
+      ],
+      "path": "input_data/fullard26/524a8acc-37e5-44fe-aae9-e9a50e07ed24.h5ad",
+      "url": "https://datasets.cellxgene.cziscience.com/524a8acc-37e5-44fe-aae9-e9a50e07ed24.h5ad",
+      "source_page": "https://cellxgene.cziscience.com/collections/84ce6837-548d-4a1f-919f-0bc0d9a3952f",
+      "expected_size_bytes": 14150652636,
+      "local_subset_allowed": true,
+      "note": "The local 5,000-cell development subset is not the full published dataset."
+    },
+    {
+      "id": "fullard26_e1fd8b32_0855_4ab2_b1c4_3e9dae6fd3b2",
+      "studies": [
+        "fullard26"
+      ],
+      "path": "input_data/fullard26/e1fd8b32-0855-4ab2-b1c4-3e9dae6fd3b2.h5ad",
+      "url": "https://datasets.cellxgene.cziscience.com/e1fd8b32-0855-4ab2-b1c4-3e9dae6fd3b2.h5ad",
+      "source_page": "https://cellxgene.cziscience.com/collections/84ce6837-548d-4a1f-919f-0bc0d9a3952f",
+      "expected_size_bytes": 6282532559,
+      "local_subset_allowed": true,
+      "note": "The local 5,000-cell development subset is not the full published dataset."
+    },
+    {
+      "id": "fullard26_83bb53d2_7eb5_44e1_997e_4875050e104a",
+      "studies": [
+        "fullard26"
+      ],
+      "path": "input_data/fullard26/83bb53d2-7eb5-44e1-997e-4875050e104a.h5ad",
+      "url": "https://datasets.cellxgene.cziscience.com/83bb53d2-7eb5-44e1-997e-4875050e104a.h5ad",
+      "source_page": "https://cellxgene.cziscience.com/collections/84ce6837-548d-4a1f-919f-0bc0d9a3952f",
+      "expected_size_bytes": 36092670231,
+      "local_subset_allowed": true,
+      "note": "The local 5,000-cell development subset is not the full published dataset."
+    },
+    {
+      "id": "catching26_expression",
+      "studies": [
+        "catching26"
+      ],
+      "path": "input_data/catching26/final_rna_data.h5ad",
+      "url": "https://zenodo.org/records/18394349/files/final_rna_data.h5ad",
+      "source_page": "https://zenodo.org/records/18394349",
+      "expected_size_bytes": 18439154935,
+      "local_subset_allowed": true,
+      "note": "The local 5,000-cell development subset is not the full published dataset."
     }
   ]
 }

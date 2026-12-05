@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
 
-from .config import load_analysis_configuration
+from .config import load_analysis_configuration, tissue_settings
 from .embedding import prepare_sparse_pca
 from .harmonize import (
     _harmony_integrate,
@@ -66,11 +66,17 @@ def add_unintegrated_umap(adata, pipeline: dict) -> str:
     return embedding_key
 
 
-def split_cell_types(input_path: Path, output_dir: Path, manifest_path: Path, pipeline: dict) -> dict:
+def split_cell_types(
+    input_path: Path, output_dir: Path, manifest_path: Path, pipeline: dict,
+    *, tissue: str = "blood", split_by: str | None = None, slug_prefix: str = "",
+) -> dict:
     """Write raw-count H5AD splits while keeping the merged matrix on disk."""
     import anndata as ad
 
-    split_by = pipeline["cell_type_analysis"]["split_by"]
+    tissue_spec = tissue_settings(pipeline, tissue)
+    split_by = split_by or tissue_spec["cell_type_column"]
+    if not slug_prefix:
+        slug_prefix = f"{tissue}-"
     # Backed mode keeps the large sparse expression matrix in the merged file.
     # Only the current type's rows are materialized before writing its split.
     adata = ad.read_h5ad(input_path, backed="r")
@@ -88,7 +94,7 @@ def split_cell_types(input_path: Path, output_dir: Path, manifest_path: Path, pi
         if any(not str(label).strip() for label in unique_labels):
             raise ValueError(f"{input_path}: split column {split_by!r} contains missing labels")
         for label in sorted(unique_labels, key=str):
-            slug = slugify(str(label))
+            slug = f"{slug_prefix}{slugify(str(label))}"
             if slug in used_slugs:
                 raise ValueError(f"Cell-type labels produce the same output name: {label!r} -> {slug!r}")
             used_slugs.add(slug)
@@ -121,18 +127,22 @@ def split_cell_types(input_path: Path, output_dir: Path, manifest_path: Path, pi
     return document
 
 
-def analyse_cell_type(input_path: Path, output_dir: Path, pipeline: dict) -> dict:
+def analyse_cell_type(
+    input_path: Path, output_dir: Path, pipeline: dict,
+    *, split_by: str | None = None, tissue: str = "blood",
+) -> dict:
     """Create a type-specific embedding, Leiden clusters, and descriptive tables."""
     import scanpy as sc
 
     adata = sc.read_h5ad(input_path)
     spec = pipeline["cell_type_analysis"]
     output_dir.mkdir(parents=True, exist_ok=True)
-    cell_types = adata.obs["aifi_l2_majority"].astype(str).unique()
+    split_by = split_by or tissue_settings(pipeline, tissue)["cell_type_column"]
+    cell_types = adata.obs[split_by].astype(str).unique()
     if len(cell_types) != 1:
         raise ValueError(f"{input_path}: expected exactly one configured L2 type and parent L1")
-    parent = spec.get("l2_parent_l1", {}).get(cell_types[0])
-    if parent is None:
+    parent = spec.get("l2_parent_l1", {}).get(cell_types[0]) if tissue == "blood" else None
+    if tissue == "blood" and parent is None:
         raise ValueError(
             f"{input_path}: no configured AIFI L2 → L1 parent mapping for {cell_types[0]!r}"
         )
@@ -140,7 +150,8 @@ def analyse_cell_type(input_path: Path, output_dir: Path, pipeline: dict) -> dic
     # out of both the raw-count split and the analysis AnnData observations.
     report = {
         "kind": "cell_type_analysis", "status": "complete", "input": str(input_path),
-        "cell_type": cell_types[0], "aifi_l1_parent": parent,
+        "tissue": tissue, "cell_type_column": split_by, "cell_type": cell_types[0],
+        "aifi_l1_parent": parent,
         "n_cells": int(adata.n_obs), "n_genes": int(adata.n_vars),
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
     }
@@ -268,18 +279,25 @@ def main() -> None:
     split.add_argument("--output-dir", type=Path, required=True)
     split.add_argument("--manifest", type=Path, required=True)
     split.add_argument("--config", type=Path, required=True)
+    split.add_argument("--tissue", default="blood")
+    split.add_argument("--split-by")
+    split.add_argument("--slug-prefix", default="")
     analyse = subparsers.add_parser("analyse")
     analyse.add_argument("--input", type=Path, required=True)
     analyse.add_argument("--output-dir", type=Path, required=True)
     analyse.add_argument("--config", type=Path, required=True)
+    analyse.add_argument("--split-by")
+    analyse.add_argument("--tissue", default="blood")
     args = parser.parse_args()
     pipeline = load_analysis_configuration(
         args.config, sections=("cell_type_analysis", "processing"),
     )
     if args.command == "split":
-        split_cell_types(args.input, args.output_dir, args.manifest, pipeline)
+        split_cell_types(args.input, args.output_dir, args.manifest, pipeline,
+                         tissue=args.tissue, split_by=args.split_by, slug_prefix=args.slug_prefix)
     else:
-        analyse_cell_type(args.input, args.output_dir, pipeline)
+        analyse_cell_type(args.input, args.output_dir, pipeline,
+                          split_by=args.split_by, tissue=args.tissue)
 
 
 if __name__ == "__main__":

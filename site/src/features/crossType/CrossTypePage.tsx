@@ -94,8 +94,9 @@ export function CrossTypePage({
       </header>
       <p className="cross-type-scope">
         Each cell type has its own omnibus age-bin test. Recurrence counts significant cell types; it does not
-        measure replication across studies or imply matching effect directions. Study support remains
-        available in the gene and cell-type views.
+        measure replication across studies or imply matching effect directions. Brain and blood types are
+        listed together, with tissue shown for each result. Study support remains available in the gene and
+        cell-type views.
       </p>
       <div className="cross-type-stats" aria-label="Cross-type analysis coverage">
         <div>
@@ -190,6 +191,7 @@ export function CrossTypePage({
                   <table>
                     <thead>
                       <tr>
+                        <th>Tissue</th>
                         <th>Cell type</th>
                         <th>Age-bin test FDR</th>
                         <th>Largest effect (log₂ FC)</th>
@@ -197,10 +199,11 @@ export function CrossTypePage({
                       </tr>
                     </thead>
                     <tbody>
-                      {orderedResults(index, detail).map(({ cellType, result }) => (
+                      {orderedResults(index, detail).map(({ cellType, tissue, label, result }) => (
                         <tr key={cellType}>
+                          <td>{tissue ? (tissue === 'brain' ? 'Brain' : 'Blood') : '—'}</td>
                           <th>
-                            <button onClick={() => onOpenCellType(detail.gene, cellType)}>{cellType}</button>
+                            <button onClick={() => onOpenCellType(detail.gene, cellType)}>{label}</button>
                           </th>
                           <td>
                             {!result || !result.tested ? (

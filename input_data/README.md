@@ -1,62 +1,16 @@
 # Input data
 
-This directory is the single entry point for immutable pipeline inputs. Data
-files are ignored by Git; expected relative paths are declared in
-`config/studies.json` and recorded in `config/input_sources.json`. Their tracked
-Schemas and cross-reference checks require every configured expression input
-and preparation dependency to have a manifest entry. Each study owns a
-directory containing its expression object and every study-specific
-supplementary file.
+This directory holds immutable study inputs and shared analysis resources.
+Expected paths and provenance are declared in `config/studies.json` and
+`config/input_sources.json`; files themselves are ignored by Git.
 
-Pipeline-wide analysis assets use their own subdirectory. In particular,
-`input_data/go/` holds the GO Biological Process GMT library and GO hierarchy
-used by DE-report enrichment. They are acquired through the same opt-in
-downloader as study inputs; use `make download-gene-set-inputs` to retrieve them and
-the static atlas example pathways without downloading study data. They are not
-tracked in Git.
+The current development workspace may contain downsampled expression objects
+at their production paths. They are for adapter development, not production
+analysis. Generated smoke-test fixtures are separate and live under
+`test_data/`; conversions are generated under `cache/`.
 
-In this development workspace, expression H5ADs under `input_data/` are
-downsampled source copies (currently 200–2,000 cells) used to exercise the
-study adapters; they are not production inputs. The deterministic 200-cell
-smoke-test fixtures are a separate layer under `test_data/`, created or
-refreshed with `make test-data`. A production checkout must provide the complete
-source artifacts described in [INPUT_FILES.md](../docs/inputs/files.md), not these
-development copies or test fixtures. Generated conversions belong in `cache/`.
-
-Fachrul26 and Perez22 carry the metadata needed by their adapters in the H5AD
-`.obs` tables, so they have no supplementary runtime dependencies. Their source
-`.var_names` are Ensembl IDs; the configuration uses each object's
-`.var["feature_name"]` column as the gene-symbol source and sums duplicate
-symbols during harmonization.
-
-Nehar-Belaid26 uses Supplementary Data 1, sheet `1a`, as the authoritative
-metadata for the in-house scRNA-seq cohort. The configured input is the GEO RAW tar, whose compressed 10x Matrix Market members are read directly without extraction. All complete GEX 10x triplets are discovered from archive member names; their `JB` subject IDs join to Supplementary Data 1a `IDs`, and its `Names` values become `sample_id`. In the published label H5AD, `obs["sample_id"]` is the sample identity; its cell index is not used for that purpose. Labels transfer only when `sample_id` and the A/C/G/T barcode sequence uniquely agree. This intentionally ignores the numeric 10x suffix because the published H5AD reassigned it during concatenation. Among the retained H5AD Nehar-Belaid cells, all 88 sample IDs occur in the supplement; the supplement has seven additional samples (`HC17`, `HI3`, `HI26`, `HI27`, `HO13`, `HO21`, `HY19`) with no retained label-H5AD cells, so their labels remain `not_provided`.
-
-Feature duplicate aggregation uses the exact `gene_symbol` text and does not
-normalize capitalization. Nehar-Belaid Treg per-study results contained both
-`C2ORF15` and `C2orf15`; the latter is the [HGNC-approved symbol](https://www.ncbi.nlm.nih.gov/gene/150590).
-The site exporter now preserves these as distinct symbols so capitalization
-variants do not collide during study-support counting. This does not merge the
-features during analysis. If canonicalization is needed, resolve symbols using
-stable gene IDs before summing counts; do not uppercase or lowercase every
-symbol indiscriminately.
-
-The Terekhova compact lookup is the canonical runtime input mapping each cell ID
-to its demultiplexed `Tube_id`. It was generated from the published
-`all_pbmcs_metadata.csv`, which is not reconstructible from `mmc2.xlsx` because
-the workbook contains no cell barcodes. If the large source CSV is downloaded
-again, recreate the lookup with:
-
-```bash
-python scripts/prepare_auxiliary_metadata.py
-```
-
-## Acquisition
-
-`config/input_sources.json` is the tracked source registry. It records direct
-URLs where programmatic retrieval is appropriate, integrity information where
-available, and manual-source instructions where access conditions require it.
-Acquisition is strictly opt-in and is documented once in the top-level
-[Download inputs guide](../docs/inputs/README.md#download-inputs); neither installation nor
-workflow execution downloads data. Consult [INPUT_FILES.md](../docs/inputs/files.md)
-for the exact paths, links, checksums, and reasons that a source is manual.
+See the [input acquisition guide](../docs/inputs/README.md) and
+[input catalog](../docs/inputs/files.md) for source links, exact paths,
+integrity checks, manual access steps, and metadata notes. `input_data/go/`
+contains pipeline-wide enrichment resources acquired with
+`make download-gene-set-inputs`.

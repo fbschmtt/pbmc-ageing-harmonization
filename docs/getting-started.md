@@ -19,7 +19,8 @@ optional because the site also has Docker-backed Make targets.
 ## 2. Acquire inputs for your studies
 
 The [input catalog](inputs/files.md) lists the required expression files,
-auxiliary metadata, and AIFI CellTypist models. Follow the [acquisition
+auxiliary metadata, and CellTypist references. Blood uses the supplied AIFI
+models; the brain model is trained from the Fullard26 input shards. Follow the [acquisition
 guide](inputs/README.md) to download public inputs and identify manual sources.
 Downloads are explicit and can be large. Installation, tests, and analysis do
 not download scientific inputs automatically.
@@ -61,12 +62,18 @@ Use an explicit list of studies with complete inputs:
 make run-all STUDIES=cima
 ```
 
-Replace `cima` with your selected IDs. `run-all` runs core harmonization,
-pseudobulk DE, profiles of top age-associated genes, cell-type reports, and the
-integration benchmark. Benchmark methods run one at a time; set
+Replace `cima` with your selected IDs. `run-all` runs core harmonization and
+the analysis branches for the selected tissue(s). For example,
+`make run-all STUDIES=fullard26,catching26` runs the brain studies only. When
+both tissues have results, it refreshes the combined cross-tissue comparison.
+The workflow generates top age-associated gene profiles, cell-type reports,
+and the integration benchmark for each tissue with a merged single-cell input.
+Benchmark methods run one at a time; set
 `RUN_BENCHMARK=false` to defer them on a constrained machine. `make run` selects
 harmonization only, and `make run-analysis` reuses existing merges for downstream
-analysis. Production stages resume completed tasks. For `make run`, an explicit list is
+analysis. Set `TISSUE=brain` to select the matching brain single-cell and
+pseudobulk merges; the default is blood. Production stages resume completed tasks.
+For `make run`, an explicit list is
 strict about missing inputs; `STUDIES=all` instead selects available studies and
 records omissions. Review `output/run_manifest.json` to see what was included.
 
@@ -107,7 +114,7 @@ results. See [DE model statuses](analysis/differential-expression.md#model-statu
 and [failure inspection](development/orchestration.md#failure-isolation) for
 details, archived runs and native Nextflow commands.
 
-## 5. Explore existing results in the atlas
+## 5. Explore existing results in the Tissue Ageing Explorer
 
 ```bash
 make site-export

@@ -4,6 +4,7 @@ import types
 import anndata as ad
 import numpy as np
 import pandas as pd
+import pytest
 from scipy import sparse
 
 from pbmc_pipeline.harmonize import _compute_embedding, _predict_celltypist
@@ -17,16 +18,25 @@ from pbmc_pipeline.merge import (
 
 PIPELINE = {
     "processing": {"output_compression": "gzip"},
-    "merge": {"pseudobulk": {"groupby": ["sample", "aifi_l2_majority"]}},
+    "merge": {"pseudobulk": {"sample_subject_relationship": "one_to_one"}},
+    "tissues": {
+        tissue: {
+            "cell_type_column": "harmonized_celltype",
+            "pseudobulk_groupby": ["sample", "harmonized_celltype"],
+                    }
+        for tissue in ("blood", "brain")
+    },
 }
 OBS_SCHEMA = {
-    "pseudobulk_metadata": ["study", "study_doi", "subject", "sex", "age"],
+    "pseudobulk_metadata": ["study", "tissue", "study_doi", "subject", "sex", "age"],
 }
 
 
 def _study(path, study, genes, rows):
     obs = pd.DataFrame(rows, index=[f"{study}_{i}" for i in range(len(rows))])
     obs["study"] = study
+    if "tissue" not in obs:
+        obs["tissue"] = "blood"
     obs["study_doi"] = f"10.0000/{study}"
     ad.AnnData(X=sparse.csr_matrix(np.arange(1, len(rows) * len(genes) + 1).reshape(len(rows), len(genes))), obs=obs, var=pd.DataFrame(index=genes)).write_h5ad(path)
 
@@ -50,21 +60,21 @@ def test_pseudobulk_is_sample_and_l2_specific_then_outer_merged(tmp_path, caplog
     second = tmp_path / "two.h5ad"
     rows = [
         {
-            "sample": "s1", "subject": "d1", "sex": "female", "aifi_l2_majority": "T",
+            "sample": "s1", "subject": "d1", "sex": "female", "harmonized_celltype": "T",
             "age": 35.0,
             "n_genes_by_counts": 2, "percent_mito": 1.0,
             "aifi_l1_majority": "lymphocyte", "aifi_l3_majority": "naive T",
             "study_celltype": "T cell", "unmapped_source_obs": "debug only",
         },
         {
-            "sample": "s1", "subject": "d1", "sex": "male", "aifi_l2_majority": "T",
+            "sample": "s1", "subject": "d1", "sex": "male", "harmonized_celltype": "T",
             "age": 45.0,
             "n_genes_by_counts": 3, "percent_mito": 2.0,
             "aifi_l1_majority": "lymphocyte", "aifi_l3_majority": "memory T",
             "study_celltype": "T cell", "unmapped_source_obs": "debug only",
         },
         {
-            "sample": "s1", "subject": "d1", "sex": "female", "aifi_l2_majority": "B",
+            "sample": "s1", "subject": "d1", "sex": "female", "harmonized_celltype": "B",
             "age": 35.0,
             "n_genes_by_counts": 4, "percent_mito": 3.0,
             "aifi_l1_majority": "lymphocyte", "aifi_l3_majority": "naive B",
@@ -112,10 +122,41 @@ def test_pseudobulk_is_sample_and_l2_specific_then_outer_merged(tmp_path, caplog
     report = json.loads(merged_report.read_text())
     assert report["obs_type_normalizations"] == expected_normalizations
     assert report["observations_by_study"] == {"one": 2, "two": 1}
-    assert report["aifi_l2_cells_by_study"] == [
-        {"study": "one", "aifi_l2_majority": "B", "n_cells": 1},
-        {"study": "one", "aifi_l2_majority": "T", "n_cells": 2},
-        {"study": "two", "aifi_l2_majority": "T", "n_cells": 1},
+    assert report["cell_type_column"] == "harmonized_celltype"
+    assert report["cells_by_study_and_cell_type"] == [
+        {"study": "one", "harmonized_celltype": "B", "n_cells": 1},
+        {"study": "one", "harmonized_celltype": "T", "n_cells": 2},
+        {"study": "two", "harmonized_celltype": "T", "n_cells": 1},
+    ]
+
+
+def test_pseudobulk_rejects_repeated_samples_per_subject(tmp_path):
+    source = tmp_path / "repeated_subject.h5ad"
+    _study(source, "study", ["A"], [
+        {"sample": "s1", "subject": "d1", "harmonized_celltype": "T"},
+        {"sample": "s2", "subject": "d1", "harmonized_celltype": "T"},
+    ])
+
+    with pytest.raises(ValueError, match="one-to-one sample/subject relationship was violated"):
+        pseudobulk_study(
+            source, tmp_path / "out.h5ad", tmp_path / "report.json", PIPELINE, OBS_SCHEMA
+        )
+
+
+def test_brain_pseudobulk_merge_report_uses_reference_cell_type(tmp_path):
+    brain = tmp_path / "brain.h5ad"
+    _study(brain, "catching26", ["A"], [{
+        "sample": "s1", "subject": "d1", "sex": "female", "harmonized_celltype": "Astrocyte",
+        "age": 65.0, "n_cells": 12, "total_counts": 100, "study_site": "site",
+    }])
+    merged_path, merged_report = tmp_path / "brain_merged.h5ad", tmp_path / "brain_merged.json"
+
+    merge_pseudobulks([brain], merged_path, merged_report, PIPELINE)
+
+    report = json.loads(merged_report.read_text())
+    assert report["cell_type_column"] == "harmonized_celltype"
+    assert report["cells_by_study_and_cell_type"] == [
+        {"study": "catching26", "harmonized_celltype": "Astrocyte", "n_cells": 12},
     ]
 
 
@@ -206,9 +247,32 @@ def test_experimental_prediction_prefix_does_not_replace_per_study_l2(monkeypatc
     monkeypatch.setitem(__import__("sys").modules, "celltypist", fake_celltypist)
 
     _predict_celltypist(
-        adata, {"levels": ["l2"]}, {"models": {"aifi_l2": "l2.pkl"}}, tmp_path,
+        adata, {"levels": ["l2"]}, {"models": {"aifi_l2": "l2.pkl"},
+                                    "tissues": {"blood": {"cell_type_column": "harmonized_celltype"}},
+                                    "annotation_references": {"blood": {
+                                        "kind": "pretrained", "label_prefix": "aifi",
+                                        "tissue": "blood", "canonical_prediction": "l2",
+                                        "model_keys": {"l2": "aifi_l2"}}}}, tmp_path,
         "merged", label_prefix="experimental_",
     )
 
     assert adata.obs["aifi_l2_majority"].tolist() == ["per-study T", "per-study B"]
     assert adata.obs["experimental_aifi_l2_majority"].tolist() == ["experimental T", "experimental B"]
+
+
+def test_brain_pseudobulk_preserves_reference_labels_and_diagnoses(tmp_path):
+    source = tmp_path / 'brain.h5ad'
+    rows = [
+        {'sample': 's1', 'subject': 'd1', 'sex': 'female', 'age': 70.0, 'tissue': 'brain',
+         'harmonized_celltype': 'Micro', 'fullard_AD_status': 'Yes'},
+        {'sample': 's1', 'subject': 'd1', 'sex': 'female', 'age': 70.0, 'tissue': 'brain',
+         'harmonized_celltype': 'Micro', 'fullard_AD_status': 'Yes'},
+    ]
+    _study(source, 'fullard26', ['A', 'B'], rows)
+    output = tmp_path / 'brain.pb.h5ad'
+    pseudobulk_study(source, output, tmp_path / 'brain.pb.json', PIPELINE, OBS_SCHEMA)
+    data = ad.read_h5ad(output)
+    assert data.obs.loc['fullard26::s1::Micro', 'n_cells'] == 2
+    assert data.obs.loc['fullard26::s1::Micro', 'fullard_AD_status'] == 'Yes'
+    assert 'aifi_l2_majority' not in data.obs
+    assert list(data.uns['pseudobulk']['groupby']) == ['sample', 'harmonized_celltype']

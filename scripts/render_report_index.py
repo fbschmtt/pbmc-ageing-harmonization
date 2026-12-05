@@ -49,83 +49,191 @@ def _read_json(path: Path) -> dict:
     return document if isinstance(document, dict) else {}
 
 
-def render_report_index(outdir: Path) -> Path:
+def render_report_index(
+    outdir: Path,
+    *,
+    run_manifest_path: Path | None = None,
+    studies_config_path: Path | None = None,
+) -> Path:
     outdir = outdir.resolve()
     analysis_dir = outdir / "analysis"
     harmonization_dir = outdir / "harmonization"
     qc_root = harmonization_dir / "harmonization_qc"
-    merged_qc_report = qc_root / "merged" / "report.html"
-    run_manifest = _read_json(outdir / "run_manifest.json")
+    merged_qc_reports = sorted((qc_root / "merged").glob("*/report.html"))
+    legacy_merged_qc_report = qc_root / "merged" / "report.html"
+    if not merged_qc_reports and legacy_merged_qc_report.is_file():
+        merged_qc_reports = [legacy_merged_qc_report]
+    run_manifest = _read_json(run_manifest_path or outdir / "run_manifest.json")
     selected_studies = run_manifest.get("selected_studies")
-    study_qc_reports = sorted(
-        (
-            path for path in qc_root.glob("*/report.html")
-            if path.parent.name != "merged"
-            and (selected_studies is None or path.parent.name in selected_studies)
-        ),
-        key=lambda path: path.parent.name,
-    )
+    shard_records = {
+        str(item["artifact_id"]): item
+        for item in run_manifest.get("study_shards", [])
+        if isinstance(item, dict) and item.get("artifact_id") and item.get("study")
+    }
+    studies_config_path = studies_config_path or Path(__file__).resolve().parents[1] / "config/studies.json"
+    studies_config = _read_json(studies_config_path)
+    pipeline_config = _read_json(Path(__file__).resolve().parents[1] / "config/pipeline.json")
+    tissue_keys = sorted(pipeline_config.get("tissues", {}), key=len, reverse=True)
+    default_tissue = str(pipeline_config.get("default_tissue", "blood"))
+
+    def tissue_slug(tissue: str, slug: str) -> str:
+        prefix = f"{tissue}-"
+        return slug if slug.startswith(prefix) else f"{prefix}{slug}"
+
+    def tissue_for_slug(slug: str) -> str:
+        return next((tissue for tissue in tissue_keys if slug.startswith(f"{tissue}-")), default_tissue)
+    tissue_by_study = {
+        str(study): str(record.get("tissue"))
+        for study, record in studies_config.get("studies", {}).items()
+        if isinstance(record, dict) and record.get("tissue")
+    }
+    tissue_by_study.update({
+        str(item["study"]): str(item["tissue"])
+        for item in shard_records.values()
+        if item.get("tissue")
+    })
+    study_qc_reports = []
+    for path in qc_root.glob("*/report.html"):
+        artifact_id = path.parent.name
+        if artifact_id == "merged":
+            continue
+        record = shard_records.get(artifact_id, {})
+        study = str(record.get("study") or artifact_id)
+        if selected_studies is not None and study not in selected_studies:
+            continue
+        study_qc_reports.append((path, study, record))
+    study_qc_reports.sort(key=lambda row: (
+        tissue_by_study.get(row[1], "other"), row[1], str(row[2].get("shard", "")),
+    ))
     benchmark_dir = harmonization_dir / "integration_benchmark"
-    benchmark_report = benchmark_dir / "report.html"
+    benchmark_reports = sorted(
+        benchmark_dir.glob("*/report.html"),
+        key=lambda path: (path.parent.name, str(path)),
+    )
+    legacy_benchmark_report = benchmark_dir / "report.html"
     trajectory_dir = analysis_dir / "combined" / "trajectory"
     trajectory_report = trajectory_dir / "report.html"
     per_type_root = analysis_dir / "per_type"
     cross_type_clock_report = per_type_root / "age_clock_cross_type" / "report.html"
-    cell_type_manifest = per_type_root / "cell_type_manifest.json"
-    if cell_type_manifest.is_file():
-        document = _read_json(cell_type_manifest)
-        manifest_slugs = [
-            str(record["slug"])
-            for record in document.get("cell_types", [])
-            if isinstance(record, dict) and record.get("slug")
-        ]
-    else:
-        manifest_slugs = []
-    failed_cell_types = (
-        document.get("failed_cell_types", [])
-        if cell_type_manifest.is_file() and isinstance(document, dict)
-        else []
-    )
-    if cell_type_manifest.is_file():
-        slugs = sorted(set(manifest_slugs))
-    else:
-        # Standalone report targets may run without a cell-type manifest.
-        # Once a manifest exists, its contents define the current report set.
-        slugs = sorted({
-            path.parent.parent.name
-            for pattern in ("*/analysis/report.html", "*/differential_expression/report.html")
-            for path in per_type_root.glob(pattern)
-        } | {
-            path.parent.parent.name
-            for path in per_type_root.glob("*/ageing_clock/age_clock.json")
-        })
+    cell_type_manifests = sorted(per_type_root.glob("cell_type_manifest_*.json"))
+    cell_type_documents = [
+        (path, _read_json(path)) for path in cell_type_manifests if path.is_file()
+    ]
+    cell_type_manifest_exists = bool(cell_type_documents)
+    failed_cell_types = [
+        record
+        for _path, document in cell_type_documents
+        for record in document.get("failed_cell_types", [])
+    ]
+    per_type_entries: dict[str, dict[str, str]] = {}
+
+    def add_per_type_entry(slug: str, label: str | None, tissue: str) -> None:
+        entry = per_type_entries.setdefault(slug, {"label": "", "tissue": tissue})
+        if label and not entry["label"]:
+            entry["label"] = label
+        if tissue != "other":
+            entry["tissue"] = tissue
+
+    if cell_type_manifest_exists:
+        for manifest_path, document in cell_type_documents:
+            manifest_tissue = str(
+                document.get("tissue") or manifest_path.stem.removeprefix("cell_type_manifest_")
+            )
+            for record in document.get("cell_types", []):
+                if isinstance(record, dict) and record.get("slug"):
+                    add_per_type_entry(
+                        str(record["slug"]),
+                        str(record["cell_type"]) if record.get("cell_type") else None,
+                        manifest_tissue,
+                    )
+
+    de_manifests = [
+        (analysis_dir / "combined" / "differential_expression" / "differential_expression.json", "blood"),
+        (analysis_dir / "brain" / "combined" / "differential_expression" / "differential_expression.json", "brain"),
+    ]
+    existing_de_manifests = [(path, tissue) for path, tissue in de_manifests if path.is_file()]
+    for path, tissue in existing_de_manifests:
+        manifest = _read_json(path)
+        for record in manifest.get("cell_types", []):
+            if not isinstance(record, dict) or not record.get("slug"):
+                continue
+            slug = str(record["slug"])
+            output_slug = tissue_slug(tissue, slug)
+            add_per_type_entry(
+                output_slug,
+                str(record["cell_type"]) if record.get("cell_type") else None,
+                tissue,
+            )
+
+    if not existing_de_manifests:
+        # Standalone report targets may run without a DE manifest. Discover their
+        # published report folders independently of the single-cell manifest.
+        for report in per_type_root.glob("*/differential_expression/report.html"):
+            slug = report.parent.parent.name
+            tissue = tissue_for_slug(slug)
+            add_per_type_entry(slug, None, tissue)
+
+    for report in per_type_root.glob("*/analysis/report.html"):
+        slug = report.parent.parent.name
+        tissue = tissue_for_slug(slug)
+        add_per_type_entry(slug, None, tissue)
+    if not cell_type_manifest_exists:
+        for manifest_path in per_type_root.glob("*/ageing_clock/age_clock.json"):
+            slug = manifest_path.parent.parent.name
+            tissue = tissue_for_slug(slug)
+            clock_manifest = _read_json(manifest_path)
+            add_per_type_entry(
+                slug,
+                str(clock_manifest.get("cell_type")) if clock_manifest.get("cell_type") else None,
+                tissue,
+            )
+
+    slugs = sorted(per_type_entries)
 
     def link(path: Path, label: str) -> str:
         relative = path.relative_to(outdir).as_posix()
         return f'<a href="{escape(relative, quote=True)}">{escape(label)}</a>'
 
     harmonization_links = []
-    if merged_qc_report.is_file():
-        harmonization_links.append(
-            f"<li>{link(merged_qc_report, 'Merged harmonization QC report')}</li>"
+    for report in merged_qc_reports:
+        tissue = report.parent.name
+        label = (
+            "Merged harmonization QC report"
+            if tissue == "merged"
+            else f"{tissue.replace('_', ' ').title()} merged harmonization QC report"
         )
+        harmonization_links.append(f"<li>{link(report, label)}</li>")
     study_qc_table = ""
     if study_qc_reports:
-        rows = []
-        for report in study_qc_reports:
-            study = _report_title(report)
-            rows.append(
+        grouped_reports: dict[tuple[str, str], list[tuple[Path, dict]]] = {}
+        for report, study, record in study_qc_reports:
+            tissue = tissue_by_study.get(study, "other")
+            grouped_reports.setdefault((tissue, study), []).append((report, record))
+        tissue_groups: dict[str, list[str]] = {}
+        for (tissue, study), records in grouped_reports.items():
+            report_links = []
+            for report, record in records:
+                shard = record.get("shard")
+                label = f"Shard {shard}" if shard and shard != "single" else "QC report"
+                report_links.append(link(report, label))
+            separator = ' <span aria-hidden="true">·</span> '
+            joined_report_links = separator.join(report_links)
+            row = (
                 "<tr>"
                 f"<th scope=\"row\">{escape(study)}</th>"
-                f"<td>{link(report, 'Harmonization QC')}</td>"
-                f"<td><code>{escape(report.parent.name)}</code></td>"
+                f"<td class=\"shard-reports\">{joined_report_links}</td>"
                 "</tr>"
             )
-        study_qc_table = (
-            "<h3>Per-study harmonization QC</h3>"
-            "<table><thead><tr><th>Study</th><th>Report</th><th>Output folder</th>"
-            "</tr></thead><tbody>" + "".join(rows) + "</tbody></table>"
-        )
+            tissue_groups.setdefault(tissue, []).append(row)
+        tissue_order = {"blood": 0, "brain": 1}
+        sections = []
+        for tissue in sorted(tissue_groups, key=lambda value: (tissue_order.get(value, 2), value)):
+            label = {"blood": "Blood", "brain": "Brain"}.get(tissue, tissue.replace("_", " ").title())
+            sections.append(
+                f"<h4>{escape(label)}</h4><table><thead><tr><th>Study</th><th>QC reports</th>"
+                "</tr></thead><tbody>" + "".join(tissue_groups[tissue]) + "</tbody></table>"
+            )
+        study_qc_table = "<h3>Per-study harmonization QC</h3>" + "".join(sections)
     if harmonization_links or study_qc_table:
         harmonization_content = (
             ("<ul>" + "".join(harmonization_links) + "</ul>" if harmonization_links else "")
@@ -135,8 +243,12 @@ def render_report_index(outdir: Path) -> Path:
         harmonization_content = "<p>No harmonization QC reports are published yet.</p>"
 
     merged_analysis_links = []
-    if benchmark_report.is_file():
-        merged_analysis_links.append(link(benchmark_report, "Integration benchmark"))
+    if legacy_benchmark_report.is_file():
+        merged_analysis_links.append(link(legacy_benchmark_report, "Integration benchmark"))
+    for benchmark_report in benchmark_reports:
+        tissue = benchmark_report.parent.name
+        label = f"{tissue.replace('_', ' ').title()} integration benchmark"
+        merged_analysis_links.append(link(benchmark_report, label))
     if trajectory_report.is_file():
         merged_analysis_links.append(
             link(trajectory_report, "Cross-cell-type DE & trajectory analysis")
@@ -153,8 +265,9 @@ def render_report_index(outdir: Path) -> Path:
         merged_analysis_content = "<p>No merged-analysis reports are published yet.</p>"
 
     if slugs:
-        rows = []
+        tissue_rows: dict[str, list[str]] = {}
         for slug in slugs:
+            entry = per_type_entries[slug]
             residual_report = per_type_root / slug / "analysis" / "report.html"
             de_report = per_type_root / slug / "differential_expression" / "report.html"
             clock_root = per_type_root / slug / "ageing_clock"
@@ -175,12 +288,12 @@ def render_report_index(outdir: Path) -> Path:
             report = next(
                 (path for path in (residual_report, de_report) if path.is_file()), None
             )
-            cell_type = (
-                _report_title(report)
-                if report is not None
-                else str(clock_manifest.get("cell_type") or slug.replace("-", " ").title())
+            cell_type = str(
+                entry.get("label")
+                or clock_manifest.get("cell_type")
+                or (_report_title(report) if report is not None else slug.replace("-", " ").title())
             )
-            rows.append(
+            row = (
                 "<tr>"
                 f"<th scope=\"row\">{escape(cell_type)}</th>"
                 f"<td>{link(residual_report, 'Single-cell') if residual_report.is_file() else '—'}</td>"
@@ -189,13 +302,21 @@ def render_report_index(outdir: Path) -> Path:
                 f"<td><code>{escape(slug)}</code></td>"
                 "</tr>"
             )
-        per_type_content = (
-            "<table><thead><tr><th>Cell type</th><th>Single-cell</th>"
-            "<th>DE &amp; abundance</th><th>Age clock</th><th>Output folder</th>"
-            "</tr></thead><tbody>"
-            + "".join(rows)
-            + "</tbody></table>"
-        )
+            tissue_rows.setdefault(entry.get("tissue", "other"), []).append(row)
+        tissue_order = {"blood": 0, "brain": 1}
+        sections = []
+        for tissue in sorted(tissue_rows, key=lambda value: (tissue_order.get(value, 2), value)):
+            label = {"blood": "Blood", "brain": "Brain"}.get(
+                tissue, tissue.replace("_", " ").title()
+            )
+            sections.append(
+                f"<h3>{escape(label)}</h3><table><thead><tr><th>Cell type</th><th>Single-cell</th>"
+                "<th>DE &amp; abundance</th><th>Age clock</th><th>Output folder</th>"
+                "</tr></thead><tbody>"
+                + "".join(tissue_rows[tissue])
+                + "</tbody></table>"
+            )
+        per_type_content = "".join(sections)
     else:
         per_type_content = "<p>No per-cell-type reports are published yet.</p>"
     if failed_cell_types:
@@ -206,7 +327,8 @@ def render_report_index(outdir: Path) -> Path:
         )
         per_type_content += (
             "<p><strong>Some cell-type reports were not produced:</strong> "
-            f"{failed_labels}. See <code>analysis/per_type/cell_type_manifest.json</code> "
+            f"{failed_labels}. See the tissue-specific cell-type manifest in "
+            "<code>analysis/per_type/cell_type_manifest_*.json</code> "
             "for the failed stage of each type and the Nextflow log for error details.</p>"
         )
 
@@ -218,7 +340,7 @@ def render_report_index(outdir: Path) -> Path:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PBMC ageing analysis reports</title>
+  <title>Human tissue ageing analysis reports</title>
   <style>
     :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; }
     body { max-width: 960px; margin: 3rem auto; padding: 0 1.25rem; color: #183044; }
@@ -227,13 +349,14 @@ def render_report_index(outdir: Path) -> Path:
     table { width: 100%; border-collapse: collapse; }
     th, td { padding: .65rem .8rem; border-bottom: 1px solid #d8e1e8; text-align: left; }
     thead { background: #eef5f8; }
+    .shard-reports a { display: inline-block; margin: .15rem .35rem .15rem 0; }
     a { color: #075baf; }
     code { color: #475569; }
     .generated-at { color: #64748b; font-size: .9rem; }
   </style>
 </head>
 <body>
-  <h1>PBMC ageing analysis reports</h1>
+  <h1>Human tissue ageing analysis reports</h1>
   <p>Links are relative to this file and point to reports published under this output directory.</p>
   <p class="generated-at"><time datetime="__GENERATED_ISO__">Generated __GENERATED_LABEL__</time></p>
   <section>
@@ -268,8 +391,14 @@ def render_report_index(outdir: Path) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--outdir", type=Path, default=Path("output"))
+    parser.add_argument("--run-manifest", type=Path)
+    parser.add_argument("--studies-config", type=Path)
     args = parser.parse_args()
-    print(render_report_index(args.outdir.resolve()))
+    print(render_report_index(
+        args.outdir.resolve(),
+        run_manifest_path=args.run_manifest,
+        studies_config_path=args.studies_config,
+    ))
 
 
 if __name__ == "__main__":

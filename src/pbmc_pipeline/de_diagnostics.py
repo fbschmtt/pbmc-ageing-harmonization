@@ -331,7 +331,8 @@ def prepare_de_diagnostics(result_dir: Path, output_dir: Path, config_path: Path
     record = read_json(result_dir / "cell_type_result.json")
     cell_type = str(metadata.get("cell_type") or record.get("cell_type") or result_dir.parent.name)
     obs = pd.read_csv(result_dir / "abundance_input.tsv", sep="\t")
-    parents = obs["aifi_l1_parent_for_l2"].unique()
+    parent_column = "cell_type_parent" if "cell_type_parent" in obs else "aifi_l1_parent_for_l2"
+    parents = obs[parent_column].unique()
     if len(parents) != 1:
         raise ValueError(f"{cell_type!r} maps to multiple configured L1 parents")
     settings = AgeTrajectorySettings.from_mapping(pipeline["differential_expression"]["age_trajectory"])

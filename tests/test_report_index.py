@@ -11,8 +11,12 @@ def _write_report(path: Path, title: str) -> None:
 
 def test_report_index_links_published_reports_from_output_root(tmp_path: Path) -> None:
     _write_report(
-        tmp_path / "harmonization/harmonization_qc/merged/report.html",
-        "Merged QC | PBMC",
+        tmp_path / "harmonization/harmonization_qc/merged/blood/report.html",
+        "Blood merged QC | PBMC",
+    )
+    _write_report(
+        tmp_path / "harmonization/harmonization_qc/merged/brain/report.html",
+        "Brain merged QC | PBMC",
     )
     _write_report(
         tmp_path / "harmonization/harmonization_qc/study_a/report.html",
@@ -22,34 +26,42 @@ def test_report_index_links_published_reports_from_output_root(tmp_path: Path) -
         tmp_path / "harmonization/integration_benchmark/report.html",
         "Integration benchmark | PBMC",
     )
+    _write_report(
+        tmp_path / "harmonization/integration_benchmark/brain/report.html",
+        "Brain integration benchmark | PBMC",
+    )
     (tmp_path / "harmonization/integration_benchmark/executed.ipynb").touch()
     _write_report(tmp_path / "analysis/combined/trajectory/report.html", "Trajectory | PBMC")
     (tmp_path / "analysis/combined/trajectory/executed.ipynb").touch()
     _write_report(
-        tmp_path / "analysis/per_type/cd14-monocyte/analysis/report.html",
+        tmp_path / "analysis/per_type/blood-cd14-monocyte/analysis/report.html",
         "CD14 monocyte | PBMC",
     )
     _write_report(
-        tmp_path / "analysis/per_type/cd14-monocyte/differential_expression/report.html",
+        tmp_path / "analysis/per_type/blood-cd14-monocyte/differential_expression/report.html",
         "CD14 monocyte DE | PBMC",
     )
     _write_report(
-        tmp_path / "analysis/per_type/naive-cd4-t-cell/differential_expression/report.html",
+        tmp_path / "analysis/per_type/blood-naive-cd4-t-cell/differential_expression/report.html",
         "Naive CD4 T cell | PBMC",
     )
     _write_report(
-        tmp_path / "analysis/per_type/cd14-monocyte/ageing_clock/report.html",
+        tmp_path / "analysis/per_type/brain-astro/analysis/report.html",
+        "Astro | Brain",
+    )
+    _write_report(
+        tmp_path / "analysis/per_type/blood-cd14-monocyte/ageing_clock/report.html",
         "Age-clock comparison | PBMC",
     )
     _write_report(
-        tmp_path / "analysis/per_type/cd14-monocyte/ageing_clock/elastic_net/report.html",
+        tmp_path / "analysis/per_type/blood-cd14-monocyte/ageing_clock/elastic_net/report.html",
         "Elastic net age clock | PBMC",
     )
     _write_report(
-        tmp_path / "analysis/per_type/cd14-monocyte/ageing_clock/equal_study_elastic_net/report.html",
+        tmp_path / "analysis/per_type/blood-cd14-monocyte/ageing_clock/equal_study_elastic_net/report.html",
         "Study-balanced age clock | PBMC",
     )
-    (tmp_path / "analysis/per_type/cd14-monocyte/ageing_clock/age_clock.json").write_text(
+    (tmp_path / "analysis/per_type/blood-cd14-monocyte/ageing_clock/age_clock.json").write_text(
         '{"cell_type": "CD14 monocyte", "methods": ['
         '{"method": "elastic_net", "method_name": "Elastic net"}, '
         '{"method": "equal_study_elastic_net", '
@@ -64,8 +76,8 @@ def test_report_index_links_published_reports_from_output_root(tmp_path: Path) -
         tmp_path / "analysis/per_type/age-only-type/ageing_clock/report.html",
         "Age-only comparison | PBMC",
     )
-    (tmp_path / "analysis/per_type/cell_type_manifest.json").write_text(
-        '{"cell_types": [{"slug": "cd14-monocyte"}]}',
+    (tmp_path / "analysis/per_type/cell_type_manifest_blood.json").write_text(
+        '{"cell_types": [{"slug": "blood-cd14-monocyte"}]}',
         encoding="utf-8",
     )
 
@@ -73,18 +85,23 @@ def test_report_index_links_published_reports_from_output_root(tmp_path: Path) -
     html = index_path.read_text(encoding="utf-8")
 
     assert index_path == tmp_path / "index.html"
-    assert 'href="harmonization/harmonization_qc/merged/report.html"' in html
+    assert 'href="harmonization/harmonization_qc/merged/blood/report.html"' in html
+    assert 'href="harmonization/harmonization_qc/merged/brain/report.html"' in html
     assert 'href="harmonization/harmonization_qc/study_a/report.html"' in html
     assert 'href="harmonization/integration_benchmark/report.html"' in html
+    assert 'href="harmonization/integration_benchmark/brain/report.html"' in html
     assert 'href="analysis/combined/trajectory/report.html"' in html
-    assert 'href="analysis/per_type/cd14-monocyte/analysis/report.html"' in html
-    assert 'href="analysis/per_type/cd14-monocyte/differential_expression/report.html"' in html
-    assert 'href="analysis/per_type/naive-cd4-t-cell/differential_expression/report.html"' not in html
-    assert 'href="analysis/per_type/cd14-monocyte/ageing_clock/report.html"' in html
+    assert 'href="analysis/per_type/blood-cd14-monocyte/analysis/report.html"' in html
+    assert 'href="analysis/per_type/brain-astro/analysis/report.html"' in html
+    assert "Brain</h3>" in html
+    assert "Brain integration benchmark" in html
+    assert 'href="analysis/per_type/blood-cd14-monocyte/differential_expression/report.html"' in html
+    assert 'href="analysis/per_type/blood-naive-cd4-t-cell/differential_expression/report.html"' in html
+    assert 'href="analysis/per_type/blood-cd14-monocyte/ageing_clock/report.html"' in html
     assert 'href="analysis/per_type/age-only-type/ageing_clock/report.html"' not in html
-    assert 'href="analysis/per_type/cd14-monocyte/ageing_clock/elastic_net/report.html"' in html
+    assert 'href="analysis/per_type/blood-cd14-monocyte/ageing_clock/elastic_net/report.html"' in html
     assert (
-        'href="analysis/per_type/cd14-monocyte/ageing_clock/'
+        'href="analysis/per_type/blood-cd14-monocyte/ageing_clock/'
         'equal_study_elastic_net/report.html"' in html
     )
     assert "Per-cell-type analysis" in html
@@ -102,4 +119,57 @@ def test_report_index_links_published_reports_from_output_root(tmp_path: Path) -
     assert "Integration benchmark report (HTML)" not in html
     assert "Open report" not in html
     assert ".ipynb" not in html
-    assert "Study A QC" in html
+    assert "study_a" in html
+
+
+def test_index_discovers_brain_de_reports_independently_of_blood_cell_manifest(tmp_path: Path) -> None:
+    import json
+
+    (tmp_path / "analysis/per_type/cell_type_manifest_blood.json").parent.mkdir(parents=True)
+    (tmp_path / "analysis/per_type/cell_type_manifest_blood.json").write_text(
+        json.dumps({"cell_types": [{"slug": "blood-cd14-monocyte", "cell_type": "CD14 monocyte"}]}),
+        encoding="utf-8",
+    )
+    (tmp_path / "analysis/per_type/cell_type_manifest_brain.json").write_text(
+        json.dumps({"tissue": "brain", "cell_types": [{"slug": "brain-astro", "cell_type": "Astro"}]}),
+        encoding="utf-8",
+    )
+    brain_manifest = tmp_path / "analysis/brain/combined/differential_expression/differential_expression.json"
+    brain_manifest.parent.mkdir(parents=True)
+    brain_manifest.write_text(
+        json.dumps({"cell_types": [{"slug": "astro", "cell_type": "Astro"}]}),
+        encoding="utf-8",
+    )
+    brain_report = tmp_path / "analysis/per_type/brain-astro/differential_expression/report.html"
+    _write_report(brain_report, "Astro DE | Brain")
+
+    html = render_report_index(tmp_path).read_text(encoding="utf-8")
+
+    assert "<h3>Brain</h3>" in html
+    assert 'href="analysis/per_type/brain-astro/differential_expression/report.html"' in html
+    assert 'scope="row">Astro</th>' in html
+    assert "Astro pseudobulk differential expression" not in html
+    assert "brain-astro" in html
+
+
+def test_index_lists_shared_workflow_shards_in_selected_study(tmp_path):
+    import json
+
+    from scripts.render_report_index import render_report_index
+
+    (tmp_path / 'run_manifest.json').write_text(json.dumps({
+        'selected_studies': ['study'],
+        'study_shards': [{'study': 'study', 'tissue': 'brain', 'shard': 'a', 'artifact_id': 'study__a'},
+                         {'study': 'study', 'tissue': 'brain', 'shard': 'b', 'artifact_id': 'study__b'}],
+    }))
+    for part in ('study__a', 'study__b'):
+        report = tmp_path / 'harmonization/harmonization_qc' / part / 'report.html'
+        report.parent.mkdir(parents=True)
+        report.write_text(f'<title>{part} | QC</title>')
+    page = render_report_index(tmp_path).read_text()
+    assert page.count('scope="row">study</th>') == 1
+    assert "Brain" in page
+    assert "Shard a" in page and "Shard b" in page
+    assert page.index("Shard a") < page.index("Shard b")
+    assert 'harmonization/harmonization_qc/study__a/report.html' in page
+    assert 'harmonization/harmonization_qc/study__b/report.html' in page

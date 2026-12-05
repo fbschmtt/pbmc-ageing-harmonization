@@ -1,4 +1,5 @@
 import type { Cell, Gene, Model } from '../../data/differential'
+import { findCellType } from '../../data/cellTypeSelection'
 import { defaultModelId } from './modelSelection'
 
 export function hasPlottableEstimate(record: Gene): record is Gene & { effect: number; padj: number } {
@@ -24,7 +25,7 @@ export function initialCell(cells: Cell[], gene: string | null, type: string | n
     item.models
       .find((model) => model.id === defaultModelId(item.models))
       ?.records.some((record) => record.gene === gene && hasPlottableEstimate(record))
-  return cells.find((item) => item.label === type) ?? cells.find(hasGene) ?? preferred ?? cells[0]
+  return findCellType(cells, type) ?? cells.find(hasGene) ?? preferred ?? cells[0]
 }
 
 export function filterGenes(model: Model | undefined, search: string): Gene[] {

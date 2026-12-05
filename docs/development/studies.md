@@ -21,6 +21,70 @@ the site's study cards; they credit the source authors and help readers identify
 the underlying study. Keep the DOI as the canonical identifier even when title
 or citation metadata is unavailable.
 
+Each study declares a `tissue` identifier (currently `blood` or `brain`), which
+preparation copies into canonical cell metadata and pseudobulks. Register the
+tissue in `config/pipeline.json` with its annotation reference, canonical label,
+pseudobulk grouping, abundance-parent mapping, and merge artifact prefix. Shared
+workflow stages dispatch configured tissues through the same processes; their
+pseudobulk and optional single-cell merges remain separate. Per-cell-type
+outputs retain tissue identity in their slug and in the shared site export.
+
+## Multi-file studies
+
+A study can declare `shards`, an ordered list of objects with stable, unique
+`id`, `input` and `test_input` values. The first shard must match the study's
+legacy `input` and `test_input` fields. Existing single-file studies keep their
+published paths; multi-file outputs use `<study>__<shard>` names. All shards
+retain one logical study ID and publication.
+
+Preparation runs independently per shard. Before annotation, the workflow
+checks canonical sample and cell IDs across the study's prepared shards. A
+sample or cell ID present in multiple shards is a fatal error, reported with
+its conflicting shard IDs. Under the current one-to-one sample/subject policy,
+the validator also rejects a subject represented by distinct samples in
+different shards. A future donor-aware repeated-measures design must revise this
+guard. These checks are study-scoped and do not establish cross-study donor
+independence.
+
+The validator also compares post-repair gene universes using feature metadata,
+without loading the expression matrices. Different gene sets are rejected so
+study-level gene availability cannot incorrectly imply that a gene was measured
+in every shard. The dispatcher runs a study's harmonization and pseudobulking
+shards sequentially in one task. Nextflow can still schedule different studies
+in parallel, avoiding simultaneous large shards without imposing a global
+process limit. QC reports are rendered sequentially per study and retained per
+shard. Per-shard artifacts and reports are inventoried under their shared study
+in `run_manifest.json` and the report index. Independent QC failures remain
+isolated, while invalid shards and core processing failures remain fatal.
+The Nehar-Belaid tar reader also writes each 10x matrix triplet to temporary
+H5AD before concatenating on disk, avoiding simultaneous in-memory copies of
+all triplets. The archive is still one configured input, so the final combined
+study matrix is materialized in memory during harmonization.
+
+Sample and subject are separate units. Pseudobulk rows are keyed by
+`study × sample × harmonized_celltype`; current configuration requires a
+one-to-one mapping between sample and subject. Ingestion must select at most
+one sample per donor; shard validation and pseudobulk both check that output and
+fail if a donor has multiple sample IDs or a sample maps to multiple donors. Terekhova23 keeps the
+earliest available visit and its tube. If a new study has repeated samples per
+donor, add an explicit donor-aware DE design before relaxing this guard. These
+checks do not establish cross-study donor independence.
+
+AIDA25 is a source-specific identity exception: its `DCP_ID` values can repeat
+across countries. Its adapter therefore adds country to both the sample and
+subject IDs while preserving the `LONZA` prefix used by the DE exclusion rule.
+Do not namespace donor IDs for other studies without source evidence that their
+IDs collide.
+
+`make test-data STUDIES=<study>` generates one fixture per configured shard.
+`make validate-test STUDIES=<study>` and `make validate-full STUDIES=<study>`
+prepare and validate every shard, including the cross-shard identity and gene
+checks, before validating each input without training or applying a model.
+For a trainable reference study, sampling retains every observed training label
+when the fixture size permits. The three supplied Fullard development subsets
+have no shared donor or cell IDs, but this does not establish disjointness of
+the full published inputs; the workflow validates the actual input metadata.
+
 An adapter receives the expression object's `.obs` table and must return the
 canonical metadata fields, with exactly one row for each retained cell. Use
 `safe_left_join` for sample-level supplements: it rejects ambiguous joins and

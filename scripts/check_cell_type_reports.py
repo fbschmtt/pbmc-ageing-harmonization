@@ -8,9 +8,9 @@ from datetime import datetime
 from pathlib import Path
 
 
-def check_reports(outdir: Path, *, cell_types: str = "", started_after: float = 0) -> None:
+def check_reports(outdir: Path, *, cell_types: str = "", started_after: float = 0, tissue: str = "blood") -> None:
     root = outdir / "analysis/per_type"
-    manifest = json.loads((root / "cell_type_manifest.json").read_text())
+    manifest = json.loads((root / f"cell_type_manifest_{tissue}.json").read_text())
     created = datetime.fromisoformat(manifest["created_utc"]).timestamp()
     if created < started_after:
         raise ValueError("Cell-type manifest is stale; this workflow did not publish a new manifest")
@@ -18,7 +18,8 @@ def check_reports(outdir: Path, *, cell_types: str = "", started_after: float = 
         raise ValueError(f"Cell-type workflow has failed stages: {manifest.get('failed_cell_types')}")
     records = manifest.get("cell_types", [])
     found = {record["slug"] for record in records}
-    selected = {value.strip() for value in cell_types.split(",") if value.strip()}
+    raw_selected = {value.strip() for value in cell_types.split(",") if value.strip()}
+    selected = {value if value.startswith(f"{tissue}-") else f"{tissue}-{value}" for value in raw_selected}
     if not records or len(found) != len(records) or (selected and selected != found):
         raise ValueError(f"Cell-type report selection differs: requested={sorted(selected)}, published={sorted(found)}")
     for record in records:
@@ -50,8 +51,9 @@ def main() -> None:
     parser.add_argument("--outdir", type=Path, required=True)
     parser.add_argument("--cell-types", default="")
     parser.add_argument("--started-after", type=float, default=0)
+    parser.add_argument("--tissue", default="blood")
     args = parser.parse_args()
-    check_reports(args.outdir, cell_types=args.cell_types, started_after=args.started_after)
+    check_reports(args.outdir, cell_types=args.cell_types, started_after=args.started_after, tissue=args.tissue)
 
 
 if __name__ == "__main__":

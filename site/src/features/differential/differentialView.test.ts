@@ -41,12 +41,14 @@ describe('differential view selection', () => {
     expect(initialCell(cells, 'Y', 'A').label).toBe('A')
     expect(initialCell(cells, 'Y', null).label).toBe('B')
   })
+  it('resolves a tissue-qualified selection when cell-type labels overlap', () => {
+    const blood = { ...cell('Astro', []), id: 'pbmc-astro', tissue: 'pbmc' }
+    const brain = { ...cell('Astro', []), id: 'brain-astro', tissue: 'brain' }
+    expect(initialCell([blood, brain], null, 'brain::Astro').id).toBe('brain-astro')
+    expect(initialCell([blood, brain], null, 'pbmc-astro').id).toBe('pbmc-astro')
+  })
   it('defaults to Naive CD8 T cell when there is no explicit gene or cell selection', () => {
-    const cells = [
-      cell('CD14 monocyte', []),
-      cell('Naive CD8 T cell', []),
-      cell('Naive CD4 T cell', []),
-    ]
+    const cells = [cell('CD14 monocyte', []), cell('Naive CD8 T cell', []), cell('Naive CD4 T cell', [])]
     expect(initialCell(cells, null, null).label).toBe('Naive CD8 T cell')
   })
   it('filters to finite estimates and sorts by adjusted p value', () => {

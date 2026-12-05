@@ -10,7 +10,8 @@ workflow {
         if (problem) error(problem)
     }
     def root = file(params.project_dir)
-    VALIDATE_CONFIGURATION(channel.value(file(root.resolve('config/pipeline.json'), checkIfExists: true)), ['differential_expression'], [:], [])
+    def pipeline_file = file(root.resolve('config/pipeline.json'), checkIfExists: true)
+    VALIDATE_CONFIGURATION(channel.value(pipeline_file), ['differential_expression'], [:], [])
     def config = VALIDATE_CONFIGURATION.out.config
     def input = channel.value(file(params.pseudobulk_input, checkIfExists: true))
     def de_root = file(params.per_type_de_dir ?: "${params.outdir}/analysis/per_type", checkIfExists: false)

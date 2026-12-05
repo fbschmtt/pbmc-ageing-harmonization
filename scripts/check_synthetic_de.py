@@ -37,7 +37,7 @@ def _load_fixture(
     covariate_studies = metadata.get("expected_covariate_studies")
     if not covariate_studies:
         raise SystemExit(f"Fixture does not declare expected covariate study coverage: {fixture_path}")
-    cell_types = sorted(fixture.obs["aifi_l2_majority"].astype(str).unique())
+    cell_types = sorted(fixture.obs["harmonized_celltype"].astype(str).unique())
     adult_samples_per_study = int(metadata["adult_samples_per_study"])
     trajectory_profiles = metadata.get("expected_age_trajectory_profiles")
     if not trajectory_profiles:
@@ -330,11 +330,11 @@ def check_reports(
                 f"Cell type {selected_cell_type!r} is not present in the synthetic fixture: {cell_types}"
             )
         cell_types = matching
-    age_settings = json.loads(config_path.read_text(encoding="utf-8"))[
-        "differential_expression"
-    ]["age_trajectory"]
+    pipeline = json.loads(config_path.read_text(encoding="utf-8"))
+    age_settings = pipeline["differential_expression"]["age_trajectory"]
+    default_tissue = str(pipeline["default_tissue"])
     for cell_type in cell_types:
-        slug = "-".join(cell_type.lower().split())
+        slug = f"{default_tissue}-{'-'.join(cell_type.lower().split())}"
         residual_report = outdir / "analysis" / "per_type" / slug / "analysis" / "report.html"
         if not residual_report.is_file():
             raise SystemExit(f"Missing single cell analysis report: {residual_report}")
@@ -489,7 +489,7 @@ def check_reports(
             "Synthetic report fixture did not exercise cross-cell-type trajectory UMAP"
         )
     html = (trajectory_dir / "report.html").read_text(errors="replace").lower()
-    if "<title>merged age-de results | pbmc ageing</title>" not in html:
+    if "<title>merged age-de results | human tissue ageing</title>" not in html:
         raise SystemExit("Merged age-DE report has an uninformative browser title")
     for phrase in (
         "cross-cell-type age trajectories", "recurrence", "each point is one gene",

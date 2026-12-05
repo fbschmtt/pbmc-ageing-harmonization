@@ -18,7 +18,12 @@ from .age_trajectory import (
     attach_trajectory_statistics,
     prepare_age_trajectory_metadata,
 )
-from .config import AgeTrajectorySettings, config_digest, load_analysis_configuration
+from .config import (
+    AgeTrajectorySettings,
+    config_digest,
+    load_analysis_configuration,
+    tissue_settings,
+)
 from .covariates import (
     categorical_levels,
     normalize_cmv_status,
@@ -77,10 +82,14 @@ def _matrix_to_counts(matrix, *, context: str) -> np.ndarray:
 def _prepare_metadata(
     obs: pd.DataFrame, inclusion: dict, *, test_mode: bool = False,
 ) -> tuple[pd.DataFrame, dict[str, int], list[dict]]:
+    diagnosis_fields = inclusion.get("exclude_positive_diagnosis_fields_by_study", {})
+    configured_diagnosis_columns = list(dict.fromkeys(
+        column for columns in diagnosis_fields.values() for column in columns
+    ))
     residual_metadata_columns = [
         column for column in (
             "bmi", "cmv", "smoking_status", "ethnicity", "technology",
-            "batch_single_cell",
+            "batch_single_cell", *configured_diagnosis_columns,
         )
         if column in obs
     ]
@@ -121,6 +130,16 @@ def _prepare_metadata(
                     excluded_by_subject_prefix |= study_mask & subject.str.startswith(
                         normalized_prefixes, na=False
                     )
+    excluded_by_positive_diagnosis = pd.Series(False, index=metadata.index)
+    for study, columns in diagnosis_fields.items():
+        study_mask = metadata["study"] == study
+        for column in columns:
+            if column not in obs:
+                continue
+            diagnosis = obs[column].astype("string").str.strip().str.casefold()
+            excluded_by_positive_diagnosis |= study_mask & diagnosis.isin(
+                {"yes", "positive", "true", "1"}
+            )
     minimum_age = inclusion["minimum_age_years_inclusive"]
     minimum_cells = inclusion["minimum_cells_per_pseudobulk_inclusive"]
     valid_study = metadata["study"].notna() & ~metadata["study"].str.lower().isin(_UNKNOWN)
@@ -143,7 +162,8 @@ def _prepare_metadata(
         valid_study & valid_study_site & valid_sample & adult & valid_sex & valid_cells
         & valid_total_counts
     )
-    valid = valid_other_metadata & (enough_cells | test_mode) & ~excluded_by_subject_prefix
+    valid = (valid_other_metadata & (enough_cells | test_mode)
+             & ~excluded_by_subject_prefix & ~excluded_by_positive_diagnosis)
     excluded = []
     for position in np.flatnonzero(~valid.to_numpy(dtype=bool)):
         row = metadata.iloc[position]
@@ -168,6 +188,8 @@ def _prepare_metadata(
             reasons.append("missing_or_nonpositive_total_counts")
         if excluded_by_subject_prefix.iloc[position]:
             reasons.append("configured_sample_exclusion")
+        if excluded_by_positive_diagnosis.iloc[position]:
+            reasons.append("positive_diagnosis")
         excluded.append(
             {
                 "pseudobulk_id": str(metadata.index[position]),
@@ -190,6 +212,7 @@ def _prepare_metadata(
             (valid_other_metadata & ~enough_cells).sum() if test_mode else 0
         ),
         "configured_sample_exclusion": int(excluded_by_subject_prefix.sum()),
+        "positive_diagnosis": int(excluded_by_positive_diagnosis.sum()),
         "eligible_before_duplicate_check": int(valid.sum()),
     }
     metadata = metadata.loc[valid].copy()
@@ -738,10 +761,10 @@ def _load_pseudobulk(input_path: Path, pipeline: dict, *, backed: bool = False):
     """Load and validate the merged pseudobulk input and its configured labels."""
     import anndata as ad
 
-    spec = pipeline["differential_expression"]
+    spec = {**pipeline["differential_expression"], "split_by": "harmonized_celltype"}
     if spec["method"] != "pydeseq2":
         raise ValueError("Only the configured PyDESeq2 method is supported")
-    split_by = spec["split_by"]
+    split_by = "harmonized_celltype"
     adata = ad.read_h5ad(input_path, backed="r") if backed else ad.read_h5ad(input_path)
     try:
         required = {
@@ -782,9 +805,10 @@ def _cell_type_index(labels: pd.Series) -> list[tuple[str, str]]:
 
 def _sample_abundance_input(
     obs: pd.DataFrame, parent_map: dict[str, str], cell_type: str,
+    label_column: str = "harmonized_celltype",
 ) -> pd.DataFrame:
     """Create one abundance row per observed sample, including zero-count types."""
-    required = {"study", "sample", "age", "n_cells", "aifi_l2_majority"}
+    required = {"study", "sample", "age", "n_cells", label_column}
     missing = required - set(obs)
     if missing:
         raise ValueError(f"Pseudobulk observations lack abundance metadata: {sorted(missing)}")
@@ -793,17 +817,17 @@ def _sample_abundance_input(
         if column in obs
     }
     result = obs.loc[:, sorted(columns)].copy()
-    l2 = result["aifi_l2_majority"].astype(str)
+    l2 = result[label_column].astype(str)
     parents = l2.map(parent_map)
     if parents.isna().any():
         unknown = sorted(l2.loc[parents.isna()].unique())
-        raise ValueError(f"Missing configured AIFI L2 → L1 parent mapping for: {unknown}")
-    result["aifi_l1_parent_for_l2"] = parents.astype(str)
+        raise ValueError(f"Missing parent mapping for cell types: {unknown}")
+    result["cell_type_parent"] = parents.astype(str)
     result["n_cells"] = pd.to_numeric(result["n_cells"], errors="raise")
     sample_keys = ["study", "sample"]
     parent = parent_map.get(cell_type)
     if parent is None:
-        raise ValueError(f"Missing configured AIFI L2 → L1 parent mapping for: {[cell_type]}")
+        raise ValueError(f"Missing parent mapping for: {[cell_type]}")
 
     metadata_columns = [
         column for column in ("age", "study_site", "subject", "sex", "bmi", "cmv", "smoking_status")
@@ -818,7 +842,7 @@ def _sample_abundance_input(
     sample_metadata["n_cells_in_sample"] = grouped_samples["n_cells"].sum().astype(int)
 
     parent_counts = (
-        result.loc[result["aifi_l1_parent_for_l2"] == parent]
+        result.loc[result["cell_type_parent"] == parent]
         .groupby(sample_keys, observed=True)["n_cells"]
         .sum().astype(int).rename("n_cells_in_sample_l1_parent")
     )
@@ -831,9 +855,38 @@ def _sample_abundance_input(
     abundance[["n_cells_in_sample_l1_parent", "n_cells"]] = abundance[
         ["n_cells_in_sample_l1_parent", "n_cells"]
     ].fillna(0).astype(int)
-    abundance["aifi_l2_majority"] = cell_type
-    abundance["aifi_l1_parent_for_l2"] = parent
+    abundance[label_column] = cell_type
+    abundance["cell_type_parent"] = parent
     return abundance.reset_index()
+
+
+def _abundance_parent_map(
+    pipeline: dict, tissue: str, labels: pd.Series, hierarchy: dict[str, str],
+) -> dict[str, str]:
+    """Resolve the configured compartment denominator for one tissue."""
+    settings = tissue_settings(pipeline, tissue).get(
+        "abundance_parent", {"mode": "cell_type_hierarchy"},
+    )
+    mode = settings["mode"]
+    if mode == "cell_type_hierarchy":
+        mapping_name = settings.get("mapping")
+        if mapping_name is None:
+            return hierarchy
+        mapping = pipeline.get("cell_type_analysis", {}).get(mapping_name)
+        if not isinstance(mapping, dict):
+            raise ValueError(
+                f"{tissue!r} abundance parent mapping is not configured: {mapping_name!r}"
+            )
+        missing = sorted(set(labels.dropna().astype(str).unique()) - set(mapping))
+        if missing:
+            raise ValueError(
+                f"{tissue!r} abundance parent mapping lacks cell types: {missing}"
+            )
+        return mapping
+    if mode == "tissue":
+        label = str(settings["label"])
+        return {str(cell_type): label for cell_type in labels.dropna().unique()}
+    raise ValueError(f"Unsupported abundance parent mode for {tissue!r}: {mode!r}")
 
 
 def list_pseudobulk_cell_types(input_path: Path, pipeline: dict) -> list[tuple[str, str]]:
@@ -851,6 +904,7 @@ def _run_cell_type_differential_expression(
     labels: pd.Series,
     output_dir: Path,
     *,
+    pipeline: dict,
     cell_type: str,
     parent_map: dict[str, str],
     cpus: int,
@@ -864,7 +918,13 @@ def _run_cell_type_differential_expression(
     type_obs = type_adata.obs.copy()
     type_output_dir = output_dir / slug
     type_output_dir.mkdir(parents=True, exist_ok=True)
-    abundance_obs = _sample_abundance_input(adata.obs, parent_map, cell_type)
+    label_column = spec["split_by"]
+    tissues = type_obs["tissue"].astype(str).unique() if "tissue" in type_obs else []
+    if len(tissues) > 1:
+        raise ValueError(f"{cell_type!r}: expected a single tissue, found {sorted(tissues)}")
+    tissue = str(tissues[0]) if len(tissues) else "blood"
+    parent_map = _abundance_parent_map(pipeline, tissue, labels, parent_map)
+    abundance_obs = _sample_abundance_input(adata.obs, parent_map, cell_type, label_column)
     abundance_obs.to_csv(type_output_dir / "abundance_input.tsv", sep="\t", index=False)
     per_study_expression, balanced_expression = reference_expression(
         type_adata, spec, cell_type=cell_type, test_mode=test_mode
@@ -886,6 +946,7 @@ def _run_cell_type_differential_expression(
     item = {
         "cell_type": cell_type,
         "slug": slug,
+        "tissue": str(type_obs["tissue"].astype(str).iloc[0]) if "tissue" in type_obs else "blood",
         "n_pseudobulks": int(type_adata.n_obs),
         "metadata_exclusions": exclusions,
         "excluded_samples": excluded_samples,
@@ -1073,6 +1134,7 @@ def _run_cell_type_differential_expression(
     type_metadata = {
         "kind": "pseudobulk_differential_expression_cell_type_metadata",
         "cell_type": cell_type,
+        "tissue": str(type_obs["tissue"].astype(str).iloc[0]) if "tissue" in type_obs else "blood",
         "analysis_mode": "test_only" if test_mode or synthetic_test_data else "standard",
         "test_mode": test_mode,
         "synthetic_test_data": synthetic_test_data,
@@ -1125,35 +1187,38 @@ def _write_differential_expression_manifest(
 ) -> dict:
     """Write the stable top-level DE index after all cell-type tasks finish."""
     spec = pipeline["differential_expression"]
-    split_by = spec["split_by"]
+    split_by = "harmonized_celltype"
     output_dir.mkdir(parents=True, exist_ok=True)
     records = sorted(records, key=lambda item: item["cell_type"])
     if per_type_output_dir is not None:
-        def published_path(slug: str, value: str) -> str:
+        def published_path(slug: str, tissue: str, value: str) -> str:
             relative = Path(value)
             try:
                 relative = relative.relative_to(slug)
             except ValueError:
                 pass
-            return (Path("../../per_type") / slug / "differential_expression" / relative).as_posix()
+            return (
+                Path("../../per_type") / f"{tissue}-{slug}" / "differential_expression" / relative
+            ).as_posix()
 
         published_records = copy.deepcopy(records)
         for item in published_records:
             slug = item["slug"]
+            tissue = str(item.get("tissue", "blood"))
             for model in item.get("models", []):
                 for key in ("results_by_covariate",):
                     model[key] = {
-                        covariate: published_path(slug, value)
+                        covariate: published_path(slug, tissue, value)
                         for covariate, value in model.get(key, {}).items()
                     }
                 if model.get("results"):
-                    model["results"] = published_path(slug, model["results"])
+                    model["results"] = published_path(slug, tissue, model["results"])
                 for key in (
                     "pearson_residuals", "pearson_residual_sample_metadata",
                     "age_model_diagnostics", "age_support_samples",
                 ):
                     if model.get(key):
-                        model[key] = published_path(slug, model[key])
+                        model[key] = published_path(slug, tissue, model[key])
         records = published_records
 
     report = {
@@ -1214,7 +1279,7 @@ def _write_differential_expression_manifest(
         "results_by_cell_type": {
             item["slug"]: {
                 "cell_type": item["cell_type"],
-                **({"directory": f"../../per_type/{item['slug']}/differential_expression"}
+                **({"directory": f"../../per_type/{item.get('tissue', 'blood')}-{item['slug']}/differential_expression"}
                    if per_type_output_dir is not None else {}),
                 "analysis_mode": "test_only" if test_mode or synthetic_test_data else "standard",
                 "test_mode": test_mode,
@@ -1288,6 +1353,31 @@ def _write_differential_expression_manifest(
     (output_dir / "differential_expression.json").write_text(
         json.dumps(report, indent=2) + "\n"
     )
+    if per_type_output_dir is not None:
+        tissues = {str(item.get("tissue", "blood")) for item in records}
+        if len(tissues) != 1:
+            raise ValueError(f"Expected one tissue in a per-tissue DE run, found {sorted(tissues)}")
+        tissue = next(iter(tissues))
+        per_type_output_dir.mkdir(parents=True, exist_ok=True)
+        site_index = {
+            "schema_version": 1,
+            "kind": "site_differential_expression_index",
+            "tissue": tissue,
+            "cell_types": [
+                {
+                    "id": f"{tissue}-{item['slug']}",
+                    "label": item["cell_type"],
+                    "tissue": tissue,
+                    "directory": f"{tissue}-{item['slug']}/differential_expression",
+                }
+                for item in records
+            ],
+        }
+        manifest_dir = per_type_output_dir / "manifests"
+        manifest_dir.mkdir(parents=True, exist_ok=True)
+        (manifest_dir / f"{tissue}.json").write_text(
+            json.dumps(site_index, indent=2) + "\n"
+        )
     if not completed:
         raise RuntimeError("No per-study or merged differential-expression model completed")
     if failed and not allow_partial_results:
@@ -1313,6 +1403,7 @@ def run_differential_expression(
     records = [
         _run_cell_type_differential_expression(
             adata, spec, labels, output_dir,
+            pipeline=pipeline,
             cell_type=cell_type,
             parent_map=pipeline["cell_type_analysis"]["l2_parent_l1"],
             cpus=cpus,
@@ -1346,6 +1437,7 @@ def run_cell_type_differential_expression(
         raise ValueError(f"{input_path}: requested cell type is absent: {cell_type!r}")
     return _run_cell_type_differential_expression(
         adata, spec, labels, output_dir,
+        pipeline=pipeline,
         cell_type=cell_type,
         parent_map=pipeline["cell_type_analysis"]["l2_parent_l1"],
         cpus=cpus,
@@ -1386,8 +1478,10 @@ def combine_cell_type_differential_expression(
         if slug in seen_slugs:
             raise ValueError(f"Duplicate cell-type result for {slug!r}")
         seen_slugs.add(slug)
+        tissue = str(item.get("tissue", "blood"))
+        item["tissue"] = tissue
         destination = (
-            per_type_output_dir / slug / "differential_expression"
+            per_type_output_dir / f"{tissue}-{slug}" / "differential_expression"
             if per_type_output_dir is not None else output_dir / slug
         )
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -1416,6 +1510,7 @@ def main() -> None:
         help="destination for collected per-cell-type DE artifacts when combining task results",
     )
     parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--tissue", default="blood")
     parser.add_argument("--cpus", type=int, default=1)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
@@ -1461,6 +1556,9 @@ def main() -> None:
     if args.cpus < 1:
         parser.error("--cpus must be positive")
     pipeline = load_analysis_configuration(args.config)
+    pipeline["differential_expression"]["split_by"] = tissue_settings(
+        pipeline, args.tissue
+    )["cell_type_column"]
     if args.list_cell_types:
         if args.cell_types_output is None:
             parser.error("--list-cell-types requires --cell-types-output")

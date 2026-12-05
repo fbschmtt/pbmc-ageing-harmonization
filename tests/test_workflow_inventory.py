@@ -9,6 +9,7 @@ import pytest
 from scripts.check_workflow_inventory import (
     ANALYSIS_PROCESSES,
     CORE_PROCESSES,
+    check_cell_type_selections,
     check_gene_profiles,
     require_branches,
 )
@@ -28,7 +29,7 @@ def test_expected_inventory_accepts_successful_or_cached_tasks(mode):
     assert require_branches(summary, mode) == summary['tasks']
 
 
-@pytest.mark.parametrize('process', ['HARMONIZE', 'SPLIT_CELL_TYPES', 'FIT_GENE_PROFILE',
+@pytest.mark.parametrize('process', ['INGEST_STUDY_SHARDS', 'SPLIT_CELL_TYPES', 'FIT_GENE_PROFILE',
                                      'RUN_INTEGRATION_METHOD', 'GENERATE_SYNTHETIC_PSEUDOBULK'])
 def test_complete_run_cannot_hide_a_disconnected_branch(process):
     summary = workflow_summary()
@@ -40,6 +41,49 @@ def test_complete_run_cannot_hide_a_disconnected_branch(process):
 def test_analysis_mode_must_not_rebuild_core():
     with pytest.raises(ValueError, match='unexpectedly executed core'):
         require_branches(workflow_summary(), 'analysis')
+
+
+def test_cell_type_inventory_checks_selected_default_tissue_and_all_other_tissues(tmp_path):
+    blood = {'tissue': 'blood', 'status': 'complete', 'cell_types': [{'slug': 'blood-cd14-monocyte'}],
+             'failed_cell_types': []}
+    brain = {'tissue': 'brain', 'status': 'complete', 'cell_types': [{'slug': 'brain-astro'},
+                                                                      {'slug': 'brain-micro'}],
+             'failed_cell_types': []}
+    tasks = []
+    for tissue, manifest in [('blood', blood), ('brain', brain)]:
+        workdir = tmp_path / tissue
+        workdir.mkdir()
+        (workdir / f'cell_type_manifest_{tissue}.json').write_text(json.dumps(manifest))
+        tasks.append({'name': f'CELL_TYPE_ANALYSIS:WRITE_CELL_TYPE_MANIFEST ({tissue})',
+                      'workdir': str(workdir)})
+    for slug in ('blood-cd14-monocyte', 'brain-astro', 'brain-micro'):
+        tasks.append({'name': f'CELL_TYPE_ANALYSIS:ANALYSE_CELL_TYPE ({slug})'})
+        tasks.append({'name': f'CELL_TYPE_ANALYSIS:RENDER_CELL_TYPE_REPORT ({slug})'})
+
+    check_cell_type_selections(tasks, {'blood-cd14-monocyte'}, default_tissue='blood')
+
+
+def test_cell_type_inventory_rejects_missing_nondefault_tissue_task(tmp_path):
+    manifests = [
+        ('blood', {'tissue': 'blood', 'status': 'complete', 'cell_types': [{'slug': 'blood-cd14-monocyte'}],
+                   'failed_cell_types': []}),
+        ('brain', {'tissue': 'brain', 'status': 'complete', 'cell_types': [{'slug': 'brain-astro'}],
+                   'failed_cell_types': []}),
+    ]
+    tasks = []
+    for tissue, manifest in manifests:
+        workdir = tmp_path / tissue
+        workdir.mkdir()
+        (workdir / f'cell_type_manifest_{tissue}.json').write_text(json.dumps(manifest))
+        tasks.append({'name': f'CELL_TYPE_ANALYSIS:WRITE_CELL_TYPE_MANIFEST ({tissue})',
+                      'workdir': str(workdir)})
+    tasks.extend([
+        {'name': 'CELL_TYPE_ANALYSIS:ANALYSE_CELL_TYPE (blood-cd14-monocyte)'},
+        {'name': 'CELL_TYPE_ANALYSIS:RENDER_CELL_TYPE_REPORT (blood-cd14-monocyte)'},
+    ])
+
+    with pytest.raises(ValueError, match='ANALYSE_CELL_TYPE selection differs'):
+        check_cell_type_selections(tasks, {'blood-cd14-monocyte'}, default_tissue='blood')
 
 
 @pytest.mark.parametrize(('status', 'exitcode'), [('FAILED', '1'), ('ABORTED', '-'), ('COMPLETED', '2')])
@@ -73,7 +117,7 @@ def gene_run(tmp_path):
         task('PREPARE_GENE_PROFILE_MODEL', slug)
     for slug, cell_type, gene, gene_slug in requested:
         key = f'{slug}/{gene_slug}'
-        published = outdir / 'analysis/per_gene' / key
+        published = outdir / 'analysis/per_gene' / f'blood-{key}'
         published.mkdir(parents=True)
         for process, files in [
             ('FIT_GENE_PROFILE', {'fit_summary.json': json.dumps({'cell_type': cell_type, 'gene': gene}),
@@ -130,7 +174,7 @@ def test_slug_collision_is_rejected_before_accepting_profile_outputs(gene_run):
 
 def test_published_report_must_match_its_current_producer(gene_run):
     tasks, outdir = gene_run
-    (outdir / 'analysis/per_gene/naive-cd4-t-cell/synth-age-marker-1/report.html').write_text('Old report')
+    (outdir / 'analysis/per_gene/blood-naive-cd4-t-cell/synth-age-marker-1/report.html').write_text('Old report')
     with pytest.raises(ValueError, match='differs from current task'):
         check_gene_profiles(tasks, outdir)
 
@@ -147,7 +191,8 @@ def test_profile_identity_must_match_selected_gene_even_when_files_agree(gene_ru
     tasks, outdir = gene_run
     fit = next(task for task in tasks if 'FIT_GENE_PROFILE (naive-cd4-t-cell/' in task['name'])
     key = 'naive-cd4-t-cell/synth-age-marker-1'
-    for directory in (Path(fit['workdir']) / 'profiles' / key, outdir / 'analysis/per_gene' / key):
+    for directory in (Path(fit['workdir']) / 'profiles' / key,
+                      outdir / 'analysis/per_gene' / f'blood-{key}'):
         (directory / 'fit_summary.json').write_text('{"gene":"WRONG_GENE","cell_type":"Naive CD4 T cell"}')
     with pytest.raises(ValueError, match='Profile identity differs from selection'):
         check_gene_profiles(tasks, outdir)

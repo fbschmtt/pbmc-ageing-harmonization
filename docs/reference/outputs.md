@@ -11,30 +11,30 @@ For `--outdir <outdir>`, the normal outputs are:
 - `<outdir>/harmonization/prepared/<study>.source_obs.csv.gz` (retained source metadata audit sidecar)
 - `<outdir>/harmonization/prepared/<study>.prepare.json`
 - `<outdir>/harmonization/pseudobulk/<study>.pseudobulk.h5ad`
-- `<outdir>/harmonization/merged/pseudobulk_merged.h5ad`
-- `<outdir>/harmonization/merged/single_cell_merged.h5ad` (optional raw-count joined matrix)
+- `<outdir>/harmonization/merged/<prefix>pseudobulk_merged.h5ad` (one raw-count merge per configured tissue; the prefix is in `pipeline.json`)
+- `<outdir>/harmonization/merged/<prefix>single_cell_merged.h5ad` (optional raw-count joined matrix per tissue; the prefix is in `pipeline.json`)
 - `<outdir>/harmonization/provenance/*.json` (preparation, harmonization, and merge run summaries)
-- `<outdir>/harmonization/harmonization_qc/<study>/report.html`
-- `<outdir>/harmonization/harmonization_qc/merged/report.html` (one report for both merge branches)
-- `<outdir>/harmonization/integration_benchmark/integration_benchmark.h5ad` (optional thin
+- `<outdir>/harmonization/harmonization_qc/<study-or-shard-artifact-id>/report.html`
+- `<outdir>/harmonization/harmonization_qc/merged/<tissue>/report.html` (one merge QC report per tissue)
+- `<outdir>/harmonization/integration_benchmark/<tissue>/integration_benchmark.h5ad` (optional thin
   diagnostic artifact with labels and method UMAP coordinates; PCA matrices and
   neighbor graphs are not included)
-- `<outdir>/harmonization/integration_benchmark/integration_benchmark.json` (optional method
+- `<outdir>/harmonization/integration_benchmark/<tissue>/integration_benchmark.json` (optional method
   and input provenance)
-- `<outdir>/harmonization/integration_benchmark/methods/method_<name>.json` (optional
+- `<outdir>/harmonization/integration_benchmark/<tissue>/methods/method_<tissue>_<name>.json` (optional
   per-method completion status)
-- `<outdir>/harmonization/integration_benchmark/{executed.ipynb,report.html}` (optional
+- `<outdir>/harmonization/integration_benchmark/<tissue>/{executed.ipynb,report.html}` (optional
   benchmark report)
 - `<outdir>/analysis/per_type/<cell-type-slug>/split.h5ad` (reusable raw-count split)
 - `<outdir>/analysis/per_type/<cell-type-slug>/analysis/{analysis.h5ad,report.html,executed.ipynb}` (optional cell-type analysis and reports)
-- `<outdir>/analysis/per_type/<cell-type-slug>/analysis/site-assets.json` and `site-assets/*.png` (named, checksummed figures and fraction summaries consumed by the atlas)
+- `<outdir>/analysis/per_type/<cell-type-slug>/analysis/site-assets.json` and `site-assets/*.png` (named, checksummed figures and fraction summaries consumed by the Tissue Ageing Explorer)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/diagnostics.json` (input, configuration, code, dependency and artifact fingerprints for prepared DE diagnostics; diagnostic tables coexist with the original fitted-model outputs)
 - `<outdir>/index.html` (links to harmonization QC, integration benchmark, combined cross-type analysis, and available per-type residual, DE, and age-clock reports)
 - `<outdir>/analysis/per_type/<cell-type-slug>/ageing_clock/` (optional clock models, metadata, and reports)
 - `<outdir>/analysis/per_type/age_clock_all_types_summary.json` (optional all-type clock run summary)
 - `<outdir>/analysis/per_type/age_clock_cross_type/` (optional donor-matched mean-clock
   predictions, component and combined metrics, pairwise residual correlations, and report)
-- `<outdir>/analysis/per_type/cell_type_manifest.json` (optional downstream provenance and completeness contract)
+- `<outdir>/analysis/per_type/cell_type_manifest_<tissue>.json` (one provenance and completeness contract per tissue)
 - `<outdir>/analysis/combined/differential_expression/*.csv` (combined cross-cell-type DE results and manifest)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/...csv` (per-study and per-type combined covariate results)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/combined/age_bin_pearson_residuals.npz` and `age_bin_pearson_residuals_samples.csv` (sample × gene residuals and sample metadata from the age-bin model)
@@ -59,7 +59,32 @@ For `--outdir <outdir>`, the normal outputs are:
 - `<outdir>/analysis/per_gene/<cell-type-slug>/<gene-slug>/` (focused gene-profile HTML and executed notebook, `report_render.log` for notebook-render diagnostics, model coefficient and residual tables, mean–dispersion diagnostics, normalized sample counts, compressed VST matrix, and cross-cell-type age-bin trajectory/support tables when DE results are available)
 - `<outdir>/run_manifest.json` (requested, selected, and skipped studies;
   hashes of selected source inputs, metadata dependencies, and annotation models;
-  selected studies are the complete requested set for explicit study lists)
+  selected studies are the complete requested set for explicit study lists;
+  each shard record includes its tissue for report indexing)
+
+The shared workflow also publishes brain study shards:
+
+- `<outdir>/harmonization/reference/brain.pkl` and `brain.training.json`
+  contain the model and its training provenance.
+- `<outdir>/harmonization/harmonized/<study>__<shard>.h5ad` contains one
+  source file's raw counts, canonical metadata and `harmonized_celltype` labels.
+  Matching per-shard preparation, harmonization and QC outputs use the same
+  artifact ID. Single-file studies retain `<study>.h5ad`.
+- `<outdir>/harmonization/merged/brain_pseudobulk_merged.h5ad` is the separate
+  brain pseudobulk merge. `run_manifest.json` inventories study shards, input
+  provenance and the reference model artifact.
+
+Brain pseudobulks remain separate from blood pseudobulks. Brain and blood
+per-type DE outputs share `analysis/per_type/`, with tissue-qualified IDs to
+keep identically named cell types distinct. The combined cross-type comparison
+is written to `analysis/combined/trajectory/`; it can show each tissue's tests
+in one view without pooling samples or FDR values. The shared site export
+preserves tissue in its records. Fullard diagnosis fields remain in harmonized
+cell metadata; all input cells are retained through harmonization. Explicitly
+positive diagnosis samples are excluded later by the brain DE sample filter,
+while missing and “Not assessed” statuses remain eligible. Catching has no
+source diagnosis fields and remains included. Open-ended age categories remain
+missing rather than being imputed.
 
 ### Harmonized expression contract
 
@@ -79,9 +104,11 @@ use `available_in_<study>`, `n_studies_with_gene`,
 `synthetic_zero_filled_studies`, and `has_synthetic_zeros` to distinguish those
 synthetic zeros from observed zero counts.
 
-The `--merge_single_cell` branch writes
-`merged/single_cell_merged.h5ad`. The supported `make run` target enables it by
-default; set `MERGE_SINGLE_CELL=false` to skip the merge. On-disk concat streams
+The `--merge_single_cell` branch writes one merge per selected tissue, using
+the configured artifact prefix (currently `merged/single_cell_merged.h5ad` for
+blood and `merged/brain_single_cell_merged.h5ad` for brain). The supported
+`make run` target enables it by default; set `MERGE_SINGLE_CELL=false` to skip
+the merge. On-disk concat streams
 the source matrices directly into the planned output H5AD. Temporary concat
 inputs omit unused source embeddings and analysis metadata; non-CSC inputs use
 external-link views, while CSC inputs are converted to CSR one at a time.
@@ -112,14 +139,18 @@ unintegrated PCA graph is the baseline. The benchmark implementation still
 supports Scanorama if it is re-enabled in the configuration.
 Every method's graph supplies both CellTypist majority voting
 and its UMAP. The integration report compares graph edge overlap with
-unintegrated PCA and AIFI-L2 label concordance without applying acceptance
+unintegrated PCA and tissue-configured reference-label concordance without applying acceptance
 thresholds. The published benchmark H5AD contains metadata, diagnostic
 labels, and method UMAP coordinates, but no expression matrix, PCA matrices,
 or neighbor graphs. Per-method checkpoint H5ADs retain graph data in the
 Nextflow work cache so aggregation can calculate sparse edge overlap. Its
-`benchmark_*_aifi_l2_majority` columns are diagnostic; the retained per-study
-`obs['aifi_l2_majority']` remains the downstream label. The notebook reports
-graph edge overlap and AIFI-L2 concordance.
+`benchmark_*_<reference>_<label>_majority` columns are diagnostic; the retained per-study
+`obs['harmonized_celltype']` is the downstream label. The notebook reports
+graph edge overlap and reference-label concordance. Blood uses AIFI L2 and
+brain uses the Fullard26 subclass model. `make run-all` runs both configured
+tissue benchmarks when both tissues have merged single-cell inputs;
+`make run-integration-benchmark TISSUE=brain` runs the brain benchmark alone
+after the core workflow has produced its configured reference model.
 The benchmark emits timestamped stage progress to the task's captured stdout
 and stderr files in its Nextflow `work/` directory. Production and test
 targets use the standard Python image. Use
@@ -128,8 +159,9 @@ additional diagnostics.
 
 ### Cell-type analysis contract
 
-`make run-cell-type-analysis` consumes the existing
-`<outdir>/harmonization/merged/single_cell_merged.h5ad`; it does not trigger the core merge.
+`make run-cell-type-analysis` consumes the existing single-cell merge for the
+selected `TISSUE` (blood by default, or brain with `TISSUE=brain`); it does not
+trigger the core merge.
 The split task reads the merged H5AD in backed read-only mode and materializes
 one selected type at a time before writing its raw-count split. The complete
 sparse expression matrix remains on disk; AnnData still loads the full
@@ -185,7 +217,15 @@ Cell-type splitting plus per-type analysis, analysis of an existing split, and
 report rendering are named Nextflow subworkflows. The DE workflow remains an
 independent producer: it lists labels, then each task loads the small merged
 pseudobulk H5AD and subsets its assigned type in memory (without materializing
-per-type pseudobulk inputs). A final collector writes the
+per-type pseudobulk inputs).
+
+Per-type artifact directories and release IDs are namespaced with the tissue
+key, for example `blood-cd14-monocyte` and `brain-astro`. The prefix is derived
+from the tissue key in configuration; harmonized cell-type labels remain
+unchanged. CLI cell-type selections may use the familiar unprefixed slug or
+the tissue-prefixed slug for the configured default tissue.
+
+A final collector writes the
 `differential_expression.json` manifest that indexes per-study and combined
 covariate results by cell-type slug. It publishes only each type's
 covariate results by cell-type slug. Each cell type also receives a separate
@@ -225,7 +265,7 @@ summary JSON. Export applies lossless level-9 recompression only when it saves
 bytes and deduplicates identical optimized PNGs by SHA-256. The original
 notebooks and copied HTML reports remain unchanged. The single-cell page places
 the age-DE image alongside the sample-level cluster-fraction plot. See the
-[static atlas data contract](../site/data-contract.md) for publication formats and
+[Tissue Ageing Explorer data contract](../site/data-contract.md) for publication formats and
 the distinction between linear DE results, per-type age-bin previews, and
 clustered UMAP trajectories.
 
@@ -255,11 +295,13 @@ normalization. It adjusts for the age-associated pseudobulk-depth pattern
 observed in Naive CD8 T cells and is included as a technical covariate in every
 per-study and combined fit, including the age-bin trajectory model.
 
-The configured `l2_parent_l1` mapping is an inferred taxonomy with recorded
-provenance, rather than the independent `aifi_l1_majority` predictions. It is
-applied only to retained per-study L2 labels; diagnostic benchmark L2 calls are
-not used in this hierarchy. Validate the mapping against the AIFI atlas
-before using within-L1 fractions for inference.
+Abundance parent groups use the mapping configured for each tissue: blood uses
+the inferred AIFI L2-to-L1 taxonomy, while brain uses the Fullard subclass-to-
+class assignments observed consistently across its three configured shards.
+These mappings are separate from model-specific prediction columns and are not
+written into split H5ADs. Diagnostic benchmark labels do not define abundance
+groups. The blood mapping has recorded provenance and should be validated
+against the AIFI atlas before using within-L1 fractions for inference.
 
 ## Workflow execution records
 

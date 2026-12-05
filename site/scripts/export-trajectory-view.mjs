@@ -13,23 +13,47 @@ export async function exportTrajectoryView(input, output, cellTypes, counts) {
   const csv = await optional(join(base, 'cross_cell_type_trajectory_clusters.csv'))
   const meta = await optional(join(base, 'analysis_metadata.json'))
   const expression = new Map()
+  const cellsByTrajectoryType = new Map()
+  const cellsByLabel = new Map()
+  const trajectoryType = (cell) => `${cell.tissue === 'brain' ? 'brain' : 'blood'}::${cell.label}`
   for (const cell of cellTypes) {
-    const content = await optional(join(input, cell.id, 'differential_expression', 'reference_expression.csv'))
+    const key = trajectoryType(cell)
+    cellsByTrajectoryType.set(key, cell)
+    const sameLabel = cellsByLabel.get(cell.label) || []
+    sameLabel.push(cell)
+    cellsByLabel.set(cell.label, sameLabel)
+    const content = await optional(
+      join(cell.sourceDirectory, 'reference_expression.csv'),
+    )
     if (!content) continue
     const { headers, rows } = parseCsv(content)
     const required = ['gene', 'cell_type', 'reference_bin', 'reference_cpm', 'n_studies', 'n_samples']
-    if (required.some((name) => !headers.includes(name))) throw new Error('Invalid reference expression columns')
+    if (required.some((name) => !headers.includes(name)))
+      throw new Error('Invalid reference expression columns')
     const col = Object.fromEntries(headers.map((name, index) => [name, index]))
     for (const row of rows) {
-      const value = num(row[col.reference_cpm]), studies = num(row[col.n_studies]), samples = num(row[col.n_samples])
-      if (row[col.cell_type] !== cell.label || row[col.reference_bin] !== bins[0] || !row[col.gene] ||
-          value === null || value < 0 || !Number.isInteger(studies) || studies < 1 ||
-          !Number.isInteger(samples) || samples < studies)
+      const value = num(row[col.reference_cpm]),
+        studies = num(row[col.n_studies]),
+        samples = num(row[col.n_samples])
+      if (
+        row[col.cell_type] !== cell.label ||
+        row[col.reference_bin] !== bins[0] ||
+        !row[col.gene] ||
+        value === null ||
+        value < 0 ||
+        !Number.isInteger(studies) ||
+        studies < 1 ||
+        !Number.isInteger(samples) ||
+        samples < studies
+      )
         throw new Error('Invalid reference expression row')
-      const key = `${cell.label}\u0000${row[col.gene]}`
-      if (expression.has(key)) throw new Error('Duplicate reference expression row')
-      expression.set(key, { value, studies, samples })
+      const expressionKey = `${key}\u0000${row[col.gene]}`
+      if (expression.has(expressionKey)) throw new Error('Duplicate reference expression row')
+      expression.set(expressionKey, { value, studies, samples })
     }
+  }
+  for (const [label, cells] of cellsByLabel) {
+    if (cells.length === 1) cellsByTrajectoryType.set(label, cells[0])
   }
   let trajectory = []
   if (csv && meta) {
@@ -57,7 +81,6 @@ export async function exportTrajectoryView(input, output, cellTypes, counts) {
       )
     } else {
       const columns = Object.fromEntries(headers.map((name, index) => [name, index]))
-      const known = new Set(cellTypes.map((cell) => cell.label))
       trajectory = rows
         .map((row) => {
           const values = bins.map((b) => num(row[columns[b]]))
@@ -65,7 +88,8 @@ export async function exportTrajectoryView(input, output, cellTypes, counts) {
           const p = num(row[columns.omnibus_fdr])
           const x = num(row[columns.umap_1]),
             y = num(row[columns.umap_2])
-          if (!known.has(row[columns.cell_type])) {
+          const cell = cellsByTrajectoryType.get(row[columns.cell_type])
+          if (!cell) {
             exclude(counts.trajectory, 'cell_type_not_exported')
             return null
           }
@@ -83,12 +107,12 @@ export async function exportTrajectoryView(input, output, cellTypes, counts) {
             exclude(counts.trajectory, 'missing_or_invalid_fields')
             return null
           }
-          const reference = expression.get(`${row[columns.cell_type]}\u0000${row[columns.gene]}`)
+          const reference = expression.get(`${trajectoryType(cell)}\u0000${row[columns.gene]}`)
           return {
             id: row[columns.trajectory_id],
             gene: row[columns.gene],
-            cellType: row[columns.cell_type],
-            tissue: 'pbmc',
+            cellType: cell.label,
+            tissue: cell?.tissue || 'pbmc',
             x,
             y,
             adjustedPValue: p,
@@ -123,12 +147,14 @@ export async function exportTrajectoryView(input, output, cellTypes, counts) {
       const { minX, maxX, minY, maxY } = extent
       const xSpan = Math.max(maxX - minX, Number.EPSILON)
       const ySpan = Math.max(maxY - minY, Number.EPSILON)
-      const points = visible.map((record) => {
-        const x = padding + ((record.x - minX) / xSpan) * (width - padding * 2)
-        const y = height - padding - ((record.y - minY) / ySpan) * (height - padding * 2)
-        const color = record.tissue === 'brain' ? '#bb806f' : '#789eaa'
-        return `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="2.2" fill="${color}" fill-opacity="0.66"/>`
-      }).join('')
+      const points = visible
+        .map((record) => {
+          const x = padding + ((record.x - minX) / xSpan) * (width - padding * 2)
+          const y = height - padding - ((record.y - minY) / ySpan) * (height - padding * 2)
+          const color = record.tissue === 'brain' ? '#bb806f' : '#789eaa'
+          return `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="2.2" fill="${color}" fill-opacity="0.66"/>`
+        })
+        .join('')
       await writeFile(
         previewOut,
         `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="title"><title id="title">Preview of significant cross-cell-type age-bin trajectories</title><rect width="100%" height="100%" fill="#f7f8f3"/>${points}</svg>\n`,
@@ -151,7 +177,7 @@ export async function exportTrajectoryView(input, output, cellTypes, counts) {
         description:
           'Only trajectories selected for clustering are shown; p-values are adjusted omnibus age-bin tests. Shapes are scaled; maximum effects are raw log₂ fold changes relative to 20–30.',
         records: trajectory,
-        tissues: ['pbmc'],
+        tissues: [...new Set(trajectory.map((record) => record.tissue))].sort(),
         cellTypes: [...new Set(trajectory.map((r) => r.cellType))].sort(),
         genes: [...new Set(trajectory.map((r) => r.gene))].sort(),
       }),

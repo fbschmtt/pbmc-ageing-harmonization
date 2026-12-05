@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { createRelease } from '../../scripts/release.mjs'
 import { writeCrossTypeFixture } from '../cross-type-fixture.mjs'
 import { writeSingleCellAssets } from '../single-cell-fixture.mjs'
+import { writeDeManifest } from '../de-manifest-fixture.mjs'
 
 const bins = ['20-30', '30-40', '40-50', '50-60', '60-70', '70-80', '80-90']
 const write = async (path, content) => {
@@ -70,6 +71,7 @@ export async function makeFixture(root) {
     join(dir, 'run_metadata.json'),
     JSON.stringify({
       cell_type: 'CD14 monocyte',
+      tissue: 'blood',
       analysis_mode: 'test_only',
       synthetic_test_data: true,
       interpretation_warning: 'Synthetic fixture: not biological evidence.',
@@ -173,6 +175,7 @@ export async function makeFixture(root) {
       join(other, 'run_metadata.json'),
       JSON.stringify({
         cell_type: label,
+        tissue: 'blood',
         analysis_mode: 'test_only',
         synthetic_test_data: true,
         interpretation_warning: 'Synthetic fixture: not biological evidence.',
@@ -218,6 +221,11 @@ export async function makeFixture(root) {
       )
   }
   const studiesConfigPath = join(root, 'studies.json')
+  await writeDeManifest(input, [
+    { id: 'cd14-monocyte', label: 'CD14 monocyte', tissue: 'blood', directory: 'cd14-monocyte/differential_expression' },
+    { id: 'naive-cd4-t-cell', label: 'Naive CD4 T cell', tissue: 'blood', directory: 'naive-cd4-t-cell/differential_expression' },
+    { id: 'cd16-monocyte', label: 'CD16 monocyte', tissue: 'blood', directory: 'cd16-monocyte/differential_expression' },
+  ])
   await write(
     studiesConfigPath,
     JSON.stringify({

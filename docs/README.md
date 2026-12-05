@@ -17,7 +17,7 @@ paths shown in code refer to that root unless stated otherwise.
 - [Differential expression](analysis/differential-expression.md): sample inclusion, covariates, gene universes, trajectories, abundance, and residual analyses.
 - [Gene profiles](analysis/gene-profiles.md): inspect an individual gene or the top age-associated genes.
 - [Age clocks](analysis/age-clocks.md): training, held-out evaluation, calibration, and synthetic experiments.
-- [Interactive atlas](site/README.md): export, run, build, and publish the site.
+- [Tissue Ageing Explorer](site/README.md): export, run, build, and publish the site.
 
 ## Develop or extend the pipeline
 
@@ -33,4 +33,4 @@ paths shown in code refer to that root unless stated otherwise.
 - [Output contracts](reference/outputs.md): directory layout, H5AD contracts, and per-type analysis artifacts.
 - [Metadata semantics](reference/metadata.md): samples, donors, batches, and missing values.
 - [Analysis settings](reference/analysis-settings.md): configuration defaults and their meaning.
-- [Atlas data contract](site/data-contract.md): asset schemas, provenance, and release validation.
+- [Explorer data contract](site/data-contract.md): asset schemas, provenance, and release validation.

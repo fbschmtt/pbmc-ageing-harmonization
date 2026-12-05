@@ -1,4 +1,4 @@
-import hierarchySource from '../../data-inputs/cell-type-hierarchy.json'
+import hierarchySource from '../../../config/frontend.json'
 
 type CellTypeGroup = { label: string; cellTypes: string[] }
 
@@ -53,10 +53,10 @@ export function groupCellTypes(cellTypes: string[]): CellTypeGroup[] {
     groups.set(label, [...(groups.get(label) ?? []), cellType])
   }
 
-  const orderedLabels = [
+  const orderedLabels = [...new Set([
     ...leaves.map((node) => node.groupLabel).filter((label): label is string => Boolean(label)),
     'Other',
-  ]
+  ])]
   return orderedLabels.flatMap((label) => {
     const items = groups.get(label)
     return items ? [{ label, cellTypes: items.sort() }] : []

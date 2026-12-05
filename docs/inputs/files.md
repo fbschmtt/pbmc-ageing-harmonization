@@ -10,7 +10,7 @@ contains the complete source files. Paths are relative to the repository root.
 The current development workspace keeps downsampled expression H5ADs under
 their configured `input_data/` paths to exercise the study adapters without
 storing the multi-gigabyte production sources. Those workspace copies range
-from 200 to 2,000 cells. The full-file sizes in this catalog refer to the
+from 200 to 5,000 cells. The full-file sizes in this catalog refer to the
 published sources, not the local development copies. The generated 200-cell
 Nextflow fixtures under `test_data/` are a separate layer of test data.
 
@@ -35,6 +35,10 @@ development subsample. To deliberately replace existing files, pass
 
 | Study | Required path | Role and source | SHA-256 / expected size |
 |---|---|---|---|
+| Fullard26 | `input_data/fullard26/524a8acc-37e5-44fe-aae9-e9a50e07ed24.h5ad` | [CELLxGENE PsychAD](https://cellxgene.cziscience.com/collections/84ce6837-548d-4a1f-919f-0bc0d9a3952f); H source | 14,150,652,636 bytes |
+| Fullard26 | `input_data/fullard26/e1fd8b32-0855-4ab2-b1c4-3e9dae6fd3b2.h5ad` | CELLxGENE PsychAD; R source | 6,282,532,559 bytes |
+| Fullard26 | `input_data/fullard26/83bb53d2-7eb5-44e1-997e-4875050e104a.h5ad` | CELLxGENE PsychAD; M source | 36,092,670,231 bytes |
+| Catching26 | `input_data/catching26/final_rna_data.h5ad` | [Zenodo RNA matrix](https://zenodo.org/records/18394349) | 18,439,154,935 bytes |
 | AIDA25 | `input_data/aida25/3a8a77a6-f069-479c-a2c1-252feafd0106.h5ad` | [CELLxGENE AIDA Phase 1 Data Freeze v2](https://cellxgene.cziscience.com/collections/ced320a1-29f3-47c1-a735-513c7084d508), raw-count H5AD | 14,266,895,920 bytes expected |
 | AIFI | `input_data/aifi/human_immune_health_atlas_full.h5ad` | [Allen Institute Immune Health Atlas download](https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/downloads/scrna/), H5AD | 42,826,405,062 bytes expected |
 | CIMA | `input_data/CIMA/CIMA_RNA_6484974cells_36326genes_compressed.h5ad` | [TrueBlood CIMA resource](https://db.cngb.org/trueblood/cima/resource), directly downloadable scRNA-seq H5AD; raw counts are in `layers["counts"]` and required metadata is embedded in `obs` | 47,611,600,946 bytes published full-file size; the local 2,000-cell subset is intentionally accepted |
@@ -85,9 +89,9 @@ compact lookup, first place the original file at
 
 These are pipeline-wide immutable inputs, not study-specific files. They are
 included in every `STUDIES=` selection. `make download-gene-set-inputs` acquires them
-along with the static atlas example pathways described below, without study data.
+along with the Tissue Ageing Explorer example pathways described below, without study data.
 
-## Static atlas example pathways
+## Tissue Ageing Explorer example pathways
 
 The optional pathway presets are separate from the GO enrichment inputs above.
 Run `make download-gene-set-inputs` on the machine that will run `make site-export`.
@@ -111,7 +115,19 @@ and those of underlying gene sets before publishing. `make site-export` replaces
 the local export, so select the intended analysis inputs first; follow it with
 `make site-build` to rebuild the site.
 
-## CellTypist models
+## CellTypist references
+
+Blood studies use the three pre-trained AIFI models listed below. Brain studies
+use a model trained by the workflow from the three Fullard26 expression shards;
+it is not a separately downloaded input. The reference label is `subclass`,
+training is balanced across the three files, and `annotation_references.brain`
+in `config/pipeline.json` sets a maximum of 100,000 training cells. The model
+and its provenance are written to
+`<outdir>/harmonization/reference/brain.pkl` and
+`brain.training.json`. The full shard files remain the harmonization inputs;
+the training cap does not downsample their downstream use.
+
+### Pre-trained AIFI models
 
 Download the models from the [Allen Institute Immune Health Atlas model
 page](https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/downloads/models/)

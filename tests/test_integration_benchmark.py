@@ -40,3 +40,32 @@ def test_thin_benchmark_artifact_keeps_labels_and_umap_without_large_matrices():
     assert not result.obsp
     assert result.uns["integration_benchmark"]["source_matrix_retained"] is False
     assert result.uns["integration_benchmark"]["artifact"] == "labels_and_umaps"
+
+
+def test_brain_benchmark_uses_configured_fullard_subclass_reference(monkeypatch, tmp_path):
+    from pbmc_pipeline.integration_benchmark import _predict_benchmark_labels
+
+    captured = {}
+    monkeypatch.setattr(
+        "pbmc_pipeline.integration_benchmark._predict_celltypist",
+        lambda adata, annotation, *_args, **_kwargs: captured.update(annotation=annotation),
+    )
+    pipeline = {
+        "integration_benchmark": {
+            "tissues": {
+                "brain": {
+                    "reference": "brain", "reference_column": "harmonized_celltype",
+                    "reference_label": "Per-study Fullard subclass", "prediction_label": "subclass",
+                },
+            },
+            "_runtime": {"tissue": "brain", "model_path": str(tmp_path / "brain.pkl")},
+        },
+        "annotation_references": {
+            "brain": {"kind": "train", "label_prefix": "fullard", "label_column": "subclass"},
+        },
+    }
+    column = _predict_benchmark_labels(object(), pipeline, tmp_path, "benchmark_harmony_")
+    assert column == "benchmark_harmony_fullard_subclass_majority"
+    assert captured["annotation"] == {
+        "trained_model": str(tmp_path / "brain.pkl"), "output_column": column,
+    }

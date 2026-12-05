@@ -91,7 +91,9 @@ def _compute_scanorama_representation(adata, method: dict) -> None:
     ].astype(np.float32, copy=False)
 
 
-def _retain_current_method(adata, name: str, label_prefix: str, representation_key: str) -> dict:
+def _retain_current_method(
+    adata, name: str, label_column: str, representation_key: str,
+) -> dict:
     """Keep each method's graph available for checkpoint and aggregation."""
     embedding_key = f"X_umap_{name}"
     adata.obsm[embedding_key] = adata.obsm.pop("X_umap")
@@ -100,18 +102,28 @@ def _retain_current_method(adata, name: str, label_prefix: str, representation_k
         adata.obsp[output_key] = adata.obsp.pop(key)
     return {
         "name": name,
-        "label_column": f"{label_prefix}aifi_l2_majority",
+        "label_column": label_column,
         "embedding_key": embedding_key,
         "neighbors_use_rep": representation_key,
         "graph_keys": graph_keys,
     }
 
 
-def _prepare_method_input(input_path: Path, pipeline: dict):
+def _benchmark_tissue_settings(pipeline: dict, tissue: str) -> dict:
+    try:
+        settings = pipeline["integration_benchmark"]["tissues"][tissue]
+        reference = pipeline["annotation_references"][settings["reference"]]
+    except KeyError as error:
+        raise ValueError(f"No integration benchmark reference configured for tissue {tissue!r}") from error
+    return {**settings, "reference_spec": reference}
+
+
+def _prepare_method_input(input_path: Path, pipeline: dict, tissue: str):
     """Load the same deterministic cell sample independently for each method."""
     import scanpy as sc
 
     spec = pipeline["integration_benchmark"]
+    tissue_spec = _benchmark_tissue_settings(pipeline, tissue)
     random_seed = int(pipeline["processing"]["random_seed"])
     LOGGER.info("benchmark=read_input_started path=%s", input_path)
     source = sc.read_h5ad(input_path, backed="r")
@@ -144,9 +156,11 @@ def _prepare_method_input(input_path: Path, pipeline: dict):
     finally:
         source.file.close()
     adata.X = _match_csr_index_dtypes(adata.X)
-    if "aifi_l2_majority" not in adata.obs:
-        raise ValueError(f"{input_path}: per-study AIFI L2 labels are absent")
-    adata.obs["aifi_l2_study_majority"] = adata.obs["aifi_l2_majority"].astype(str)
+    reference_column = tissue_spec["reference_column"]
+    if reference_column not in adata.obs:
+        raise ValueError(
+            f"{input_path}: configured {tissue} benchmark labels are absent: {reference_column}"
+        )
     LOGGER.info(
         "benchmark=read_input_complete source_cells=%d sampled_cells=%d sampling=%s "
         "seed=%d genes=%d studies=%d sparse=%s",
@@ -155,6 +169,27 @@ def _prepare_method_input(input_path: Path, pipeline: dict):
         sparse.issparse(adata.X),
     )
     return adata, sampling
+
+
+def _predict_benchmark_labels(adata, pipeline: dict, root: Path, label_prefix: str) -> str:
+    """Apply this tissue's configured CellTypist model without changing canonical labels."""
+    spec = pipeline["integration_benchmark"]
+    tissue = spec["_runtime"]["tissue"]
+    tissue_spec = _benchmark_tissue_settings(pipeline, tissue)
+    reference = tissue_spec["reference_spec"]
+    label_column = (
+        f"{label_prefix}{reference['label_prefix']}_"
+        f"{tissue_spec['prediction_label']}_majority"
+    )
+    _predict_celltypist(
+        adata,
+        {
+            "trained_model": str(spec["_runtime"]["model_path"]),
+            "output_column": label_column,
+        },
+        pipeline, root, "integration_benchmark",
+    )
+    return label_column
 
 
 def _prepare_normalized_pca(adata, pipeline: dict) -> None:
@@ -187,12 +222,9 @@ def _run_harmony_adapter(adata, method: dict, pipeline: dict, root: Path) -> dic
         compute_umap=True,
     )
     label_prefix = f"benchmark_{method['name']}_"
-    _predict_celltypist(
-        adata, {"method": "celltypist", "levels": [pipeline["integration_benchmark"]["annotation_level"]]},
-        pipeline, root, "integration_benchmark", label_prefix=label_prefix,
-    )
+    label_column = _predict_benchmark_labels(adata, pipeline, root, label_prefix)
     return {
-        **_retain_current_method(adata, method["name"], label_prefix, adjusted_basis),
+        **_retain_current_method(adata, method["name"], label_column, adjusted_basis),
         **_embedding_metadata(adata, integration=integration, basis=adjusted_basis),
     }
 
@@ -211,12 +243,9 @@ def _run_unintegrated_adapter(adata, method: dict, pipeline: dict, root: Path) -
         adata, pipeline, "integration_benchmark", use_rep=basis, compute_umap=True,
     )
     label_prefix = f"benchmark_{method['name']}_"
-    _predict_celltypist(
-        adata, {"method": "celltypist", "levels": [pipeline["integration_benchmark"]["annotation_level"]]},
-        pipeline, root, "integration_benchmark", label_prefix=label_prefix,
-    )
+    label_column = _predict_benchmark_labels(adata, pipeline, root, label_prefix)
     return {
-        **_retain_current_method(adata, method["name"], label_prefix, basis),
+        **_retain_current_method(adata, method["name"], label_column, basis),
         **_embedding_metadata(adata, integration=None, basis=basis),
     }
 
@@ -228,12 +257,9 @@ def _run_scanorama_adapter(adata, method: dict, pipeline: dict, root: Path) -> d
         adata, pipeline, "integration_benchmark", use_rep=basis, compute_umap=True,
     )
     label_prefix = f"benchmark_{method['name']}_"
-    _predict_celltypist(
-        adata, {"method": "celltypist", "levels": [pipeline["integration_benchmark"]["annotation_level"]]},
-        pipeline, root, "integration_benchmark", label_prefix=label_prefix,
-    )
+    label_column = _predict_benchmark_labels(adata, pipeline, root, label_prefix)
     return {
-        **_retain_current_method(adata, method["name"], label_prefix, basis),
+        **_retain_current_method(adata, method["name"], label_column, basis),
         **_embedding_metadata(
             adata,
             integration={"method": "Scanorama", "batch_key": method["batch_key"], "basis": method["basis"]},
@@ -263,12 +289,9 @@ def _run_bbknn_adapter(adata, method: dict, pipeline: dict, root: Path) -> dict:
     sc.tl.umap(adata, random_state=pipeline["processing"]["random_seed"])
     _log_step("integration_benchmark", "umap", started, use_rep=basis)
     label_prefix = f"benchmark_{method['name']}_"
-    _predict_celltypist(
-        adata, {"method": "celltypist", "levels": [pipeline["integration_benchmark"]["annotation_level"]]},
-        pipeline, root, "integration_benchmark", label_prefix=label_prefix,
-    )
+    label_column = _predict_benchmark_labels(adata, pipeline, root, label_prefix)
     return {
-        **_retain_current_method(adata, method["name"], label_prefix, basis),
+        **_retain_current_method(adata, method["name"], label_column, basis),
         **_embedding_metadata(
             adata,
             integration={
@@ -292,20 +315,30 @@ METHOD_ADAPTERS = {
 
 def run_integration_method(
     input_path: Path, output_path: Path, status_path: Path,
-    method: dict, pipeline: dict, root: Path,
+    method: dict, pipeline: dict, root: Path, *, tissue: str, model_path: Path,
 ) -> dict:
     """Run one configured adapter and persist its result/status independently."""
     name = method["name"]
     started = time.perf_counter()
-    status = {"name": name, "method": method["method"], "status": "failed"}
+    status = {"name": name, "tissue": tissue, "method": method["method"], "status": "failed"}
     try:
-        adata, sampling = _prepare_method_input(input_path, pipeline)
-        _prepare_normalized_pca(adata, pipeline)
+        import copy
+
+        method_pipeline = copy.deepcopy(pipeline)
+        method_pipeline["integration_benchmark"]["_runtime"] = {
+            "tissue": tissue, "model_path": str(model_path.resolve()),
+        }
+        adata, sampling = _prepare_method_input(input_path, method_pipeline, tissue)
+        _prepare_normalized_pca(adata, method_pipeline)
         adapter = METHOD_ADAPTERS[method["method"]]
-        method_report = adapter(adata, method, pipeline, root)
+        method_report = adapter(adata, method, method_pipeline, root)
+        tissue_spec = _benchmark_tissue_settings(method_pipeline, tissue)
         n_genes_input = int(adata.n_vars)
         method_report.update({
             "name": name,
+            "tissue": tissue,
+            "reference_column": tissue_spec["reference_column"],
+            "reference_label": tissue_spec["reference_label"],
             "method": method["method"],
             "sampling": sampling,
             "n_cells": int(adata.n_obs),
@@ -345,21 +378,20 @@ def run_integration_method(
 
 def aggregate_integration_methods(
     input_path: Path, status_paths: list[Path], artifact_paths: list[Path], output_path: Path,
-    report_path: Path, pipeline: dict,
+    report_path: Path, pipeline: dict, *, tissue: str,
 ) -> dict:
     """Combine successful method artifacts and retain failures in the report."""
     import anndata as ad
     import scanpy as sc
 
     configured = pipeline["integration_benchmark"]["methods"]
-    artifacts_by_name = {
-        path.name.removeprefix("method_").removesuffix(".h5ad"): path
-        for path in artifact_paths
-    }
+    tissue_spec = _benchmark_tissue_settings(pipeline, tissue)
+    artifacts_by_name = {path.name: path for path in artifact_paths}
     results_by_name: dict[str, tuple[dict, Path | None]] = {}
     for status_path in status_paths:
         status = json.loads(status_path.read_text())
-        results_by_name[status["name"]] = (status, artifacts_by_name.get(status["name"]))
+        if status.get("tissue") == tissue:
+            results_by_name[status["name"]] = (status, artifacts_by_name.get(status.get("artifact", "")))
 
     methods: list[dict] = []
     failed_methods: list[dict] = []
@@ -459,6 +491,9 @@ def aggregate_integration_methods(
         benchmark.write_h5ad(output_path, compression=pipeline["processing"]["output_compression"])
     report = {
         "kind": "integration_benchmark",
+        "tissue": tissue,
+        "reference_column": tissue_spec["reference_column"],
+        "reference_label": tissue_spec["reference_label"],
         "status": "ok" if not failed_methods else ("partial" if methods else "failed"),
         "input": str(input_path),
         "output": str(output_path) if methods else None,
@@ -494,7 +529,7 @@ def _upper_sparse_graph(graph):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run or aggregate global PBMC integration benchmarks")
+    parser = argparse.ArgumentParser(description="Run or aggregate tissue-specific integration benchmarks")
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--project-root", type=Path, default=Path.cwd())
     parser.add_argument("--config", type=Path, default=Path("config/pipeline.json"))
@@ -502,10 +537,12 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     method_parser = commands.add_parser("method", help="Run one configured integration method")
     method_parser.add_argument("--method-name", required=True)
-    method_parser.add_argument("--aifi-l2-model", type=Path, required=True)
+    method_parser.add_argument("--tissue", required=True)
+    method_parser.add_argument("--reference-model", type=Path, required=True)
     method_parser.add_argument("--output", type=Path, required=True)
     method_parser.add_argument("--status-output", type=Path, required=True)
     aggregate_parser = commands.add_parser("aggregate", help="Combine completed method outputs")
+    aggregate_parser.add_argument("--tissue", required=True)
     aggregate_parser.add_argument("--method-statuses", type=Path, nargs="*", default=[])
     aggregate_parser.add_argument("--method-artifacts", type=Path, nargs="*", default=[])
     aggregate_parser.add_argument("--output", type=Path, required=True)
@@ -522,14 +559,14 @@ def main() -> None:
             )
         except StopIteration as error:
             raise SystemExit(f"Unknown integration benchmark method: {args.method_name}") from error
-        pipeline["models"]["aifi_l2"] = str(args.aifi_l2_model.resolve())
         status = run_integration_method(
             args.input, args.output, args.status_output, method, pipeline, root,
+            tissue=args.tissue, model_path=args.reference_model,
         )
         print(json.dumps(status))
     else:
         report = aggregate_integration_methods(
             args.input, args.method_statuses, args.method_artifacts,
-            args.output, args.report_output, pipeline,
+            args.output, args.report_output, pipeline, tissue=args.tissue,
         )
         print(json.dumps({"kind": report["kind"], "status": report["status"], "output": report["output"]}))

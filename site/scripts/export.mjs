@@ -1,7 +1,8 @@
-import { readdir, readFile, mkdir, writeFile } from 'node:fs/promises'
+import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { resolve, join, relative, isAbsolute } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseCsv } from './parse-csv.mjs'
+import { readDifferentialExpressionIndex } from './de-manifest.mjs'
 import { exportViews } from './export-views.mjs'
 import { cleanAgePreviews, writeAgePreview } from './export-age-previews.mjs'
 
@@ -11,30 +12,25 @@ export async function exportAtlas(inputPath, outputPath, options = {}) {
   const numeric = (value) =>
     value == null || value.trim() === '' || !Number.isFinite(Number(value)) ? null : Number(value)
   const cellTypes = []
-  const entries = (await readdir(input, { withFileTypes: true }))
-    .filter((e) => e.isDirectory())
-    .sort((a, b) => a.name.localeCompare(b.name))
+  const { cells: selected } = await readDifferentialExpressionIndex(input)
   let visited = 0
-  for (const entry of entries) {
+  for (const entry of selected) {
     visited += 1
-    console.log(`[site-export] Scanning cell type ${visited}/${entries.length}: ${entry.name}`)
-    const dir = join(input, entry.name, 'differential_expression')
-    let metadata
-    try {
-      metadata = JSON.parse(await readFile(join(dir, 'run_metadata.json'), 'utf8'))
-    } catch (error) {
-      if (error.code === 'ENOENT') continue
-      throw error
-    }
+    console.log(`[site-export] Scanning cell type ${visited}/${selected.length}: ${entry.id}`)
+    const dir = entry.sourceDirectory
+    const metadata = JSON.parse(await readFile(join(dir, 'run_metadata.json'), 'utf8'))
+    if (metadata.cell_type !== entry.label || metadata.tissue !== entry.tissue)
+      throw new Error(`${entry.id}: DE manifest identity disagrees with run_metadata.json`)
     const models = []
     const cell = {
-      id: entry.name,
-      label: metadata.cell_type,
-      tissue: 'pbmc',
+      id: entry.id,
+      label: entry.label,
+      tissue: entry.tissue === 'brain' ? 'brain' : 'pbmc',
       analysisMode: metadata.analysis_mode,
       warning: metadata.interpretation_warning,
       trajectoryAsset: null,
       models,
+      sourceDirectory: dir,
     }
     const referencePath = join(dir, 'reference_expression.csv')
     try {
@@ -64,7 +60,7 @@ export async function exportAtlas(inputPath, outputPath, options = {}) {
       } catch (error) {
         if (error.code !== 'ENOENT') throw error
       }
-      const referenceExpressionAsset = `reference-expression/${entry.name}.json`
+      const referenceExpressionAsset = `reference-expression/${entry.id}.json`
       const referenceExpressionDirectory = resolve(output, '..', 'reference-expression')
       await mkdir(referenceExpressionDirectory, { recursive: true })
       await writeFile(
@@ -82,7 +78,7 @@ export async function exportAtlas(inputPath, outputPath, options = {}) {
         const file = resolve(dir, path)
         const rel = relative(dir, file)
         if (rel.startsWith('..') || isAbsolute(rel)) throw new Error(`Unsafe result path: ${path}`)
-        console.log(`[site-export] Parsing ${entry.name}: ${model.model}/${covariate} (${path})`)
+        console.log(`[site-export] Parsing ${entry.id}: ${model.model}/${covariate} (${path})`)
         const { headers, rows } = parseCsv(await readFile(file, 'utf8'))
         for (const name of ['gene', 'log2FoldChange', 'padj'])
           if (!headers.includes(name)) throw new Error(`${file}: missing ${name}`)
@@ -98,7 +94,7 @@ export async function exportAtlas(inputPath, outputPath, options = {}) {
         if (records.some((r) => !r.gene || (r.padj !== null && (r.padj < 0 || r.padj > 1))))
           throw new Error(`${file}: invalid gene or adjusted p-value`)
         console.log(
-          `[site-export] Parsed ${rows.length.toLocaleString()} rows for ${entry.name}: ${model.model}/${covariate}`,
+          `[site-export] Parsed ${rows.length.toLocaleString()} rows for ${entry.id}: ${model.model}/${covariate}`,
         )
         const first = rows[0] || []
         const exportedModel = {
@@ -113,14 +109,14 @@ export async function exportAtlas(inputPath, outputPath, options = {}) {
           records,
         }
         if (options.writeModel) {
-          if (!models.length) cell.trajectoryAsset = await writeAgePreview(dir, entry.name, metadata, output)
+          if (!models.length) cell.trajectoryAsset = await writeAgePreview(dir, entry.id, metadata, output)
           await options.writeModel(cell, exportedModel, cellTypes.length, models.length, file)
         }
         models.push(exportedModel)
       }
     }
     if (models.length) {
-      if (!options.writeModel) cell.trajectoryAsset = await writeAgePreview(dir, entry.name, metadata, output)
+      if (!options.writeModel) cell.trajectoryAsset = await writeAgePreview(dir, entry.id, metadata, output)
       cellTypes.push(cell)
     }
   }
@@ -128,7 +124,11 @@ export async function exportAtlas(inputPath, outputPath, options = {}) {
   await mkdir(resolve(output, '..'), { recursive: true })
   await writeFile(
     output,
-    JSON.stringify({ schemaVersion: 1, source: 'pseudobulk differential expression', cellTypes }),
+    JSON.stringify({
+      schemaVersion: 1,
+      source: 'pseudobulk differential expression',
+      cellTypes: cellTypes.map(({ sourceDirectory, ...cell }) => cell),
+    }),
   )
   await cleanAgePreviews(output, cellTypes.map((cell) => cell.trajectoryAsset).filter(Boolean))
   const counts = await exportViews(input, output, cellTypes)

@@ -137,8 +137,8 @@ GO Molecular Function and Cellular Component are not currently tested.
 
 `differential_expression.expression_atlas` configures a descriptive,
 cross-cell-type expression summary in the combined trajectory report. It uses
-the gene intersection across all studies, pools raw counts to one study ×
-AIFI-L2 cell-type profile, applies the depth filter to that exact intersection,
+the gene intersection across the supplied tissue pseudobulk merges, pools raw
+counts to one study × `harmonized_celltype` profile, applies the depth filter to that exact intersection,
 then calculates `log2(CPM + pseudocount)` and averages log values equally across
 retained studies. The report records the outer-union gene availability matrix
 and overlap display next to this atlas, along with per-study counts outside the
@@ -151,8 +151,8 @@ cell type needs two retained studies. Genes with at least 1 CPM in one retained
 cell type enter the gene-expression UMAP. Each gene is centered and scaled only
 for its PCA (up to 100 components) and UMAP (50 neighbors); the report shows
 the unscaled mean expression and the per-gene SD used for that scaling, then
-uses the scaled values only for its requested AIFI-L1 summaries (mean across
-each L1 class's retained L2 types). The report separately contrasts the study-balanced 5′ and 3′
+uses the scaled values for configured parent-group summaries (AIFI L1 for
+blood, Fullard class for brain). The report separately contrasts the study-balanced 5′ and 3′
 matrices (`5′ − 3′`) and the intronic-read and non-intronic matrices
 (`intronic − non-intronic`). Both are calculated once each side has at least
 one depth-qualified study in a cell type. `minimum_studies_per_technology` is

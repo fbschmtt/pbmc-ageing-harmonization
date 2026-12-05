@@ -23,7 +23,7 @@ export function GeneTypePairCard({
   useEffect(() => {
     let active = true
     setAgeEffectLoaded(false)
-    loadCombinedAgeEffect(record.cellType, record.gene)
+    loadCombinedAgeEffect(record.cellType, record.gene, record.tissue)
       .then((value) => {
         if (active) setCombinedAgeEffect(value)
       })
@@ -34,7 +34,7 @@ export function GeneTypePairCard({
         if (active) setAgeEffectLoaded(true)
       })
     return () => { active = false }
-  }, [record.cellType, record.gene])
+  }, [record.cellType, record.gene, record.tissue])
   return (
     <article className="pair-card">
       <p className="eyebrow">Gene–celltype pair</p>

@@ -14,7 +14,7 @@ def check_failures(outdir: Path, phase: str = 'fits') -> None:
         'analysis/per_type/test-type/ageing_clock/report.html',
         'analysis/per_type/test-type/differential_expression/merged.csv',
         'analysis/per_type/test-type/differential_expression/report.html',
-        'analysis/per_type/cell_type_manifest.json', 'index.html',
+        'analysis/per_type/cell_type_manifest_blood.json', 'index.html',
     ]
     if phase != 'all-cells':
         required.append('analysis/per_type/test-type/analysis/report.html')
@@ -36,7 +36,7 @@ def check_failures(outdir: Path, phase: str = 'fits') -> None:
         assert (outdir / 'analysis/per_gene/failed-type/test-gene/gene_age_result.csv').is_file()
         assert (outdir / 'analysis/per_type/failed-type/ageing_clock/age_clock.json').is_file()
         assert (outdir / 'analysis/per_type/failed-type/differential_expression/merged.csv').is_file()
-    manifest = json.loads((outdir / 'analysis/per_type/cell_type_manifest.json').read_text())
+    manifest = json.loads((outdir / 'analysis/per_type/cell_type_manifest_blood.json').read_text())
     assert manifest['status'] == 'partial', manifest
     if phase == 'all-cells':
         assert manifest['cell_types'] == []

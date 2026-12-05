@@ -64,9 +64,9 @@ def check_main_failures(nextflow: str) -> None:
                     assert actual == exitcode, task
                 else:
                     assert task['status'] == 'COMPLETED' and actual == '0', task
-            assert not any(task_identity(task)[0] == 'HARMONIZE' for task in summary['tasks'])
+            assert not any(task_identity(task)[0] == 'INGEST_STUDY_SHARDS' for task in summary['tasks'])
             assert (outdir / 'index.html').is_file()
-            manifest = json.loads((outdir / 'analysis/per_type/cell_type_manifest.json').read_text())
+            manifest = json.loads((outdir / 'analysis/per_type/cell_type_manifest_blood.json').read_text())
             assert manifest['status'] == 'complete', manifest
             assert {row['slug'] for row in manifest['cell_types']} == {'test-type', 'failed-type'}
             for slug in ('test-type', 'failed-type'):
@@ -84,12 +84,13 @@ def check_main_failures(nextflow: str) -> None:
                 assert (root / 'differential_expression/report.html').exists() == expected_report
             profiles = check_gene_profiles(summary['tasks'], outdir, planted_gene=False)
             assert profiles == (1 if name == 'de-fit' else 2)
-            benchmark = json.loads((outdir / 'harmonization/integration_benchmark/integration_benchmark.json').read_text())
-            failed_method = task_identity(failed)[1].removeprefix('integration method ')
+            benchmark_root = outdir / 'harmonization/integration_benchmark/blood'
+            benchmark = json.loads((benchmark_root / 'integration_benchmark.json').read_text())
+            failed_method = task_identity(failed)[1].removeprefix('blood integration method ')
             expected_methods = set(methods) - ({failed_method} if name == 'benchmark' else set())
             assert {row['name'] for row in benchmark['methods']} == expected_methods, benchmark
             assert benchmark['status'] == ('partial' if name == 'benchmark' else 'complete'), benchmark
-            assert (outdir / 'harmonization/integration_benchmark/report.html').is_file()
+            assert (benchmark_root / 'report.html').is_file()
             if name == 'benchmark':
                 # The production one-fork limit and first-task failure exercise queued siblings.
                 siblings = list(task_index(summary['tasks'], failed_process).values())

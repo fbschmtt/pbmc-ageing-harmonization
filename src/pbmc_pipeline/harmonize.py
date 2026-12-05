@@ -200,6 +200,8 @@ def harmonize_study(
             "input": str(input_path),
             "pipeline_version": "0.1.0",
         }
+        if "trained_model" in annotation:
+            adata.uns["pipeline_provenance"]["annotation_reference"] = dict(study["provenance"])
         _normalize_nullable_strings_for_h5ad(adata)
         started = time.perf_counter()
         adata.write_h5ad(
@@ -218,8 +220,14 @@ def harmonize_study(
         gc.collect()
     elif annotation["method"] == "celltypist":
         LOGGER.info("study=%s step=annotate_celltypist status=skipped_validate_only", study_id)
-        for level in annotation["levels"]:
-            adata.obs[f"aifi_{level}_majority"] = "not_run"
+        if "trained_model" in annotation:
+            adata.obs["harmonized_celltype"] = "not_run"
+        else:
+            reference = pipeline["annotation_references"][annotation.get("reference", "blood")]
+            for level in annotation["levels"]:
+                adata.obs[f"aifi_{level}_majority"] = "not_run"
+                if level == reference["canonical_prediction"]:
+                    adata.obs["harmonized_celltype"] = "not_run"
     else:
         raise ValueError(f"Unknown annotation method: {annotation['method']}")
 
@@ -230,6 +238,7 @@ def harmonize_study(
     _log_step(study_id, "validate_output", started, cells=adata.n_obs, genes=adata.n_vars)
     report = {
         "study": study_id,
+        "tissue": study.get("tissue", "not_provided"),
         "status": "validated" if validate_only else "complete",
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "input": str(input_path),
@@ -480,20 +489,40 @@ def _predict_celltypist(
     """Run CellTypist majority voting using the graph currently on ``adata``."""
     import celltypist
 
+    if "trained_model" in annotation:
+        model_path = Path(annotation["trained_model"])
+        prediction = celltypist.annotate(
+            adata, model=celltypist.models.Model.load(str(model_path)), majority_voting=True
+        )
+        labels = prediction.predicted_labels["majority_voting"]
+        if not labels.index.equals(adata.obs_names):
+            raise ValueError("CellTypist reference prediction index differs from input cells")
+        output_column = annotation.get("output_column", "harmonized_celltype")
+        adata.obs[output_column] = labels
+        return
+
     for level in annotation["levels"]:
         LOGGER.info(
             "study=%s step=annotate_celltypist start level=%s cells=%d",
             study_id, level, adata.n_obs,
         )
         started = time.perf_counter()
-        model_path = root / pipeline["models"][f"aifi_{level}"]
+        reference_name = annotation.get("reference", "blood")
+        reference = pipeline["annotation_references"][reference_name]
+        if reference["kind"] != "pretrained":
+            raise ValueError(f"Reference {reference_name!r} requires a trained model artifact")
+        model_path = root / pipeline["models"][reference["model_keys"][level]]
         prediction = celltypist.annotate(
             adata, model=celltypist.models.Model.load(str(model_path)), majority_voting=True
         )
         labels = prediction.predicted_labels["majority_voting"]
         if not labels.index.equals(adata.obs_names):
             raise ValueError(f"CellTypist {level} prediction index differs from input cells")
-        adata.obs[f"{label_prefix}aifi_{level}{label_suffix}_majority"] = labels
+        reference_prefix = reference["label_prefix"]
+        prediction_column = f"{label_prefix}{reference_prefix}_{level}{label_suffix}_majority"
+        adata.obs[prediction_column] = labels
+        if level == reference["canonical_prediction"]:
+            adata.obs["harmonized_celltype"] = labels
         _log_step(
             study_id, "annotate_celltypist", started, level=level,
             model=model_path.name, graph=adata.uns["neighbors"]["params"].get("use_rep"),

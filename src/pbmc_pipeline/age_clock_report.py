@@ -61,9 +61,10 @@ def main() -> None:
                 type_document = json.loads(type_manifest.read_text())
                 if args.cell_type:
                     requested = args.cell_type.strip()
-                    if type_document.get("cell_type") != requested and slugify(
-                        str(type_document.get("cell_type", ""))
-                    ) != requested:
+                    type_slug = type_manifest.parent.parent.name
+                    if (type_document.get("cell_type") != requested
+                            and slugify(str(type_document.get("cell_type", ""))) != requested
+                            and type_slug != requested):
                         continue
                 manifests.extend(
                     type_manifest.parent / str(method["method"]) / "age_clock.json"
@@ -81,7 +82,8 @@ def main() -> None:
             matches = []
             for path in manifests:
                 manifest = json.loads(path.read_text())
-                if any(
+                type_slug = path.parent.parent.parent.name
+                if type_slug == requested or any(
                     record["cell_type"] == requested
                     or slugify(record["cell_type"]) == requested
                     for record in manifest.get("cell_types", [])

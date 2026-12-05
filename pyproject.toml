@@ -54,8 +54,6 @@ where = ["src"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
-addopts = "-m 'not external_models'"
-markers = ["external_models: compatibility checks requiring locally acquired AIFI model binaries"]
 
 [tool.ruff]
 line-length = 100

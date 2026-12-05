@@ -1,4 +1,4 @@
-# Static atlas data contract
+# Tissue Ageing Explorer data contract
 
 [Documentation](../README.md)
 
@@ -85,14 +85,13 @@ a local cleanup list and is not a browser data asset.
 | `pipeline-trajectory-map.json` | Compact significant-point coordinates and labels for the global map. Full seven-bin profiles are fetched from `trajectory-details/<gene-bucket>.json` when a point or gene needs detail. |
 | `pipeline-trajectory-preview.svg` | Static preview shown while the interactive global map loads. |
 | `trajectory-details/<gene-bucket>.json` | The single published copy of full gene–cell-type trajectories selected for clustering. Each record has UMAP `x`/`y`, cluster, omnibus adjusted p-value, seven scaled age-bin values, and the signed maximum absolute **raw** log2 fold change relative to 20–30. When available, reference expression is study-balanced reference-bin CPM with contributing sample and study counts. Cell count is unavailable. This is not the universe of tested genes. |
-| `pipeline-composition-index.json` | Study-level `records` describe mean adult fractions within an AIFI L1 parent and model diagnostics. `coefficients` are per-study effects with confidence bounds; age is per decade. `ageEstimates` are adjusted fraction changes relative to `referenceBin` for `l1_parent` or `retained_pbmc`, with confidence bounds and per-bin sample counts. Reference mean and adjusted fractions can be null. `ageStatus` records model completion or skip reasons. Fractions measure relative representation, not absolute abundance. |
+| `pipeline-composition-index.json` | Study-level `records` describe mean adult fractions within a tissue-specific parent compartment and model diagnostics. Every record carries its tissue (`pbmc` or `brain`) so identically named cell types remain separate. `coefficients` are per-study effects with confidence bounds; age is per decade. `ageEstimates` are adjusted fraction changes relative to `referenceBin` for `l1_parent` or `retained_pbmc`; the latter means all retained cells in the record's tissue (PBMCs for blood, brain cells for brain). Estimates include confidence bounds and per-bin sample counts. Reference mean and adjusted fractions can be null. `ageStatus` records model completion or skip reasons with tissue identity. Fractions measure relative representation, not absolute cell abundance. |
 | `pathway-index.json` | Optional curated sets with identifier, label, description, uppercase genes and source filename. Source-file hashes are recorded in the release manifest; permissions and citations require separate review. |
 | `single-cell-index.json`, `single-cell/*.json` and `single-cell-images/<sha256>.png` | Optional per-type summaries from completed single-cell analyses. When a cell-type manifest exists, only types marked complete in it are included; otherwise available completed reports are used. Each type references the named local cluster UMAP in `analysis/site-assets.json`, an optional image of significant merged age-DE gene expression on that UMAP, up to ten positive and ten negative markers per cluster ranked by log₂ fold change, and cluster-fraction figures when available. The age-DE figure selects up to five positive and four negative age effects by adjusted p-value and exports only the rendered PNG, not per-cell expression values. Newly rendered reports provide a per-cluster figure and pooled/per-study summaries: sample counts, mean observed fraction, and unadjusted linear slopes in percentage points per decade. Figures show sample-level age and fraction points without sample identifiers. The manifest explicitly records whether eligible zero-count samples are included. Trends are descriptive and the pooled trend is study-unadjusted. Figures are separate PNG files referenced by the JSON, including per-cluster fraction figures. Identical optimized PNG bytes share one content-addressed file; the filename is the SHA-256 hash of those bytes. The original per-cell data and identifiers are not exported. Input report, notebook, marker-table, asset-manifest and PNG hashes are included in the source inventory; hashes do not prove common run lineage. |
 | `gene-metadata.json` | Optional PANTHER annotations for retained trajectory genes, including source version, URL and source SHA-256. Built during export when the pinned source and trajectory inputs are available. Annotations currently cover retained trajectory genes, so a gene with a linear DE result can still have no function annotation. |
 | `reports/<release-id>/analysis/…/report.html` | Available per-type DE and combined trajectory HTML reports, copied unchanged and linked from the modelling page. These reports may contain sample-level identifiers and diagnostics. The export does not include their linked CSV or other companion downloads; those links can be unavailable on the site. |
-| `reports/<release-id>/harmonization/harmonization_qc/<study>/report.html` | Available study QC reports, discovered from the harmonization output and linked on the datasets page. These may contain sample-level information; review them before publication. |
-| `images/<release-id>/studies/<study>-umap.png` | The standalone AIFI L2 UMAP from the study QC notebook, with a transparent background. Older QC notebooks without this figure do not produce a UMAP asset; rerender the study report to include it. |
-| `images/<release-id>/studies/<study>-heatmap.png` | The study-label versus AIFI L2 comparison extracted from the study QC notebook, with a transparent background, when available. |
+| `reports/<release-id>/harmonization/harmonization_qc/<study-or-shard-artifact-id>/report.html` | Available study/shard QC reports, discovered from the harmonization output and linked on the datasets page. Multi-file study reports remain separate and may contain sample-level information; review them before publication. |
+| `images/<release-id>/studies/<artifact-id>-umap.png` and `-heatmap.png` | Named study QC figures exported from the versioned `qc-assets.json` manifest. The manifest provides each label, relative path, and SHA-256; sharded studies keep separate images per artifact. |
 
 ## Browser display semantics
 
@@ -161,9 +160,10 @@ recorded; this is not a verified analysis-time snapshot. Donor and cell counts
 are derived from the available merged single-cell and study metadata. Data
 licences are recorded as unknown until reviewed.
 Age-bin support is drawn from the trajectory analysis metadata when available.
-Regenerating a study QC report updates its notebook and HTML; the site continues
+Regenerating a study QC report updates its `qc-assets.json` manifest, images,
+notebook, and HTML; the site continues
 to show the previous export until `make site-export` is run again. See the
-[site setup and refresh instructions](README.md#static-presentation-site).
+[site setup and refresh instructions](README.md#tissue-ageing-explorer).
 
 HTML reports are included by default when present. The workflow report-index
 renderer generates `reports/<release-id>/index.html` using only the reports

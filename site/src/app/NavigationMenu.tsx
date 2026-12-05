@@ -6,14 +6,22 @@ export function NavigationMenu({
   pages,
   page,
   navigate,
+  options,
+  selectedOption,
+  onSelectOption,
+  active: activeOverride,
 }: {
   label: string
   pages: NavPage[]
   page: Page
   navigate: (page: Page) => void
+  options?: { id: string; label: string }[]
+  selectedOption?: string
+  onSelectOption?: (id: string) => void
+  active?: boolean
 }) {
   const menu = useRef<HTMLDetailsElement>(null)
-  const active = pages.some((item) => item.id === page)
+  const active = activeOverride ?? pages.some((item) => item.id === page)
   useEffect(() => {
     const closeOutside = (event: PointerEvent) => {
       if (menu.current && !menu.current.contains(event.target as Node)) menu.current.open = false
@@ -37,24 +45,43 @@ export function NavigationMenu({
       }}
     >
       <summary>
-        {label} <span aria-hidden="true">⌄</span>
+        {label}{' '}
+        <span className="nav-menu-chevron" aria-hidden="true">
+          ⌄
+        </span>
       </summary>
       <div className="nav-menu-panel">
-        {pages.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={page === item.id ? 'active' : ''}
-            aria-current={page === item.id ? 'page' : undefined}
-            onClick={() => {
-              if (menu.current) menu.current.open = false
-              navigate(item.id)
-            }}
-          >
-            <strong>{item.label}</strong>
-            {item.description && <span>{item.description}</span>}
-          </button>
-        ))}
+        {options
+          ? options.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={selectedOption === item.id ? 'active' : ''}
+                aria-current={selectedOption === item.id ? 'page' : undefined}
+                onClick={() => {
+                  if (menu.current) menu.current.open = false
+                  onSelectOption?.(item.id)
+                  navigate('datasets')
+                }}
+              >
+                <strong>{item.label}</strong>
+              </button>
+            ))
+          : pages.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={page === item.id ? 'active' : ''}
+                aria-current={page === item.id ? 'page' : undefined}
+                onClick={() => {
+                  if (menu.current) menu.current.open = false
+                  navigate(item.id)
+                }}
+              >
+                <strong>{item.label}</strong>
+                {item.description && <span>{item.description}</span>}
+              </button>
+            ))}
       </div>
     </details>
   )

@@ -22,6 +22,8 @@ workflow-lint: ## Lint the Nextflow workflow (requires Nextflow >=25.04)
 	$(NXF) lint age_clocks.nf
 	$(NXF) lint tests/workflows/de_publication.nf
 	$(NXF) lint tests/workflows/cell_type_selection.nf
+	$(NXF) lint tests/workflows/tissue_cell_type_dispatch.nf
+	$(NXF) lint tests/workflows/integration_benchmark.nf
 	$(NXF) lint tests/workflows/analysis_failures.nf
 	$(NXF) lint tests/workflows/gene_resume.nf
 
@@ -36,42 +38,17 @@ PYTEST_ARGS ?=
 test-unit: $(VENV_DEPS) ## Run deterministic unit and output-contract tests
 	$(VENV_PYTHON) -m pytest -q $(PYTEST_ARGS)
 
-.PHONY: test-models
-test-models: $(VENV_DEPS) ## Check compatibility with locally acquired AIFI models
-	$(VENV_PYTHON) -m pytest -q -m external_models
+CHECKS ?= publication,selection,tissues,benchmark,modes,preflight,failures,main-failures,resume,shards
+test-workflow: $(VENV_DEPS) ## Run named Nextflow contract checks; set CHECKS to run a subset
+	$(VENV_PYTHON) -m scripts.run_workflow_tests --nextflow "$(NXF)" --checks "$(CHECKS)"
 
 verify: STUDIES = $(TEST_STUDIES)
-verify: lint test-unit test-models workflow-lint docs-check workflow-test-publication workflow-test-selection workflow-test-modes workflow-test-preflight workflow-test-failures workflow-test-main-failures workflow-test-resume site-test site-test-browser run-all-test ## Run static, frontend, and fresh Docker workflow checks
+verify: lint test-unit workflow-lint docs-check site-test site-test-browser run-all-test ## Run code/site checks and a fresh composed test workflow
+	$(MAKE) run-de-synthetic-test OUTDIR=output/test TISSUE=brain
 	$(MAKE) site-test-workflow
+	@printf '\nFull verification passed: code, workflows, synthetic brain DE, and site checks succeeded.\n'
 
-.PHONY: workflow-test-publication
-workflow-test-publication: ## Exercise DE publication and staging with lightweight Nextflow stubs
-	@mkdir -p output/tests
-	@set -e; publication_dir=$$(mktemp -d "$(CURDIR)/output/tests/de-publication.XXXXXX"); \
-	$(NXF) run tests/workflows/de_publication.nf -c nextflow.config -profile standard -stub-run \
-	  -work-dir "$$publication_dir/work" --outdir "$$publication_dir/published"; \
-	python3 scripts/check_de_publication.py --outdir "$$publication_dir/published"
-
-.PHONY: workflow-test-selection
-workflow-test-selection: ## Check cell-type selection and split/analysis pairing without Docker
-	$(NXF) run tests/workflows/cell_type_selection.nf -c nextflow.config -profile standard -ansi-log false
-	python3 scripts/check_cell_type_selection.py --nextflow "$(NXF)"
-
-.PHONY: workflow-test-failures
-workflow-test-failures: ## Prove that independent failed analysis tasks preserve sibling outputs and partial summaries
-	python3 -m scripts.check_workflow_failures --nextflow "$(NXF)"
-
-.PHONY: workflow-test-resume
-workflow-test-resume: ## Check scientific caching and report-only invalidation with the real profile graph
-	python3 -m scripts.check_workflow_resume --nextflow "$(NXF)"
-
-.PHONY: workflow-test-modes
-workflow-test-modes: ## Check main workflow modes, branch defaults and input preflight without scientific data
-	python3 scripts/check_workflow_modes.py --nextflow "$(NXF)"
-
-.PHONY: workflow-test-main-failures check-workflow-inventory
-workflow-test-main-failures: ## Prove single-task failure isolation and DE handoffs through main.nf with stubs
-	python3 -m scripts.check_main_workflow_failures --nextflow "$(NXF)"
+.PHONY: check-workflow-inventory
 
 WORKFLOW_INVENTORY_CHECK = python3 -m scripts.check_workflow_inventory --outdir "$(OUTDIR)" --mode "$(or $(PIPELINE_MODE),full)" --cell-types "$(VERIFY_CELL_TYPES)" --clock-cell-type "$(CELL_TYPE)"
 check-workflow-inventory: OUTDIR = output/test
@@ -81,7 +58,3 @@ check-workflow-inventory: ## Validate current composed test tasks and every sele
 .PHONY: workflow-failures
 workflow-failures: ## Show task errors and failed DE models from the latest saved workflow; optional OUTDIR
 	python3 -m scripts.show_workflow_failures --outdir "$(OUTDIR)"
-
-.PHONY: workflow-test-preflight
-workflow-test-preflight: $(VENV_DEPS) ## Check real configuration validation and fatal fan-out gating without scientific fits
-	PATH="$(CURDIR)/.venv/bin:$$PATH" python3 -m scripts.check_configuration_preflight --nextflow "$(NXF)"

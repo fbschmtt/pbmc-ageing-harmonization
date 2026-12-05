@@ -8,7 +8,8 @@ include { CELL_TYPE_ANALYSIS } from '../../workflows/cell_type_analysis'
 
 workflow {
     def root = file(params.project_dir)
-    def fixture = channel.value(file("${projectDir}/fixtures/pseudobulk.txt", checkIfExists: true))
+    def fixture_file = file("${projectDir}/fixtures/pseudobulk.txt", checkIfExists: true)
+    def fixture = channel.value(fixture_file)
     def config = channel.value(file(root.resolve('config/pipeline.json'), checkIfExists: true))
     DIFFERENTIAL_EXPRESSION(
         fixture, config,
@@ -25,8 +26,10 @@ workflow {
     )
     AGE_CLOCKS(fixture, config, '', root)
     CELL_TYPE_ANALYSIS(
-        fixture, config,
+        channel.value(tuple('blood', fixture_file)), config,
         channel.value(file(root.resolve('reports/cell_type_report.py'), checkIfExists: true)),
-        channel.value([file("${projectDir}/fixtures/model.txt", checkIfExists: true)]), [], channel.empty(),
+        channel.value(tuple('blood', 'harmonized_celltype', '', [])),
+        channel.value(tuple('blood', [file("${projectDir}/fixtures/model.txt", checkIfExists: true)])),
+        channel.empty(),
     )
 }

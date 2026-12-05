@@ -2,6 +2,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { CellTypeSelector } from '../../components/CellTypeSelector'
 import { ChoiceMenu } from '../../components/ChoiceMenu'
 import { loadClockIndex, loadClockModel } from '../../data/clocks'
+import {
+  cellTypeSelectionKey,
+  cellTypeSelectionLabel,
+  cellTypeSelectionTissue,
+} from '../../data/cellTypeSelection'
 import type { ClockCellType, ClockMethod, ClockMethodSummary, ClockPrediction } from '../../data/contracts.mjs'
 import { formatNumber } from '../../theme/format'
 import './transcriptomicClocks.css'
@@ -130,7 +135,14 @@ export function TranscriptomicClockPage({
 
   useEffect(() => {
     if (!cellTypes.length) return
-    const preferred = cellTypes.find((cell) => cell.scope !== 'cross_cell_type' && cell.label === preferredCellType)
+    const preferredLabel = cellTypeSelectionLabel(preferredCellType)
+    const preferredTissue = cellTypeSelectionTissue(preferredCellType)
+    const preferred = cellTypes.find(
+      (cell) =>
+        cell.scope !== 'cross_cell_type' &&
+        cell.label === preferredLabel &&
+        (preferredTissue === null || preferredTissue === 'pbmc'),
+    )
     const firstCell = cellTypes.find((cell) => cell.scope !== 'cross_cell_type') ?? cellTypes[0]
     setSelectedCellId((preferred ?? firstCell).id)
   }, [cellTypes, preferredCellType])
@@ -169,7 +181,7 @@ export function TranscriptomicClockPage({
   const selectCellType = (id: string) => {
     setSelectedCellId(id)
     const cell = cellTypes.find((item) => item.id === id)
-    if (cell && cell.scope !== 'cross_cell_type') onSelectCellType(cell.label)
+    if (cell && cell.scope !== 'cross_cell_type') onSelectCellType(cellTypeSelectionKey('pbmc', cell.label))
   }
 
   return (

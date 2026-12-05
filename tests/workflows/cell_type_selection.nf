@@ -23,4 +23,15 @@ workflow {
             assert selected == [inputs[0]]
             'Cell-type selection and input pairing checks passed'
         }
+    channel.fromList(inputs).toList()
+        // A bare list is flattened by combine; wrapping keeps the complete
+        // list of split entries intact beside the configuration value.
+        .map { entries -> [entries: entries] }
+        .combine(channel.value('validated-config'))
+        .map { combined ->
+            assert combined[0].entries == inputs
+            assert combined[1] == 'validated-config'
+            'Collected split-list/config channel shape check passed'
+        }
+        .view()
 }

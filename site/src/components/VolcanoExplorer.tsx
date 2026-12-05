@@ -48,7 +48,7 @@ export function VolcanoExplorer({
               value={geneSet.value}
               onChange={geneSet.onChange}
               onClear={() => geneSet.onChange('')}
-              helper="This gene set is shared across the atlas."
+              helper="This gene set is shared across the explorer."
               pathwaySets={geneSet.pathwaySets}
               activePathway={geneSet.activePathway}
               onSelectPathway={geneSet.onSelectPathway}

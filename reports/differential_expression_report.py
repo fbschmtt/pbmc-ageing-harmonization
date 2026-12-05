@@ -374,7 +374,10 @@ abundance_path = de_dir / "abundance_input.tsv"
 if not abundance_path.is_file():
     raise FileNotFoundError(f"{abundance_path}: rerun the per-type DE task to create abundance inputs")
 adata = SimpleNamespace(obs=pd.read_csv(abundance_path, sep="	"))
-parent_values = adata.obs["aifi_l1_parent_for_l2"].unique()
+tissue = str(de_run_metadata.get("tissue", "blood"))
+tissue_plural = "brain cells" if tissue == "brain" else "PBMCs"
+parent_column = "cell_type_parent" if "cell_type_parent" in adata.obs else "aifi_l1_parent_for_l2"
+parent_values = adata.obs[parent_column].unique()
 if len(parent_values) != 1:
     raise ValueError(f"{cell_type_name!r} maps to multiple configured L1 parents")
 parent = str(parent_values[0])
@@ -392,7 +395,7 @@ summary_metrics = [
 ]
 display(HTML(render_report_header(
     title=cell_type_name,
-    eyebrow="PBMC ageing · pseudobulk differential expression",
+    eyebrow=f"{'Brain' if tissue == 'brain' else 'PBMC'} ageing · pseudobulk differential expression",
     subtitle=(
         "Sample-level pseudobulk differential-expression models, age-bin trajectories, "
         "and residual structure for this cell type."
@@ -1669,9 +1672,9 @@ def plot_parent_fraction_coefficients(
 # <a id="sample-fractions"></a>
 # ## Sample-Level Fraction Across Age
 #
-# Each point is one study × sample. The left panel uses all retained PBMCs as
-# denominator; the right panel uses the manually configured AIFI-L1 parent
-# derived from every cell's merged L2 call, never from a separate L1 classifier.
+# Each point is one study × sample. The left panel uses all retained tissue cells as
+# denominator; the right panel uses the configured parent compartment. For tissues
+# without a finer parent taxonomy, the tissue itself is the configured compartment.
 # Samples with fewer than the configured denominator-cell cutoff are excluded.
 # Facets show descriptive within-study linear fits for all samples and for age
 # ≥20. The all-study view places all studies in one panel per denominator, with
@@ -1682,7 +1685,7 @@ def plot_parent_fraction_coefficients(
 min_fraction_denominator = pipeline["differential_expression"]["abundance"]["min_fraction_denominator_cells"]
 fraction_specs = []
 for denominator, fraction_column, title, ylabel in [
-    ("n_cells_in_sample", "fraction_of_retained_pbmc", "Fraction of all retained PBMCs", "Fraction of retained PBMCs"),
+    ("n_cells_in_sample", "fraction_of_retained_tissue", f"Fraction of all retained {tissue_plural}", f"Fraction of retained {tissue_plural}"),
     ("n_cells_in_sample_l1_parent", "fraction_within_aifi_l1_parent", None, None),
 ]:
     fraction_specs.append((
@@ -1695,7 +1698,7 @@ for denominator, fraction_column, title, ylabel in [
         title,
         ylabel,
     ))
-parent = adata.obs["aifi_l1_parent_for_l2"].iloc[0]
+parent = adata.obs[parent_column].iloc[0]
 fraction_specs[1] = (
     fraction_specs[1][0], fraction_specs[1][1], f"Fraction within {parent}", f"Fraction of {parent}"
 )
@@ -1721,7 +1724,7 @@ display(Markdown(
 # %% [markdown]
 # Each study has a separate ordinary least-squares model with one row per
 # eligible sample aged **20 years or older**. The response is this cell type's
-# fraction of its derived AIFI-L1 parent compartment. Age and BMI are numeric;
+# fraction of its configured parent compartment. Age and BMI are numeric;
 # sex, CMV, and smoking status are categorical treatment-coded terms. A
 # covariate is included
 # when it is present and observed in at least 95% of adult samples in that
@@ -1732,7 +1735,7 @@ display(Markdown(
 # scaled to a 10-year change. The bottom row compares each model's
 # residual SD with a conditional parametric bootstrap of binomial cell-sampling
 # noise. For donor *i*, the reported OLS model supplies its fitted fraction
-# \(p_i\), clipped to [0, 1], and its observed parent-cell count is \(n_i\).
+# \(p_i\), clipped to [0, 1], and its observed parent-compartment cell count is \(n_i\).
 # Each replicate draws \(K_i \sim Binomial(n_i, p_i)\), analyzes
 # \(K_i / n_i\) with the same covariate design, and records the residual SD.
 # This holds the fitted covariate structure fixed and varies only finite
@@ -1768,7 +1771,7 @@ if fraction_age_results.empty:
 else:
     figure, axes = plt.subplots(1, 2, figsize=(14, 5), squeeze=False, sharey=True)
     for axis, (denominator, title) in zip(axes.flat, [
-        ("retained_pbmc", "Within retained PBMCs"), ("l1_parent", f"Within {parent}"),
+        ("retained_pbmc", f"Within retained {tissue_plural}"), ("l1_parent", f"Within {parent}"),
     ]):
         subset = fraction_age_results.loc[fraction_age_results["denominator"] == denominator]
         for study, rows in subset.groupby("study", sort=True):
@@ -1800,7 +1803,7 @@ fraction_residual_diagnostics = read_table(diagnostics_dir / "fraction_model_dia
 display(Markdown("#### Fraction-Model Residual and Sampling Diagnostics"))
 fraction_diagnostics_display = fraction_residual_diagnostics.rename(columns={
     "cell_type": "Cell type",
-    "aifi_l1_parent": "L1 parent",
+    "aifi_l1_parent": "Parent compartment",
     "response": "Response",
     "study": "Study",
     "residual_sd": "Residual SD",
@@ -1876,7 +1879,7 @@ display(Markdown(
 ))
 display(Markdown(
     "These age-trend views are secondary to the adult-only adjusted estimates above. "
-    "The within-L1 within-study panel opens on load; the all-retained-PBMC panel starts "
+    "The within-parent within-study panel opens on load; the all-retained-tissue panel starts "
     "closed. Both show all-age and adult-only linear fits. "
     "The all-study panels show one descriptive lowess curve per study."
 ))
@@ -2679,13 +2682,13 @@ if de_dir:
                 adult_age_path = Path(de_dir) / developmental_age_fit.get(
                     "results_by_covariate", {}
                 ).get("adult_age", "")
-                developmental_age_path = Path(de_dir) / developmental_age_fit.get(
+                juvenile_age_path = Path(de_dir) / developmental_age_fit.get(
                     "results_by_covariate", {}
                 ).get("juvenile_age", "")
                 required_age_columns = {"gene", "log2FoldChange", "padj"}
-                if adult_age_path.is_file() and developmental_age_path.is_file():
+                if adult_age_path.is_file() and juvenile_age_path.is_file():
                     adult_age = pd.read_csv(adult_age_path)
-                    developmental_age = pd.read_csv(developmental_age_path)
+                    developmental_age = pd.read_csv(juvenile_age_path)
                     if (
                         required_age_columns.issubset(adult_age.columns)
                         and required_age_columns.issubset(developmental_age.columns)
@@ -3043,6 +3046,17 @@ if de_dir:
                                 "_No juvenile genes have finite age effects and adjusted "
                                 "p-values for the volcano plot._"
                             ))
+            elif developmental_age_fit.get("status") in {"skipped", "failed"}:
+                status = developmental_age_fit["status"]
+                reason = developmental_age_fit.get("reason") or developmental_age_fit.get("error")
+                explanation = (
+                    f" The model reported: {reason}." if reason else ""
+                )
+                display(Markdown(
+                    "### Juvenile versus adult age effects were not estimated\n\n"
+                    f"The developmental fit was {status}; the other DE results remain available."
+                    f"{explanation}"
+                ))
         if age_trajectory_fit or age_trajectory_results is not None:
             display(Markdown(
                 "<a id=\"age-bin-trajectories\"></a>\n## Age-Bin Trajectories"

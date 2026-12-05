@@ -1,6 +1,9 @@
 # Source data and generated artifacts
 input_data/**
 !input_data/README.md
+new_data/**/*.h5ad.downsamp
+new_data/**/*.ipynb
+node_modules/
 test_data/
 cache/
 output/

@@ -11,6 +11,7 @@ import pandas as pd
 from pbmc_pipeline.age_trajectory import prepare_age_trajectory_metadata
 from pbmc_pipeline.config import AgeTrajectorySettings, read_json
 from pbmc_pipeline.differential_expression import (
+    _abundance_parent_map,
     _center_continuous_design_columns,
     _design_with_covariates,
     _maximal_per_study_covariates,
@@ -23,6 +24,72 @@ from pbmc_pipeline.differential_expression import (
     combine_cell_type_differential_expression,
     list_pseudobulk_cell_types,
 )
+from pbmc_pipeline.differential_expression import (
+    main as differential_expression_main,
+)
+
+
+def test_brain_abundance_accepts_harmonized_celltype_without_aifi_parent_mapping() -> None:
+    obs = pd.DataFrame({
+        "study": ["fullard26", "fullard26"], "sample": ["s1", "s1"],
+        "study_site": ["H", "H"], "age": [70, 70], "sex": ["female", "female"],
+        "n_cells": [12, 8], "harmonized_celltype": ["EN_L2_3_IT", "EN_L3_5_IT_1"],
+    })
+    pipeline = {
+        "tissues": {"brain": {"abundance_parent": {
+            "mode": "cell_type_hierarchy", "mapping": "brain_subclass_parent_class",
+        }}},
+        "cell_type_analysis": {"brain_subclass_parent_class": {
+            "EN_L2_3_IT": "EN", "EN_L3_5_IT_1": "EN",
+        }},
+    }
+    parent_map = _abundance_parent_map(
+        pipeline, "brain", obs["harmonized_celltype"], {},
+    )
+    abundance = _sample_abundance_input(obs, parent_map, "EN_L2_3_IT", "harmonized_celltype")
+    assert abundance["harmonized_celltype"].tolist() == ["EN_L2_3_IT"]
+    assert abundance["cell_type_parent"].tolist() == ["EN"]
+    assert abundance["n_cells_in_sample_l1_parent"].tolist() == [20]
+    assert abundance["n_cells"].tolist() == [12]
+    assert (abundance["n_cells"] / abundance["n_cells_in_sample_l1_parent"]).tolist() == [0.6]
+    assert "aifi_l2_majority" not in abundance
+
+
+def test_brain_de_cli_selects_reference_celltypist_labels(tmp_path, monkeypatch) -> None:
+    import sys
+
+    import pbmc_pipeline.differential_expression as de
+
+    pipeline = {
+        "tissues": {
+            "blood": {"cell_type_column": "harmonized_celltype"},
+            "brain": {"cell_type_column": "harmonized_celltype"},
+        },
+        "differential_expression": {},
+    }
+    observed = {}
+    monkeypatch.setattr(de, "load_analysis_configuration", lambda _: pipeline)
+    monkeypatch.setattr(de, "list_pseudobulk_cell_types", lambda _path, config: observed.update(config=config) or [])
+    output = tmp_path / "cell-types.tsv"
+    monkeypatch.setattr(sys, "argv", ["pbmc-differential-expression", "--input", "brain.h5ad",
+                                        "--config", "config.json", "--list-cell-types",
+                                        "--cell-types-output", str(output), "--tissue", "brain"])
+    differential_expression_main()
+    assert observed["config"]["differential_expression"]["split_by"] == "harmonized_celltype"
+
+
+def test_synthetic_brain_pseudobulk_uses_brain_tissue_and_subclass_labels(tmp_path) -> None:
+    import anndata as ad
+
+    from pbmc_pipeline.synthetic_de import create_synthetic_pseudobulk
+
+    path = create_synthetic_pseudobulk(
+        tmp_path / "brain.h5ad", trajectory_settings=TRAJECTORY_SETTINGS, tissue="brain",
+    )
+    data = ad.read_h5ad(path)
+    assert set(data.obs["tissue"].astype(str)) == {"brain"}
+    assert set(data.obs["harmonized_celltype"].astype(str)) == {"Astro", "EN_L2_3_IT"}
+    assert "aifi_l2_majority" not in data.obs
 from pbmc_pipeline.synthetic_de import (
     _default_samples_per_study,
     create_synthetic_pseudobulk,
@@ -61,7 +128,7 @@ def test_sample_abundance_input_includes_zero_types_and_groups_by_study_and_samp
         "sex": ["female"] * 3 + ["male"] * 2 + ["female"],
         "smoking_status": ["no"] * 3 + ["yes"] * 2 + ["no"],
         "n_cells": [2, 3, 5, 4, 6, 7],
-        "aifi_l2_majority": ["T1", "T2", "Other", "T2", "Other", "Other"],
+        "harmonized_celltype": ["T1", "T2", "Other", "T2", "Other", "Other"],
     })
 
     abundance = _sample_abundance_input(
@@ -90,8 +157,8 @@ def test_sample_abundance_input_includes_zero_types_and_groups_by_study_and_samp
         ("study_a", "zero_type"): "yes",
         ("study_b", "shared"): "no",
     }
-    assert abundance["aifi_l2_majority"].unique().tolist() == ["T1"]
-    assert abundance["aifi_l1_parent_for_l2"].unique().tolist() == ["T parent"]
+    assert abundance["harmonized_celltype"].unique().tolist() == ["T1"]
+    assert abundance["cell_type_parent"].unique().tolist() == ["T parent"]
     assert abundance.loc[("study_a", "zero_type"), "study_site"] == "site_a"
     assert abundance.loc[("study_a", "zero_type"), "subject"] == "donor_b"
 
@@ -229,6 +296,28 @@ def test_configured_subject_prefix_exclusion_removes_all_aida_lonza_site_samples
     assert all(item["reasons"] == ["configured_sample_exclusion"] for item in excluded)
 
 
+def test_positive_diagnosis_is_excluded_but_not_assessed_and_catching_are_retained() -> None:
+    obs = pd.DataFrame({
+        "study": ["fullard26"] * 3 + ["catching26"],
+        "study_site": ["H"] * 3 + ["bank"],
+        "sample": ["positive", "negative", "not_assessed", "catching"],
+        "age": [70] * 4, "sex": ["female"] * 4, "n_cells": [20] * 4,
+        "total_counts": [1000] * 4,
+        "fullard_AD_status": ["Yes", "No", "Not assessed", pd.NA],
+    }, index=["p1", "p2", "p3", "p4"])
+    inclusion = {
+        "minimum_age_years_inclusive": 20,
+        "minimum_cells_per_pseudobulk_inclusive": 10,
+        "exclude_positive_diagnosis_fields_by_study": {
+            "fullard26": ["fullard_AD_status"],
+        },
+    }
+    retained, counts, excluded = _prepare_metadata(obs, inclusion)
+    assert retained.index.tolist() == ["p2", "p3", "p4"]
+    assert counts["positive_diagnosis"] == 1
+    assert excluded[0]["reasons"] == ["positive_diagnosis"]
+
+
 def test_developmental_metadata_uses_a_half_open_age_range() -> None:
     obs = pd.DataFrame(
         {
@@ -277,7 +366,7 @@ def test_synthetic_fixture_is_small_reproducible_and_estimable(tmp_path) -> None
     assert first.obs["study"].nunique() == 3
     assert first.obs["study_site"].nunique() == 4
     assert first.obs["sample"].nunique() == 36
-    assert first.obs["aifi_l2_majority"].nunique() == 2
+    assert first.obs["harmonized_celltype"].nunique() == 2
     assert first.obs.groupby("study", observed=True)["technology"].first().to_dict() == {
         "synthetic_study_a": "10X3'v2",
         "synthetic_study_b": "10X5'v2",
@@ -291,18 +380,18 @@ def test_synthetic_fixture_is_small_reproducible_and_estimable(tmp_path) -> None
     assert first.obs["n_cells"].min() == 15
     assert (first.obs["age"] >= 0).all()
     assert (first.obs["age"] < 90).all()
-    assert first.obs.groupby("aifi_l2_majority", observed=True)["age"].apply(
+    assert first.obs.groupby("harmonized_celltype", observed=True)["age"].apply(
         lambda ages: (ages < 20).sum()
     ).eq(24).all()
-    assert first.obs.groupby(["study", "aifi_l2_majority"], observed=True).size().eq(36).all()
+    assert first.obs.groupby(["study", "harmonized_celltype"], observed=True).size().eq(36).all()
     assert (first.obs["total_counts"] > 0).all()
     assert (
-        first.obs.groupby(["study", "aifi_l2_majority"], observed=True)["total_counts"]
+        first.obs.groupby(["study", "harmonized_celltype"], observed=True)["total_counts"]
         .sum().ge(1_000_000).all()
     )
     age_bin_counts = (
         first.obs.assign(age_bin=(first.obs["age"] // 10 * 10).astype(int))
-        .groupby(["aifi_l2_majority", "age_bin"], observed=True)
+        .groupby(["harmonized_celltype", "age_bin"], observed=True)
         .size()
     )
     assert age_bin_counts.eq(12).all()
@@ -336,7 +425,7 @@ def test_synthetic_fixture_is_small_reproducible_and_estimable(tmp_path) -> None
     }
     first_study_site_sex_counts = (
         first.obs.loc[first.obs["study"] == "synthetic_study_a"]
-        .groupby(["aifi_l2_majority", "study_site", "sex"], observed=True)
+        .groupby(["harmonized_celltype", "study_site", "sex"], observed=True)
         .size()
     )
     expected_samples_per_site_sex = first.obs.loc[
@@ -541,10 +630,20 @@ def test_parallel_cell_type_results_rebuild_the_standard_de_manifest(tmp_path) -
     assert report["status"] == "complete"
     assert list(report["results_by_cell_type"]) == [slug for slug, _ in cell_types]
     result_dir = (
-        tmp_path / "analysis" / "per_type" / cell_types[0][0] / "differential_expression"
+        tmp_path / "analysis" / "per_type" / f"blood-{cell_types[0][0]}" / "differential_expression"
     )
     assert (result_dir / "cell_type_result.json").is_file()
     index_record = report["results_by_cell_type"][cell_types[0][0]]
-    assert index_record["directory"] == f"../../per_type/{cell_types[0][0]}/differential_expression"
+    assert index_record["directory"] == f"../../per_type/blood-{cell_types[0][0]}/differential_expression"
     manifest_parent = tmp_path / "analysis" / "combined" / "differential_expression"
-    assert (manifest_parent / index_record["directory"]).resolve() == result_dir.resolve()
+    assert (manifest_parent / index_record["directory"]).resolve() == (
+        tmp_path / "analysis" / "per_type" / f"blood-{cell_types[0][0]}" / "differential_expression"
+    ).resolve()
+    site_index = json.loads(
+        (
+            tmp_path / "analysis" / "per_type" / "manifests" / "blood.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert site_index["cell_types"][0]["directory"] == (
+        f"blood-{cell_types[0][0]}/differential_expression"
+    )

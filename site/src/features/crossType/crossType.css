@@ -1,4 +1,4 @@
-.cross-type-page {
+.content-page.cross-type-page {
   max-width: 1360px;
 }
 .cross-type-heading {
@@ -61,6 +61,20 @@
   grid-template-columns: minmax(230px, 0.8fr) minmax(0, 2fr);
   gap: 2rem;
   align-items: start;
+}
+.cross-type-layout > * {
+  min-width: 0;
+}
+.cross-type-gene-list {
+  overflow: hidden;
+}
+.cross-type-gene-list table {
+  table-layout: fixed;
+}
+.cross-type-gene-list th,
+.cross-type-gene-list td,
+.cross-type-detail {
+  overflow-wrap: anywhere;
 }
 .cross-type-detail {
   border: 1px solid #dce2dc;

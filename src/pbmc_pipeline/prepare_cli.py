@@ -27,6 +27,11 @@ def main() -> None:
     pipeline, document, schema = load_configuration(root, args.config)
     if args.study not in document["studies"]:
         parser.error(f"unknown study: {args.study}")
+    reference_name = document["studies"][args.study]["annotation"].get("reference", "blood")
+    if pipeline["annotation_references"][reference_name]["kind"] == "train":
+        from .reference_harmonize import reference_schema
+
+        schema = reference_schema(schema)
     if args.input is None:
         if not args.test:
             parser.error("--input is required unless --test is supplied")

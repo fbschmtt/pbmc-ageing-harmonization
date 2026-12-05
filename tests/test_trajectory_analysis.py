@@ -14,6 +14,7 @@ from scipy import sparse
 from pbmc_pipeline.config import AgeTrajectorySettings, ExpressionAtlasSettings, read_json
 from pbmc_pipeline.expression_atlas import analyze_expression_atlas
 from pbmc_pipeline.trajectory_analysis import (
+    _read_cell_type_trajectory_results,
     analyze_age_trajectories,
     build_cross_cell_type_trajectories,
     build_developmental_adult_effect_comparison,
@@ -28,6 +29,57 @@ ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = AgeTrajectorySettings.from_mapping(
     read_json(ROOT / "config/pipeline.json")["differential_expression"]["age_trajectory"]
 )
+
+
+def test_cross_type_reader_combines_same_named_types_with_tissue_qualified_ids(tmp_path: Path) -> None:
+    roots = []
+    for tissue, effect in (("blood", 0.2), ("brain", -0.3)):
+        result = tmp_path / tissue / "astro" / "differential_expression"
+        (result / "combined").mkdir(parents=True)
+        (result / "run_metadata.json").write_text(json.dumps({
+            "cell_type": "Astro",
+            "tissue": tissue,
+            "models": [{"purpose": "age_trajectory", "status": "complete"}],
+        }))
+        pd.DataFrame([{
+            "gene": "GENE1",
+            "age_bin": "20-30",
+            "log2FoldChange": effect,
+            "omnibus_padj": 0.01,
+        }]).to_csv(result / "combined" / "age_bin.csv", index=False)
+        roots.append(tmp_path / tissue)
+
+    results, metadata = _read_cell_type_trajectory_results(roots)
+
+    assert set(results) == {"blood::Astro", "brain::Astro"}
+    assert results["blood::Astro"].iloc[0]["log2FoldChange"] == 0.2
+    assert results["brain::Astro"].iloc[0]["log2FoldChange"] == -0.3
+    assert metadata["brain::Astro"]["display_cell_type"] == "Astro"
+
+
+def test_cross_type_reader_prefers_tissue_prefixed_results_over_legacy_paths(tmp_path: Path) -> None:
+    roots = []
+    for folder, effect in (("cd14-monocyte", 99.0), ("blood-cd14-monocyte", 0.2)):
+        result = tmp_path / folder / "differential_expression"
+        (result / "combined").mkdir(parents=True)
+        (result / "run_metadata.json").write_text(json.dumps({
+            "cell_type": "CD14 monocyte",
+            "tissue": "blood",
+            "models": [{"purpose": "age_trajectory", "status": "complete"}],
+        }))
+        pd.DataFrame([{
+            "gene": "GENE1",
+            "age_bin": "20-30",
+            "log2FoldChange": effect,
+            "omnibus_padj": 0.01,
+        }]).to_csv(result / "combined" / "age_bin.csv", index=False)
+        roots.append(tmp_path / folder)
+
+    results, metadata = _read_cell_type_trajectory_results(roots)
+
+    assert set(results) == {"CD14 monocyte"}
+    assert results["CD14 monocyte"].iloc[0]["log2FoldChange"] == 0.2
+    assert metadata["CD14 monocyte"]["tissue"] == "blood"
 ATLAS_SETTINGS = ExpressionAtlasSettings.from_mapping(
     read_json(ROOT / "config/pipeline.json")["differential_expression"]["expression_atlas"]
 )
@@ -80,11 +132,14 @@ def test_expression_atlas_uses_common_genes_depth_gate_and_technology_contrast(t
         ("five_a", "10X5'v2", "Type B", [80, 20, 0]),
         ("five_b", "10X5'v2", "Type B", [60, 40, 0]),
     ]:
-        rows.append({"study": study, "technology": technology, "aifi_l2_majority": cell_type})
+        rows.append({
+            "study": study, "tissue": "blood", "technology": technology,
+            "harmonized_celltype": cell_type,
+        })
         counts.append(values)
     pseudobulk = ad.AnnData(
         X=sparse.csr_matrix(np.asarray(counts)),
-        obs=pd.DataFrame(rows),
+        obs=pd.DataFrame(rows, index=[f"pseudobulk_{index}" for index in range(len(rows))]),
         var=pd.DataFrame(
             {f"available_in_{study}": [True, True, True] for study in sorted({row["study"] for row in rows})},
             index=["G1", "G2", "G3"],
@@ -102,7 +157,7 @@ def test_expression_atlas_uses_common_genes_depth_gate_and_technology_contrast(t
             minimum_study_cell_type_total_counts=100,
             report_top_n_genes=10,
         ),
-        split_by="aifi_l2_majority",
+        split_by="harmonized_celltype",
         l2_parent_l1={"Type A": "L1 A", "Type B": "L1 B"},
     )
 
@@ -121,6 +176,8 @@ def test_expression_atlas_uses_common_genes_depth_gate_and_technology_contrast(t
         output_dir / "expression_atlas_gene_intersection_accounting.csv"
     )
     assert intersection_accounting["discarded_counts"].eq(0).all()
+
+
     assert intersection_accounting["top_discarded_gene"].isna().all()
     assert metadata["n_genes_in_outer_union"] == 3
     assert metadata["gene_availability_by_study"]["three_a"] == 3
@@ -134,7 +191,7 @@ def test_expression_atlas_uses_common_genes_depth_gate_and_technology_contrast(t
         pseudobulk_path,
         skipped_output_dir,
         replace(ATLAS_SETTINGS, minimum_study_cell_type_total_counts=10_000),
-        split_by="aifi_l2_majority",
+        split_by="harmonized_celltype",
     )
     assert skipped["status"] == "skipped"
     assert pd.read_csv(skipped_output_dir / "expression_atlas_gene_clusters.csv").empty
@@ -149,7 +206,7 @@ def test_expression_atlas_uses_common_genes_depth_gate_and_technology_contrast(t
         missing_technology_path,
         unknown_technology_output_dir,
         replace(ATLAS_SETTINGS, minimum_study_cell_type_total_counts=100),
-        split_by="aifi_l2_majority",
+        split_by="harmonized_celltype",
     )
     assert unknown_technology["status"] == "complete"
     assert unknown_technology["technology_available"] is False
@@ -157,14 +214,94 @@ def test_expression_atlas_uses_common_genes_depth_gate_and_technology_contrast(t
         unknown_technology_output_dir / "expression_atlas_technology_contrast.csv"
     ).empty
 
+def test_expression_atlas_falls_back_to_brain_reference_labels(tmp_path) -> None:
+    pseudobulk = ad.AnnData(
+        X=sparse.csr_matrix([[10, 20, 30], [20, 10, 30]]),
+        obs=pd.DataFrame({
+            "study": ["fullard26", "catching26"],
+            "harmonized_celltype": ["Astrocyte", "Astrocyte"],
+        }, index=["fullard26_sample", "catching26_sample"]),
+        var=pd.DataFrame({
+            "available_in_catching26": [True, True, True],
+            "available_in_fullard26": [True, True, True],
+        }, index=["G1", "G2", "G3"]),
+    )
+    pseudobulk_path = tmp_path / "brain-pseudobulk.h5ad"
+    pseudobulk.write_h5ad(pseudobulk_path)
+
+    metadata = analyze_expression_atlas(
+        pseudobulk_path,
+        tmp_path / "brain-atlas",
+        replace(
+            ATLAS_SETTINGS,
+            minimum_study_cell_type_total_counts=1,
+            minimum_studies_per_cell_type=2,
+        ),
+        split_by="harmonized_celltype",
+        l2_parent_l1={"Astrocyte": "blood-only parent"},
+    )
+
+    assert metadata["status"] == "complete"
+    assert metadata["l1_parent_by_l2"] == {}
+    support = pd.read_csv(tmp_path / "brain-atlas" / "expression_atlas_study_support.csv")
+    assert set(support["cell_type"]) == {"Astrocyte"}
+
+
+def test_expression_atlas_combines_blood_and_brain_gene_availability(tmp_path) -> None:
+    paths = []
+    for tissue, studies, label_column, genes in (
+        ("blood", ["blood_a", "blood_b"], "harmonized_celltype", ["G1", "G2"]),
+        ("brain", ["brain_a", "brain_b"], "harmonized_celltype", ["G1", "G3"]),
+    ):
+        pseudobulk = ad.AnnData(
+            X=sparse.csr_matrix([[100, 50], [80, 60]]),
+            obs=pd.DataFrame({
+                "study": studies,
+                "tissue": [tissue, tissue],
+                label_column: ["Astro", "Astro"],
+            }, index=[f"{study}_sample" for study in studies]),
+            var=pd.DataFrame(
+                {f"available_in_{study}": [True, True] for study in studies},
+                index=genes,
+            ),
+        )
+        path = tmp_path / f"{tissue}.h5ad"
+        pseudobulk.write_h5ad(path)
+        paths.append(path)
+
+    output = tmp_path / "combined-atlas"
+    metadata = analyze_expression_atlas(
+        paths,
+        output,
+        replace(
+            ATLAS_SETTINGS,
+            minimum_study_cell_type_total_counts=1,
+            minimum_studies_per_cell_type=2,
+        ),
+        split_by="harmonized_celltype",
+        l2_parent_l1={"Astro": "Glia"},
+    )
+
+    assert metadata["status"] == "complete"
+    assert metadata["l1_parent_by_l2"] == {"blood::Astro": "Glia"}
+    support = pd.read_csv(output / "expression_atlas_study_support.csv")
+    assert set(support["cell_type"]) == {"blood::Astro", "brain::Astro"}
+    availability = pd.read_csv(output / "expression_atlas_gene_availability.csv", index_col="gene")
+    assert availability.columns.tolist() == ["blood_a", "blood_b", "brain_a", "brain_b"]
+    assert availability.loc["G1"].all()
+    assert availability.loc["G2", ["blood_a", "blood_b"]].all()
+    assert not availability.loc["G2", ["brain_a", "brain_b"]].any()
+    assert availability.loc["G3", ["brain_a", "brain_b"]].all()
+    assert not availability.loc["G3", ["blood_a", "blood_b"]].any()
+
 
 def test_expression_atlas_records_counts_lost_by_shared_gene_intersection(tmp_path) -> None:
     pseudobulk = ad.AnnData(
         X=sparse.csr_matrix(np.array([[10, 4, 0], [20, 0, 8]])),
         obs=pd.DataFrame({
             "study": ["study_a", "study_b"],
-            "aifi_l2_majority": ["Type A", "Type A"],
-        }),
+            "harmonized_celltype": ["Type A", "Type A"],
+        }, index=["study_a_sample", "study_b_sample"]),
         var=pd.DataFrame({
             "available_in_study_a": [True, True, False],
             "available_in_study_b": [True, False, True],
@@ -178,7 +315,7 @@ def test_expression_atlas_records_counts_lost_by_shared_gene_intersection(tmp_pa
         pseudobulk_path,
         output_dir,
         replace(ATLAS_SETTINGS, minimum_study_cell_type_total_counts=1),
-        split_by="aifi_l2_majority",
+        split_by="harmonized_celltype",
     )
 
     accounting = pd.read_csv(

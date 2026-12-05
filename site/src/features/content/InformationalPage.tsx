@@ -7,24 +7,26 @@ import { AgeModelGuide } from './AgeModelGuide'
 const copy: Record<Extract<Page, 'datasets' | 'modelling' | 'about'>, { title: string; body: string }> = {
   datasets: {
     title: 'Datasets',
-    body: 'Explore the human blood studies behind the atlas and the research teams whose work makes these comparisons possible.',
+    body: 'Explore the human blood and prefrontal cortex studies behind the Tissue Ageing Explorer and the research teams whose work makes these comparisons possible.',
   },
   modelling: {
     title: 'Models and interpretation',
     body: 'The analyses compare gene expression and cell-type fractions across samples, with attention to differences between studies and the information available for each model.',
   },
   about: {
-    title: 'About Blood Ageing Explorer',
-    body: 'Blood Ageing Explorer brings together published single-cell studies of human peripheral blood to make age-related patterns across immune cell types easier to explore.',
+    title: 'About the Tissue Ageing Explorer',
+    body: 'The Tissue Ageing Explorer brings together published single-cell studies of human blood and prefrontal cortex to make age-related patterns across cell types easier to explore.',
   },
 }
 
 export function InformationalPage({
   page,
   onNavigate,
+  selectedDatasetTissue = 'all',
 }: {
   page: Extract<Page, 'datasets' | 'modelling' | 'about'>
   onNavigate?: (page: Page) => void
+  selectedDatasetTissue?: string
 }) {
   const [release, setRelease] = useState<ReleaseManifest | null>(null)
   useEffect(() => {
@@ -44,7 +46,7 @@ export function InformationalPage({
       <p>{content.body}</p>
       {page === 'datasets' && (
         <p>
-          This atlas builds on the work of the teams who collected and shared these cohorts. Browse the
+          This explorer builds on the work of the teams who collected and shared these cohorts. Browse the
           publications below to see each study’s contribution and source paper.
         </p>
       )}
@@ -62,28 +64,37 @@ export function InformationalPage({
           </p>
           <h2>Cell states and age-associated expression</h2>
           <p>
-            One question is whether age-associated differential expression mostly reflects shifts in cell states
-            or more independent changes in individual genes—in other words, how coordinated those changes are.
-            The <a href="#singleCell" onClick={(event) => {
-              event.preventDefault()
-              onNavigate?.('singleCell')
-            }}>Cell states view</a> lets you explore local clusters and age-associated genes within each cell type.
+            One question is whether age-associated differential expression mostly reflects shifts in cell
+            states or more independent changes in individual genes—in other words, how coordinated those
+            changes are. The{' '}
+            <a
+              href="#singleCell"
+              onClick={(event) => {
+                event.preventDefault()
+                onNavigate?.('singleCell')
+              }}
+            >
+              Cell states view
+            </a>{' '}
+            lets you explore local clusters and age-associated genes within each cell type.
           </p>
           <AgeModelGuide />
           <h2>Cell composition</h2>
           <p>
-            Fraction models are fitted separately for each study. They describe relative representation within
-            a parent cell compartment or among retained PBMCs, not absolute cell abundance.
+            PBMC fraction models are fitted separately for each study. They describe relative representation
+            within a parent cell compartment or among retained PBMCs, not absolute cell abundance.
           </p>
         </>
       )}
-      {page === 'datasets' && release && <DatasetContext release={release} />}
+      {page === 'datasets' && release && (
+        <DatasetContext release={release} selectedTissue={selectedDatasetTissue} />
+      )}
       {page === 'about' && (
         <section className="information-section">
           <h2>Purpose</h2>
           <p>
-            The explorer presents summary analyses of published human peripheral blood datasets. It is
-            intended for browsing and generating research questions; observed associations are not causal
+            The explorer presents summary analyses of published human blood and prefrontal cortex datasets. It
+            is intended for browsing and generating research questions; observed associations are not causal
             conclusions or clinical guidance.
           </p>
           <h2>Studies and methods</h2>

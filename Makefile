@@ -35,21 +35,29 @@ TEST_SEED ?= 42
 TEST_DATA_OVERWRITE ?= false
 VALIDATE_OUTDIR ?= output/validation
 MERGE_SINGLE_CELL ?= true
-MERGED_INPUT ?= $(OUTDIR)/harmonization/merged/single_cell_merged.h5ad
-INTEGRATION_BENCHMARK_INPUT ?= $(MERGED_INPUT)
+TISSUE ?= blood
+BLOOD_MERGED_INPUT ?= $(OUTDIR)/harmonization/merged/single_cell_merged.h5ad
+BRAIN_MERGED_INPUT ?= $(OUTDIR)/harmonization/merged/brain_single_cell_merged.h5ad
+MERGED_INPUT ?= $(if $(filter brain,$(TISSUE)),$(BRAIN_MERGED_INPUT),$(BLOOD_MERGED_INPUT))
+INTEGRATION_BENCHMARK_INPUT ?= $(if $(filter brain,$(TISSUE)),$(OUTDIR)/harmonization/merged/brain_single_cell_merged.h5ad,$(MERGED_INPUT))
 INTEGRATION_BENCHMARK_LOG_LEVEL ?= INFO
 CELL_TYPE ?= cd14-monocyte
+CELL_TYPE_SLUG ?= $(if $(filter $(TISSUE)-%,$(CELL_TYPE)),$(CELL_TYPE),$(TISSUE)-$(CELL_TYPE))
 GENE ?=
 TOP_AGE_GENE_COUNT ?= 10
-CELL_TYPE_INPUT ?= $(OUTDIR)/analysis/per_type/$(CELL_TYPE)/split.h5ad
-CELL_TYPE_ANALYSIS_INPUT ?= $(OUTDIR)/analysis/per_type/$(CELL_TYPE)/analysis
-PSEUDOBULK_INPUT ?= $(OUTDIR)/harmonization/merged/pseudobulk_merged.h5ad
+CELL_TYPE_INPUT ?= $(OUTDIR)/analysis/per_type/$(CELL_TYPE_SLUG)/split.h5ad
+CELL_TYPE_ANALYSIS_INPUT ?= $(OUTDIR)/analysis/per_type/$(CELL_TYPE_SLUG)/analysis
+BRAIN_PSEUDOBULK_INPUT ?= $(OUTDIR)/harmonization/merged/brain_pseudobulk_merged.h5ad
+BLOOD_PSEUDOBULK_INPUT ?= $(OUTDIR)/harmonization/merged/pseudobulk_merged.h5ad
+PSEUDOBULK_INPUT ?= $(if $(filter brain,$(TISSUE)),$(BRAIN_PSEUDOBULK_INPUT),$(OUTDIR)/harmonization/merged/pseudobulk_merged.h5ad)
+BRAIN_EXPRESSION_PSEUDOBULK_INPUT ?= $(BRAIN_PSEUDOBULK_INPUT)
 ALLOW_PARTIAL_RESULTS ?= false
 GENE_PROFILE_DIR ?= $(OUTDIR)/analysis/per_gene
 GENE_PROFILE_TEST_DIR ?= $(OUTDIR)/analysis/combined/gene_profile_synthetic
 GENE_PROFILE_TEST_INPUT ?= $(GENE_PROFILE_TEST_DIR)/pseudobulk_merged.h5ad
 PER_TYPE_DIR ?= $(OUTDIR)/analysis/per_type
 SYNTHETIC_DE_DIR ?= $(OUTDIR)/analysis/combined/synthetic_de
+SYNTHETIC_DE_INPUT ?= $(if $(filter brain,$(TISSUE)),$(SYNTHETIC_DE_DIR)/brain_pseudobulk_merged.h5ad,$(SYNTHETIC_DE_DIR)/pseudobulk_merged.h5ad)
 AGE_CLOCK_DIR ?= $(PER_TYPE_DIR)
 AGE_CLOCK_EXTERNAL_STUDIES ?= nehar_belaid26,perez22
 AGE_CLOCK_N_JOBS ?= 20
@@ -83,7 +91,7 @@ MERGE_ARGS = $(if $(filter true 1 yes,$(MERGE_SINGLE_CELL)),--merge_single_cell,
 
 .PHONY: run-analysis run-analysis-test check-cell-type-analysis-prerequisites
 
-.PHONY: help install lint workflow-lint docs-check docs-update test-unit verify run-all-test \
+.PHONY: help install lint workflow-lint docs-check docs-update test-unit test-workflow verify run-all-test \
 image-site image-site-browser \
 validate-study validate-test validate-full test-data download-inputs download-gene-set-inputs images image-python \
 	download-inputs-strict check-download-inputs \
@@ -97,10 +105,10 @@ validate-study validate-test validate-full test-data download-inputs download-ge
 	run-gene-profile-synthetic-test \
 	run-age-clock run-age-clocks aggregate-age-clocks run-age-clock-synthetic-test check-age-clock-synthetic-test check-age-clock-prerequisites \
 	run-integration-benchmark run-integration-benchmark-test check-integration-benchmark-prerequisites check-integration-benchmark-test \
-	run-de run-de-test run-de-synthetic-test \
+	run-de run-de-test run-de-synthetic-test run-multi-tissue-test run-cross-tissue-comparison \
 	render-report-index \
 	check-synthetic-de-results check-synthetic-de-reports check-de-prerequisites \
-	check-cell-type-prerequisites check-cell-type-analysis-test-prerequisites check-cell-type-test-prerequisites \
+	check-cell-type-prerequisites check-cell-type-test-prerequisites \
 	check-cell-type-render-prerequisites check-cell-type-test-render-prerequisites \
 	check-cell-type-reports-prerequisites
 

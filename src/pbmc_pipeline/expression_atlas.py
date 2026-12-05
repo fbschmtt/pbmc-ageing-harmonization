@@ -179,7 +179,7 @@ def _expression_umap(
 
 
 def analyze_expression_atlas(
-    pseudobulk_path: Path,
+    pseudobulk_path: Path | list[Path],
     output_dir: Path,
     settings: ExpressionAtlasSettings,
     *,
@@ -189,7 +189,47 @@ def analyze_expression_atlas(
     """Write a common-gene, depth-gated expression atlas and technology sensitivity tables."""
     import anndata as ad
 
-    adata = ad.read_h5ad(pseudobulk_path)
+    pseudobulk_paths = [pseudobulk_path] if isinstance(pseudobulk_path, Path) else list(pseudobulk_path)
+    if not pseudobulk_paths:
+        raise ValueError("At least one pseudobulk input is required")
+    adatas = []
+    tissues = set()
+    atlas_parent_map = {}
+    for path in pseudobulk_paths:
+        item = ad.read_h5ad(path)
+        label_column = split_by
+        if label_column not in item.obs.columns:
+            raise ValueError(f"{path}: expression atlas metadata columns are missing: ['{split_by}']")
+        if "tissue" in item.obs.columns:
+            item_tissues = item.obs["tissue"].dropna().astype(str).unique()
+            tissues.update(item_tissues)
+        else:
+            item_tissues = []
+        item.obs["__atlas_cell_type"] = item.obs[label_column].astype("string")
+        if len(item_tissues) == 1 and len(pseudobulk_paths) > 1:
+            tissue = str(item_tissues[0])
+            item.obs["__atlas_cell_type"] = tissue + "::" + item.obs["__atlas_cell_type"].astype(str)
+            if tissue == "blood":
+                atlas_parent_map.update({
+                    f"{tissue}::{cell_type}": parent
+                    for cell_type, parent in (l2_parent_l1 or {}).items()
+                })
+        elif len(item_tissues) == 1 and str(item_tissues[0]) == "blood":
+            atlas_parent_map.update(l2_parent_l1 or {})
+        adatas.append(item)
+    if len(adatas) == 1:
+        adata = adatas[0]
+    else:
+        adata = ad.concat(adatas, join="outer", merge="first", fill_value=0)
+        for item in adatas:
+            item.file.close()
+        if len(tissues) > 1:
+            adata.obs["__atlas_cell_type"] = adata.obs["__atlas_cell_type"].astype("string")
+    split_by = "__atlas_cell_type"
+    studies_in_obs = sorted(adata.obs["study"].astype(str).unique())
+    for column in (f"available_in_{study}" for study in studies_in_obs):
+        if column in adata.var:
+            adata.var[column] = adata.var[column].astype("boolean").fillna(False).astype(bool)
     required = {"study", split_by}
     missing = sorted(required - set(adata.obs.columns))
     if missing:
@@ -376,7 +416,7 @@ def analyze_expression_atlas(
         expression.loc[signal > 0], settings
     )
     _write_table(output_dir / "expression_atlas_gene_umap.csv", gene_umap)
-    parent_map = l2_parent_l1 or {}
+    parent_map = atlas_parent_map
     l1_parent_by_l2 = {
         cell_type: str(parent_map[cell_type])
         for cell_type in expression.columns

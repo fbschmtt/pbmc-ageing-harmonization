@@ -24,7 +24,8 @@ def _prepared_metadata(schema, index):
         for column, expected_type in schema["required"].items()
     }
     metadata.update({
-        "study": ["test"] * len(index), "study_celltype": ["unknown"] * len(index),
+        "study": ["test"] * len(index), "tissue": ["blood"] * len(index),
+        "study_celltype": ["unknown"] * len(index),
         "sample": ["sample_1", "sample_2"], "subject": ["subject_1", "subject_2"],
         "batch_single_cell": ["batch_1", "batch_2"],
     })
@@ -55,7 +56,7 @@ def test_harmonized_output_keeps_only_selected_counts_in_x(tmp_path, monkeypatch
         ROOT,
         "test",
         {
-            "publication_doi": "10.0000/test", "counts_source": "layer:counts",
+            "publication_doi": "10.0000/test", "tissue": "blood", "counts_source": "layer:counts",
             "features": {"duplicate_policy": "error"},
             "preparation": {"allow_cell_subset": False},
             "annotation": {"method": "celltypist", "levels": ["l3"]},
@@ -77,6 +78,7 @@ def test_harmonized_output_keeps_only_selected_counts_in_x(tmp_path, monkeypatch
     assert result.obs["percent_mito"].tolist() == [0.0, 0.0]
     assert isinstance(result.obs["study_doi"].dtype, pd.CategoricalDtype)
     assert result.obs["study_doi"].cat.categories.tolist() == ["10.0000/test"]
+    assert json.loads((tmp_path / "report.json").read_text())["tissue"] == "blood"
 
 
 def test_feature_repair_clears_stale_gene_id_index_name_before_write(tmp_path):
@@ -100,7 +102,10 @@ def test_feature_repair_clears_stale_gene_id_index_name_before_write(tmp_path):
 def test_harmony2_adapter_keeps_the_scanpy_cells_by_pcs_orientation():
     adata = ad.AnnData(
         X=np.ones((40, 2)),
-        obs=pd.DataFrame({"study": ["one"] * 20 + ["two"] * 20}),
+        obs=pd.DataFrame(
+            {"study": ["one"] * 20 + ["two"] * 20},
+            index=[f"cell_{index}" for index in range(40)],
+        ),
     )
     adata.obsm["X_pca"] = np.random.default_rng(42).normal(size=(40, 5)).astype(np.float32)
 
@@ -114,3 +119,41 @@ def test_harmony2_adapter_keeps_the_scanpy_cells_by_pcs_orientation():
 
     assert adata.obsm["X_pca_harmony"].shape == adata.obsm["X_pca"].shape
     assert details["implementation"] == "harmonypy"
+
+
+def test_celltypist_prediction_resolves_configured_reference(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from pbmc_pipeline.harmonize import _predict_celltypist
+
+    data = ad.AnnData(X=np.ones((2, 1)), obs=pd.DataFrame(index=["a", "b"]))
+    data.uns["neighbors"] = {"params": {}}
+    loaded = []
+
+    def load(path):
+        loaded.append(path)
+        return path
+
+    def annotate(adata, model, majority_voting):
+        assert majority_voting
+        label = "broad type" if model.endswith("l1.pkl") else "canonical type"
+        return SimpleNamespace(predicted_labels=pd.DataFrame(
+            {"majority_voting": [label, label]}, index=adata.obs_names
+        ))
+
+    monkeypatch.setitem(sys.modules, "celltypist", SimpleNamespace(
+        models=SimpleNamespace(Model=SimpleNamespace(load=load)), annotate=annotate
+    ))
+    pipeline = {"models": {"broad": "some-l1.pkl", "fine": "some-l2.pkl"},
+                "annotation_references": {"custom": {
+                    "kind": "pretrained", "label_prefix": "custom",
+                    "model_keys": {"l1": "broad", "l2": "fine"},
+                    "canonical_prediction": "l2"}}}
+    _predict_celltypist(
+        data, {"levels": ["l1", "l2"], "reference": "custom"}, pipeline, tmp_path, "demo"
+    )
+    assert loaded == [str(tmp_path / "some-l1.pkl"), str(tmp_path / "some-l2.pkl")]
+    assert data.obs["custom_l1_majority"].tolist() == ["broad type"] * 2
+    assert data.obs["custom_l2_majority"].tolist() == ["canonical type"] * 2
+    assert data.obs["harmonized_celltype"].tolist() == ["canonical type"] * 2

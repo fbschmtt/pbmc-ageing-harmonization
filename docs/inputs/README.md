@@ -19,13 +19,14 @@ reported for best-effort acquisition:
 ```bash
 make download-inputs STUDIES=aifi
 make download-inputs STUDIES=nehar_belaid26
+make download-inputs STUDIES=fullard26,catching26
 make download-gene-set-inputs
 ```
 
 Study selections include the small pipeline-wide GO enrichment inputs in
 `input_data/go/`. Use `make download-gene-set-inputs` to retrieve those files and
-the static atlas example pathways, without downloading study data. Study
-selections do not download the atlas pathways. GO source files can change upstream, so the
+the Tissue Ageing Explorer's example pathways, without downloading study data. Study
+selections do not download the explorer pathways. GO source files can change upstream, so the
 registry intentionally has no fixed checksum or release requirement; the
 download manifest and each report's enrichment provenance record the exact
 SHA-256 values used, along with the GO ontology `data-version`.

@@ -257,7 +257,7 @@ def _raw_library_sizes(adata, row_positions: np.ndarray) -> np.ndarray:
 def _metadata_for_type(adata, pipeline: dict, cell_type: str) -> tuple[pd.DataFrame, dict]:
     spec = pipeline["differential_expression"]
     inclusion = spec["sample_inclusion"]
-    split_by = spec["split_by"]
+    split_by = "harmonized_celltype"
     required = {"study", "sample", "age", "n_cells", split_by}
     missing = sorted(required - set(adata.obs.columns))
     if missing:
@@ -961,7 +961,7 @@ def fit_age_clocks(
     if not training_studies:
         raise ValueError("No training studies remain after external studies are held out")
 
-    labels = pipeline_config["differential_expression"]["split_by"]
+    labels = "harmonized_celltype"
     available_cell_types = sorted(adata.obs[labels].astype(str).unique())
     requested = (cell_type_filter or "").strip()
     matches = [label for label in available_cell_types
@@ -1518,11 +1518,11 @@ def fit_age_clocks(
     return ClockFit(manifest, inclusion_counts, fitted)
 
 
-def publish_age_clock_fit(fit: ClockFit, output_dir: Path) -> dict:
+def publish_age_clock_fit(fit: ClockFit, output_dir: Path, *, slug: str | None = None) -> dict:
     """Publish a completed in-memory fit; publication failures remain fatal."""
     manifest = dict(fit.manifest)
     cell_type = str(manifest["cell_type"])
-    output_type_dir = output_dir / slugify(cell_type) / "ageing_clock"
+    output_type_dir = output_dir / (slug or slugify(cell_type)) / "ageing_clock"
     output_type_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = output_type_dir / "age_clock.json"
     newly_fitted_methods = {item["method"].name for item in fit.fitted_methods}
@@ -1690,8 +1690,8 @@ def train_all_age_clocks(
     """Fit every type, isolating expected and unexpected fit failures per type."""
     import anndata as ad
 
-    pipeline_config = load_analysis_configuration(config_path, sections=("age_clock",))
-    split_by = pipeline_config["differential_expression"]["split_by"]
+    load_analysis_configuration(config_path, sections=("age_clock",))
+    split_by = "harmonized_celltype"
     adata = ad.read_h5ad(input_path, backed="r")
     if split_by not in adata.obs:
         raise ValueError(f"Pseudobulk metadata is missing configured cell-type field {split_by!r}")

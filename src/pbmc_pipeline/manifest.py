@@ -32,6 +32,7 @@ def main() -> None:
     parser.add_argument("--requested-studies", required=True)
     parser.add_argument("--studies", required=True)
     parser.add_argument("--skipped-studies", default="")
+    parser.add_argument("--shards-json", default="[]", help="JSON inventory of selected study shards")
     parser.add_argument("--pipeline-revision", required=True)
     parser.add_argument("--python-image", required=True)
     parser.add_argument("--r-image", required=True)
@@ -46,6 +47,7 @@ def main() -> None:
         "requested_studies": [study for study in args.requested_studies.split(",") if study],
         "selected_studies": [study for study in args.studies.split(",") if study],
         "skipped_studies": [study for study in args.skipped_studies.split(",") if study],
+        "study_shards": json.loads(args.shards_json),
         "pipeline_revision": args.pipeline_revision,
         "images": {"python": args.python_image, "r_conversion": args.r_image},
         "configuration": {"path": str(args.config), "sha256": _sha256(args.config)},

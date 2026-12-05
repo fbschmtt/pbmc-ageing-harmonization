@@ -6,7 +6,8 @@ from pathlib import Path
 
 from .config import read_json
 from .logging_utils import configure_logging
-from .merge import merge_pseudobulks, merge_single_cells, pseudobulk_study
+from .pseudobulk import merge_pseudobulks, pseudobulk_study
+from .single_cell_merge import merge_single_cells
 
 
 def main() -> None:

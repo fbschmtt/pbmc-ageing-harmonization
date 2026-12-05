@@ -2,13 +2,14 @@
 
 [Documentation](../README.md)
 
-Configuration-driven processing of PBMC ageing scRNA-seq studies. It produces
-one harmonized H5AD per study, per-study sample × AIFI-L2 pseudobulks, and a
-cross-study pseudobulk matrix. The standard Make workflow also creates a
-raw-count cross-study single-cell merge, which can be disabled when not needed.
-A separate, opt-in integration benchmark compares unintegrated PCA, Harmony,
-and BBKNN representations and their method-specific cell graphs, then publishes
-labels and UMAPs.
+Configuration-driven processing of human blood and brain ageing scRNA-seq
+studies. It produces one harmonized H5AD per input file or shard, sample-level
+pseudobulks, and separate blood and brain pseudobulk matrices. `make run` also
+creates an optional raw-count single-cell merge for each selected tissue by
+default; set `MERGE_SINGLE_CELL=false` to skip it. Full analysis runs create
+the merges required by their downstream branches. The optional integration
+benchmark runs configured methods for each tissue with a merged single-cell
+input.
 
 Study-specific inputs and adapter dependencies live in `config/studies.json`;
 the tracked `config/studies.schema.json` and
@@ -27,21 +28,21 @@ supplementary metadata, CellTypist models, expected paths, and checksums.
 ```mermaid
 flowchart TD
     inputs["Study expression data and metadata"] -->|"Convert RDS when needed"| prep["Prepare canonical metadata<br/>and source metadata audit sidecar"]
-    prep --> harmonize["Harmonize each study<br/>raw counts and AIFI labels"]
+    prep --> harmonize["Harmonize each study<br/>raw counts and tissue-specific labels"]
     harmonize --> studyqc["Study QC reports"]
-    harmonize --> pb["Sample × AIFI-L2 pseudobulks<br/>per study"]
-    pb --> mergedpb["Merged pseudobulk"]
+    harmonize --> pb["Sample × configured cell-type pseudobulks<br/>per shard"]
+    pb --> mergedpb["Separate blood and brain pseudobulk merges"]
     mergedpb --> mergeqc["Merged QC report"]
     mergedpb --> de["Per-study and merged DE models"]
     de --> dereports["Per-type DE and combined trajectory reports"]
     de --> profiles["Focused gene profiles"]
     mergedpb --> profiles
     mergedpb --> clocks["Optional age clocks"]
-    harmonize -->|"optional merge"| cells["Merged raw-count single cells"]
+    harmonize -->|"optional merge per tissue"| cells["Merged raw-count single cells"]
     cells --> benchmark["Optional integration benchmark<br/>UMAPs, labels and graph metrics"]
-    cells --> split["Split by per-study AIFI-L2 label"]
+    cells --> split["Split by each tissue's configured canonical label"]
     split --> analysis["Per-type single-cell analysis and reports"]
-    dereports --> site["Optional static atlas export"]
+    dereports --> site["Optional Tissue Ageing Explorer export"]
     studyqc --> site
 ```
 
@@ -64,10 +65,75 @@ observation metadata keyed by `cell_id`. This sidecar is an audit trail for
 adapter mappings; the harmonized H5AD continues to expose only the canonical
 metadata schema.
 
+### Sample selection gate
+
+Current downstream models treat pseudobulk rows as independent observations,
+so ingestion must retain at most one sample per donor. Study adapters apply any
+source-backed selection before writing harmonized cells; the pseudobulk stage
+checks the resulting one-to-one sample/subject mapping and fails if it is
+violated. Terekhova23 keeps each donor's earliest available visit and filters
+cells to that visit's `Tube_id`. Do not pass repeated visits downstream as
+independent samples; adding them requires a donor-aware analysis design.
+
 ### Annotation semantics
 
-`aifi_l2_majority` is the retained per-study AIFI-L2 annotation and the sole
-canonical label for pseudobulk grouping, cell-type splitting, and composition
-denominators. The optional integration benchmark produces diagnostic
-`benchmark_*_aifi_l2_majority` labels; those must not replace per-study L2 in
-any downstream analysis.
+`annotation_references` in `config/pipeline.json` describes either existing
+model files (via keys in `models`) or a trainable reference study and its
+expression files, label column, feature mapping, training-cell cap, and seed.
+References declare their tissue, label prefix, and `canonical_prediction`; a
+study cannot select a reference from another tissue. A reference can retain
+several model predictions, but the selected prediction is copied into the
+shared `harmonized_celltype` column used by downstream workflows. Blood keeps
+the AIFI L1, L2, and L3 predictions and selects L2 as canonical. The brain
+reference trains one model on the Fullard subclass labels, which are canonical
+for brain. Original study-provided labels remain in `study_celltype`. The brain reference uses the three Fullard
+shards and `subclass` labels. It samples evenly across the files, processes
+them one at a time, and caps training at 100,000 cells. CellTypist feature
+selection retains up to 100 genes per class and trains with `with_mean=True`.
+This cap applies to model training; each shard is still harmonized in full.
+
+Both tissues use the shared core workflow. `make run STUDIES=fullard26,catching26`
+selects the brain studies; `make run` selects all available studies.
+Fullard shards are checked for overlapping sample/cell identities and matching
+repaired gene universes before annotation. QC and harmonized files remain per
+shard, while their pseudobulks join other brain studies in the brain merge.
+Both tissues use `harmonized_celltype` for pseudobulk grouping and downstream
+cell-type analysis. Model-specific predictions such as `aifi_l1_majority` and
+`aifi_l3_majority` remain available for diagnostics. `make run-all` runs DE for
+each tissue present in the selected studies, then refreshes the
+combined cross-type report when both tissues have results. Use
+`make run-de TISSUE=brain` to rerun brain DE alone; its per-type outputs share
+`analysis/per_type/` with blood, and the combined cross-type report uses
+tissue-qualified type IDs. The report's study gene-availability and expression
+atlas sections combine the blood and brain pseudobulk merges when both are
+available.
+
+All Fullard cells are retained through harmonization. At brain DE inclusion,
+Fullard samples are excluded only when a configured diagnosis field has an
+explicit positive value; negative, missing, and “Not assessed” values remain
+eligible. Catching has no disease-diagnosis fields in its source metadata, so
+its samples remain eligible. The diagnosis fields are retained for future
+disease models. The adapters use fields from the source H5ADs; the clinical
+metadata files discussed in the notebooks are not workflow inputs. Fullard's
+putative 10x run assignment was not reliable enough to use as a canonical
+batch field. The local 5,000-cell source copies are development subsets, not
+production data.
+
+Generate per-shard development fixtures with
+`make test-data STUDIES=fullard26,catching26`, then exercise the shared workflow
+with `make run-test STUDIES=fullard26,catching26`. `make test-workflow CHECKS=shards`
+checks that overlapping samples, duplicate cells and incompatible gene sets
+block fan-out. `make run-multi-tissue-test` combines blood and brain
+harmonization with the two tissue-specific DE label paths. Test workflows start
+fresh; production `make run` remains resumable.
+
+For blood, the separately retained AIFI-L2 prediction is `aifi_l2_majority`,
+while both blood and brain group by `harmonized_celltype`. The site
+exporter places blood and brain per-cell-type results in a shared directory,
+records tissue on each exported cell type, and keeps same-named cell types
+separate in the frontend hierarchy and profile lookup.
+Cell-type output directories use tissue-prefixed slugs such as
+`blood-cd14-monocyte` and `brain-astro`; the canonical label values themselves
+remain the model's cell-type names. The optional integration benchmark produces
+method-specific diagnostic labels; these do not replace the canonical
+per-study `harmonized_celltype` labels.

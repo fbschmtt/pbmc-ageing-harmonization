@@ -39,6 +39,13 @@ it('represents an absent cell type separately from a nonsignificant result', () 
   }
   expect(orderedResults(index, detail).map((row) => row.result?.tested ?? null)).toEqual([true, null])
 })
+it('keeps same-named cell types separate and exposes their tissues', () => {
+  const acrossTissues: CrossTypeIndex = { ...index, cellTypes: ['blood::Astro', 'brain::Astro'] }
+  expect(orderedResults(acrossTissues, { gene: 'GENE1', pattern: null, records: [] })).toEqual([
+    { cellType: 'blood::Astro', tissue: 'blood', label: 'Astro', result: null },
+    { cellType: 'brain::Astro', tissue: 'brain', label: 'Astro', result: null },
+  ])
+})
 it('rejects impossible significance and duplicate cell-type records', () => {
   const record = {
     cellType: 'A',

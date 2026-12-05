@@ -4,10 +4,10 @@
 
 ## Purpose
 
-PBMC Ageing Harmonization harmonizes PBMC ageing studies into a common raw-count H5AD
-contract, creates comparable sample-level pseudobulks, and produces merge-aware
-QC reports. Nextflow is the workflow engine; the study JSON is the source of
-truth for source-specific metadata handling.
+PBMC Ageing Harmonization harmonizes human blood and brain ageing studies into a
+common raw-count H5AD contract, creates comparable sample-level pseudobulks,
+and produces merge-aware QC reports. Nextflow is the workflow engine; the study
+JSON is the source of truth for source-specific metadata handling.
 
 ## Data flow
 
@@ -20,16 +20,16 @@ per-study preparation adapter
   exactly one canonical metadata row per retained source cell
         ▼
 per-study harmonization
-  raw counts + standardized obs + AIFI labels
-        ├─ per-study QC
+  raw counts + standardized obs + tissue-compatible labels
         ▼
-sample × AIFI-L2 pseudobulk per study
+study dispatcher (shards sequential within each study; studies parallel)
+  ├─ one QC report per shard
+  └─ sample × tissue-specific cell-type pseudobulk per shard
         ▼
-outer-gene merged pseudobulk ─┐
-                              ├─ one combined merge QC report
-optional: all harmonized cells → raw joined single-cell H5AD
-                                      ├─ integration benchmark → method labels/UMAPs, graph metrics, report
-                                      └─ cell-type split → per-type analysis and reports
+separately merged tissue pseudobulks
+optional: harmonized cells per tissue → raw joined single-cell H5AD per tissue
+                                          ├─ integration benchmark → method labels/UMAPs, graph metrics, report
+                                          └─ tissue-configured cell-type split → per-type analysis and reports
 
 The core merge writes no global normalization, embedding, graph, or prediction.
 ```
@@ -60,14 +60,20 @@ for dependency ownership, failure isolation, and test composition.
 - `src/pbmc_pipeline/preparation.py`: validates exact expression-cell coverage,
   or an explicitly permitted source-cell subset, and writes the portable
   prepared-cell artifact. The canonical schema includes `disease_status`;
-  current non-Perez cohorts are declared healthy, while Perez22 normalizes its
-  embedded disease field and excludes SLE cells before this artifact is written.
+  Perez22 normalizes its embedded disease field and excludes SLE cells before
+  this artifact is written. Brain diagnosis columns are retained separately
+  and do not filter harmonization.
   It also writes a retained-source-`obs` CSV sidecar keyed by `cell_id`, keeping
   source metadata available for adapter audit without expanding the harmonized
   H5AD contract.
 - `config/pipeline.json`: common processing parameters, model locations, and
-  merge policy. Pseudobulk grouping is `sample` and `aifi_l2_majority`, matching
-  the legacy notebook; study-qualified row IDs prevent cross-study collisions.
+  merge policy. Annotation references can expose multiple model predictions
+  and select one `canonical_prediction`, written to `harmonized_celltype`.
+  Tissue-specific pseudobulk grouping combines `sample` and that canonical
+  label; study-qualified row IDs prevent cross-study collisions. The core
+  workflow merges and emits pseudobulk inputs keyed by tissue through the same
+  channel path. `default_tissue` selects the tissue used by standalone analysis
+  commands that accept one input; it does not affect core tissue dispatch.
 - `src/pbmc_pipeline/harmonize.py`: creates the validated per-study H5AD.
   Its run report records feature-label provenance metrics, including the counts
   of symbol-like labels, Ensembl-like identifiers, missing labels, and duplicate
@@ -76,20 +82,22 @@ for dependency ownership, failure isolation, and test composition.
   owns normalized mean-dispersion HVG selection, V(D)J exclusion and fallback,
   sparse scaling, and implicitly centered ARPACK PCA for harmonization and
   per-cell-type analysis.
-- `src/pbmc_pipeline/merge.py`: creates raw-count pseudobulks, outer-joins
-  pseudobulk genes, and runs the optional single-cell merge.
+- `src/pbmc_pipeline/pseudobulk.py`: creates raw-count per-shard pseudobulks
+  and outer-joins the small pseudobulk files within each tissue.
+- `src/pbmc_pipeline/single_cell_merge.py`: performs the optional, on-disk
+  single-cell merge. `merge.py` retains shared merge utilities and compatibility
+  wrappers for older Python callers.
 - `modules/*.nf`: conversion, harmonization, merge, QC, and manifest process
   modules; `main.nf` selects modes and composes workflows.
   `workflows/core.nf` owns study selection and the harmonization graph.
-- `cell_type_analysis.nf`: a separate downstream entry workflow. It receives an
-  existing merged single-cell H5AD, opens it in read-only backed mode, and
-  materializes one retained per-study AIFI-L2 type at a time for splitting.
-  It then fans out separate per-type analysis and report-rendering tasks.
+- `cell_type_analysis.nf`: the downstream cell-type entry workflow. It receives
+  a tissue's merged single-cell H5AD and configured canonical label, opens it in
+  read-only backed mode, then fans out per-type analysis and report rendering.
 - `modules/cell_type_analysis.nf`: the split, analysis, and report-rendering processes.
 - `integration_benchmark.nf` and `modules/integration_benchmark.nf`: the
-  optional global-integration workflow. It runs each configured method in a
-  separate sequential task, then aggregates successful outputs and renders a
-  report from the existing raw merged single-cell H5AD.
+  optional global-integration workflow shared across configured tissues. It
+  runs each method in a separate sequential task per tissue, then aggregates
+  outputs and renders a report from that tissue's raw merged single-cell H5AD.
 - `src/pbmc_pipeline/integration_benchmark.py` and
   `reports/integration_benchmark_report.py`: benchmark fitting and its
   reader-facing notebook source.

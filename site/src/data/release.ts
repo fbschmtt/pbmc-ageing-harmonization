@@ -31,8 +31,10 @@ export type ReleaseManifest = {
   }
   context?: {
     singleCellSummary?: { studies: number; donors: number; cells: number } | null
+    brainSingleCellSummary?: { studies: number; donors: number; cells: number } | null
     studies: {
       id: string
+      tissue?: string | null
       inModels?: boolean
       harmonizationAvailable?: boolean
       publicationDoi: string | null
@@ -70,6 +72,7 @@ export type ReleaseManifest = {
     gzipSha256?: string
     label?: string
     study?: string
+    shard?: string | null
     warning?: string | null
     unavailableCompanions?: string[]
   }[]
@@ -102,18 +105,15 @@ const nullableNumber = (value: unknown) =>
 function validContext(value: unknown): boolean {
   if (!object(value) || !Array.isArray(value.studies) || !object(value.studyReference)) return false
   const summary = value.singleCellSummary
-  if (
-    summary !== undefined &&
-    summary !== null &&
-    (!object(summary) ||
-      !['studies', 'donors', 'cells'].every(
-        (key) =>
-          typeof summary[key] === 'number' &&
-          Number.isSafeInteger(summary[key]) &&
-          summary[key] >= 0,
+  const brainSummary = value.brainSingleCellSummary
+  const validSummary = (item: unknown) =>
+    item === undefined ||
+    item === null ||
+    (object(item) &&
+      ['studies', 'donors', 'cells'].every(
+        (key) => typeof item[key] === 'number' && Number.isSafeInteger(item[key]) && item[key] >= 0,
       ))
-  )
-    return false
+  if (!validSummary(summary) || !validSummary(brainSummary)) return false
   if (!nullableString(value.studyReference.sha256) || typeof value.studyReference.note !== 'string')
     return false
   if (
@@ -121,6 +121,7 @@ function validContext(value: unknown): boolean {
       (study: unknown) =>
         object(study) &&
         typeof study.id === 'string' &&
+        (study.tissue === undefined || nullableString(study.tissue)) &&
         (study.inModels === undefined || typeof study.inModels === 'boolean') &&
         (study.harmonizationAvailable === undefined || typeof study.harmonizationAvailable === 'boolean') &&
         (study.siteComments === undefined || nullableString(study.siteComments)) &&
@@ -241,6 +242,7 @@ export async function loadReleaseManifest(): Promise<ReleaseManifest> {
                   typeof asset.gzipSha256 === 'string')) &&
               (asset.label === undefined || typeof asset.label === 'string') &&
               (asset.study === undefined || typeof asset.study === 'string') &&
+              (asset.shard === undefined || asset.shard === null || typeof asset.shard === 'string') &&
               (asset.warning === undefined || asset.warning === null || typeof asset.warning === 'string') &&
               (asset.unavailableCompanions === undefined ||
                 (Array.isArray(asset.unavailableCompanions) &&
@@ -324,9 +326,10 @@ async function fetchUncachedReleaseAsset(path: string, prefetched?: Promise<Arra
   if (bytes) {
     try {
       const body = new Response(bytes).body
-      const contents = compressed && body
-        ? await new Response(body.pipeThrough(new DecompressionStream('gzip'))).text()
-        : new TextDecoder().decode(bytes)
+      const contents =
+        compressed && body
+          ? await new Response(body.pipeThrough(new DecompressionStream('gzip'))).text()
+          : new TextDecoder().decode(bytes)
       value = JSON.parse(contents)
     } catch {
       throw new AssetError('invalid', `Invalid ${compressed ? 'compressed ' : ''}asset: ${path}`)

@@ -297,15 +297,18 @@ def clock_input(tmp_path):
         "sex": sexes,
         "n_cells": 15,
         "total_counts": matrix.sum(axis=1),
-        "aifi_l2_majority": "CD14 monocyte",
+        "harmonized_celltype": "CD14 monocyte",
     }, index=[f"bulk_{i}" for i in range(len(studies))])
     var = pd.DataFrame(
         {f"available_in_{study}": True for study in np.unique(studies)},
         index=[f"gene_{i}" for i in range(matrix.shape[1])],
     )
     adata = ad.AnnData(sparse.csr_matrix(matrix), obs=obs, var=var)
-    config = {"schema_version": 1, "differential_expression": {
-        "split_by": "aifi_l2_majority",
+    config = {"schema_version": 1, "tissues": {
+        "blood": {"cell_type_column": "harmonized_celltype",
+                  "pseudobulk_groupby": ["sample", "harmonized_celltype"],
+                  "cell_type_slug_prefix": ""},
+    }, "differential_expression": {
         "sample_inclusion": {
             "minimum_age_years_inclusive": 20,
             "minimum_cells_per_pseudobulk_inclusive": 10,
@@ -325,6 +328,21 @@ def _train_fixture(clock_input, output_dir, **kwargs):
         cell_type_filter="cd14-monocyte", alphas=[0.1], l1_ratios=[0.5],
         calibration_samples=2, **kwargs,
     )
+
+
+def test_clock_publication_uses_tissue_qualified_workflow_slug(tmp_path):
+    from pbmc_pipeline.age_clock import ClockFit, publish_age_clock_fit
+
+    fit = ClockFit(
+        manifest={"cell_type": "CD14 monocyte", "methods": []},
+        inclusion_counts={},
+        fitted_methods=[],
+    )
+
+    publish_age_clock_fit(fit, tmp_path, slug="blood-cd14-monocyte")
+
+    assert (tmp_path / "blood-cd14-monocyte/ageing_clock/age_clock.json").is_file()
+    assert not (tmp_path / "cd14-monocyte/ageing_clock/age_clock.json").exists()
 
 
 def test_all_cell_type_runner_discovers_and_fits_available_types(clock_input, tmp_path):
@@ -348,8 +366,8 @@ def test_all_cell_type_runner_discovers_and_fits_available_types(clock_input, tm
 
 def test_all_cell_type_runner_skips_type_missing_from_studies(clock_input, tmp_path, caplog):
     adata, _, input_path, config_path = clock_input
-    adata.obs["aifi_l2_majority"] = adata.obs["aifi_l2_majority"].astype(str)
-    adata.obs.loc["bulk_8", "aifi_l2_majority"] = "Rare type"
+    adata.obs["harmonized_celltype"] = adata.obs["harmonized_celltype"].astype(str)
+    adata.obs.loc["bulk_8", "harmonized_celltype"] = "Rare type"
     adata.write_h5ad(input_path)
 
     with caplog.at_level("ERROR"):
@@ -374,8 +392,8 @@ def test_all_cell_type_runner_continues_after_unexpected_fit_error(
     from pbmc_pipeline import age_clock
 
     adata, _, input_path, config_path = clock_input
-    adata.obs["aifi_l2_majority"] = adata.obs["aifi_l2_majority"].astype(str)
-    adata.obs.loc["bulk_8", "aifi_l2_majority"] = "Rare type"
+    adata.obs["harmonized_celltype"] = adata.obs["harmonized_celltype"].astype(str)
+    adata.obs.loc["bulk_8", "harmonized_celltype"] = "Rare type"
     adata.write_h5ad(input_path)
     fit_age_clock = age_clock.fit_age_clocks
 
@@ -442,8 +460,8 @@ def test_every_requested_external_study_needs_eligible_samples(clock_input, tmp_
     adata, _, input_path, _ = clock_input
     external_b = adata.obs["study"] == "external_b"
     if reason == "missing_cell_type":
-        adata.obs["aifi_l2_majority"] = adata.obs["aifi_l2_majority"].astype(str)
-        adata.obs.loc[external_b, "aifi_l2_majority"] = "Other type"
+        adata.obs["harmonized_celltype"] = adata.obs["harmonized_celltype"].astype(str)
+        adata.obs.loc[external_b, "harmonized_celltype"] = "Other type"
     else:
         adata.obs.loc[external_b, "n_cells"] = 9
     adata.write_h5ad(input_path)

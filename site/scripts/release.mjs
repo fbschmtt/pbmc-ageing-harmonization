@@ -8,7 +8,7 @@ import { promisify } from 'node:util'
 import { geneBucket } from '../src/data/geneBucket.mjs'
 import { exists, files, hash, hashFile, sourceInventory } from './release-sources.mjs'
 import { exportAtlas } from './export.mjs'
-import { exportReports, studyReportNames } from './export-reports.mjs'
+import { exportReports, studyReportEntries } from './export-reports.mjs'
 import { releaseInventory } from './release-inventory.mjs'
 import { compareAnalysisMetadata, releaseContext } from './release-provenance.mjs'
 import { stampAssets } from './release-assets.mjs'
@@ -313,10 +313,11 @@ export async function createRelease(inputPath, targetPath, options = {}) {
     let reportSources = []
     if (options.includeReports !== false) {
       const snapshotReports = async () => {
+        const studyEntries = await studyReportEntries(input)
         const names = [
           '../../run_manifest.json',
-          ...(await studyReportNames(input)),
-          ...(await studyReportNames(input)).map((path) => path.replace(/report\.html$/, 'executed.ipynb')),
+          ...studyEntries.map((entry) => entry.path),
+          ...studyEntries.map((entry) => entry.path.replace(/report\.html$/, 'qc-assets.json')),
           ...de.cellTypes.map((cell) => `${cell.id}/differential_expression/report.html`),
           '../combined/trajectory/report.html',
           'age_clock_cross_type/report.html',

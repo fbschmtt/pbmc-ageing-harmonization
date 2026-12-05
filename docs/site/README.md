@@ -1,4 +1,4 @@
-# Static presentation site
+# Tissue Ageing Explorer
 
 [Documentation](../README.md)
 
@@ -13,6 +13,12 @@ gene set can be selected on the Pathways page or edited from a plot; it
 highlights matching genes in the per-cell-type differential-expression plot and
 the age-bin trajectory map. In the per-cell-type volcano plot, gene-set points
 have a distinct outline and are drawn above ordinary points; the selected point is drawn last.
+
+Cell-type groups and composition scopes use the curated display hierarchy in
+`config/frontend.json`. The brain groups follow the broad frontend categories
+(including Glia); the PBMC groups explicitly list AIFI labels
+so their display mapping does not change when analytical parent mappings
+change. New labels not yet listed remain under “Other.”
 
 The per-gene volcano and pathway heatmap use combined linear age effects per
 decade. The per-gene volcano plots the matching combined-model adjusted
@@ -49,8 +55,13 @@ how many cell types have a significant omnibus age-bin test. The denominator is
 the number of finite tests for that gene; untested results remain distinct from
 nonsignificant results. Selecting a gene shows each type's FDR, its largest signed
 age-bin effect and the age bin for that contrast, with links to the ordinary gene
-and cell-type views. These effects are relative to the displayed reference bin,
-not linear-age effects per decade.
+and cell-type views. When both tissue fits are available, blood and brain types
+appear in one comparison, with tissue shown beside each result. The combined
+report counts each tissue-specific test independently; it does not pool samples
+or FDR values across tissues. These effects are relative to the displayed
+reference bin, not linear-age effects per decade. `make run-de` and
+`make run-de TISSUE=brain` refreshes the combined comparison when both tissue results are
+present; `make run-cross-tissue-comparison` can rebuild it explicitly.
 
 Trajectory agreement and mean shared patterns come from the existing combined
 report tables. Agreement uses the stricter clustering threshold and eligible
@@ -134,7 +145,7 @@ Choose the journey that exercises your change; names are in
 [`journeys.mjs`](../../site/tests/browser/journeys.mjs). For shared release/data
 contracts or changes spanning views, use `make site-test site-test-browser`.
 Use `make site-test-workflow` only when the contract between existing scientific
-artifacts and the atlas needs coverage. The [test map](../development/test-map.md#frontend-and-export)
+artifacts and the explorer needs coverage. The [test map](../development/test-map.md#frontend-and-export)
 lists the relevant files and what each check proves.
 
 Use `make site-test-browser-navigation` for navigation and visualization

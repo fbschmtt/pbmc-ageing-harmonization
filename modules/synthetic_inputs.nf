@@ -1,4 +1,5 @@
 process GENERATE_SYNTHETIC_PSEUDOBULK {
+    container params.python_image
     publishDir "${params.outdir}/analysis/combined/synthetic_de", mode: 'copy', overwrite: true
     input:
     path pipeline_config

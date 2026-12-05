@@ -31,14 +31,16 @@ export async function compareAnalysisMetadata(input, inventory) {
   const checked = [],
     incomplete = []
   for (const cell of inventory) {
-    const entries = combined.cell_types.filter((item) => item.slug === cell.id)
+    const entries = combined.cell_types.filter(
+      (item) => item.cell_type === cell.label && (item.tissue || 'blood') === cell.tissue,
+    )
     if (entries.length > 1) throw new Error(`Duplicate cell type in DE manifest: ${cell.id}`)
     const entry = entries[0]
     if (!entry || !Array.isArray(entry.models)) {
       incomplete.push(cell.id)
       continue
     }
-    const localDir = resolve(input, cell.id, 'differential_expression')
+    const localDir = resolve(input, cell.directory)
     const local = JSON.parse(await readFile(resolve(localDir, 'run_metadata.json'), 'utf8'))
     if (
       entry.cell_type !== local.cell_type ||
@@ -106,19 +108,21 @@ export async function releaseContext(input, de, studiesPath, assets = []) {
     assets.filter((asset) => asset.kind === 'report' && asset.study).map((asset) => asset.study),
   )
   for (const name of harmonizedNames) names.add(name)
-  const singleCellProvenancePath = resolve(
-    input,
-    '..',
-    '..',
-    'harmonization',
-    'provenance',
-    'single_cell_merged.json',
-  )
-  let singleCell = null
-  if (await exists(singleCellProvenancePath))
-    singleCell = JSON.parse(await readFile(singleCellProvenancePath, 'utf8'))
-  const subjectsByStudy = singleCell?.subjects_by_study
-  const observationsByStudy = singleCell?.observations_by_study
+  const provenanceDir = resolve(input, '..', '..', 'harmonization', 'provenance')
+  const readMerge = async (name) => {
+    const path = resolve(provenanceDir, name)
+    return (await exists(path)) ? JSON.parse(await readFile(path, 'utf8')) : null
+  }
+  const singleCell = await readMerge('single_cell_merged.json')
+  const brainSingleCell = await readMerge('brain_single_cell_merged.json')
+  const subjectsByStudy = {
+    ...(singleCell?.subjects_by_study ?? {}),
+    ...(brainSingleCell?.subjects_by_study ?? {}),
+  }
+  const observationsByStudy = {
+    ...(singleCell?.observations_by_study ?? {}),
+    ...(brainSingleCell?.observations_by_study ?? {}),
+  }
   let references = {},
     sourceSha256 = null
   if (await exists(studiesPath)) {
@@ -131,11 +135,13 @@ export async function releaseContext(input, de, studiesPath, assets = []) {
     const p = entry?.provenance || {}
     return {
       id,
+      tissue: typeof entry?.tissue === 'string' ? entry.tissue : null,
       inModels: modelNames.has(id),
       harmonizationAvailable: harmonizedNames.has(id),
       publicationDoi: typeof entry?.publication_doi === 'string' ? entry.publication_doi : null,
       publicationTitle: typeof entry?.publication_title === 'string' ? entry.publication_title : null,
-      publicationCitation: typeof entry?.publication_citation === 'string' ? entry.publication_citation : null,
+      publicationCitation:
+        typeof entry?.publication_citation === 'string' ? entry.publication_citation : null,
       donors: Number.isSafeInteger(subjectsByStudy?.[id]) ? subjectsByStudy[id] : null,
       cells: Number.isSafeInteger(observationsByStudy?.[id]) ? observationsByStudy[id] : null,
       annotation: typeof p.celltypes === 'string' ? p.celltypes : null,
@@ -150,16 +156,31 @@ export async function releaseContext(input, de, studiesPath, assets = []) {
     if (
       Number.isSafeInteger(singleCell.n_observations) &&
       singleCell.n_observations >= 0 &&
-      subjectsByStudy &&
-      typeof subjectsByStudy === 'object' &&
-      !Array.isArray(subjectsByStudy) &&
-      Object.values(subjectsByStudy).every((count) => Number.isSafeInteger(count) && count >= 0)
+      singleCell.subjects_by_study &&
+      typeof singleCell.subjects_by_study === 'object' &&
+      !Array.isArray(singleCell.subjects_by_study) &&
+      Object.values(singleCell.subjects_by_study).every((count) => Number.isSafeInteger(count) && count >= 0)
     ) {
       singleCellSummary = {
-        studies: Object.keys(subjectsByStudy).length,
-        donors: Object.values(subjectsByStudy).reduce((total, count) => total + count, 0),
+        studies: Object.keys(singleCell.subjects_by_study).length,
+        donors: Object.values(singleCell.subjects_by_study).reduce((total, count) => total + count, 0),
         cells: singleCell.n_observations,
       }
+    }
+  }
+  let brainSingleCellSummary = null
+  if (
+    Number.isSafeInteger(brainSingleCell?.n_observations) &&
+    brainSingleCell.n_observations >= 0 &&
+    brainSingleCell.subjects_by_study &&
+    Object.values(brainSingleCell.subjects_by_study).every(
+      (count) => Number.isSafeInteger(count) && count >= 0,
+    )
+  ) {
+    brainSingleCellSummary = {
+      studies: Object.keys(brainSingleCell.subjects_by_study).length,
+      donors: Object.values(brainSingleCell.subjects_by_study).reduce((total, count) => total + count, 0),
+      cells: brainSingleCell.n_observations,
     }
   }
   const trajectory = resolve(input, '..', 'combined', 'trajectory', 'analysis_metadata.json')
@@ -183,6 +204,7 @@ export async function releaseContext(input, de, studiesPath, assets = []) {
   return {
     studies,
     singleCellSummary,
+    brainSingleCellSummary,
     studyReference: {
       sha256: sourceSha256,
       note: 'Reference metadata comes from the exporter checkout study configuration, not a verified analysis-time snapshot. Licences require review.',

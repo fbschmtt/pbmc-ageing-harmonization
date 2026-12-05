@@ -103,6 +103,40 @@ button {
   color: var(--atlas-teal);
   font: 600 25px var(--atlas-font-sans);
 }
+.overview-tissue-summary {
+  max-width: 720px;
+  margin: 4px 0 22px;
+  padding-top: 12px;
+  border-top: 1px solid var(--atlas-border);
+}
+.overview-tissue-summary h2 {
+  margin: 0 0 10px;
+  font: 600 14px var(--atlas-font-sans);
+  letter-spacing: 0;
+}
+.overview-tissue-summary .atlas-summary {
+  gap: 24px;
+  margin-bottom: 12px;
+}
+.overview-tissue-summary .atlas-summary dd {
+  font-size: 19px;
+}
+.overview-tissue-summary ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  color: var(--atlas-muted);
+  font-size: 13px;
+}
+.overview-tissue-summary p {
+  margin: 0;
+  color: var(--atlas-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
 nav {
   display: flex;
   gap: 4px;
@@ -142,6 +176,13 @@ nav select.active {
 }
 .site-nav .nav-menu > summary::-webkit-details-marker {
   display: none;
+}
+.nav-menu-chevron {
+  display: inline-block;
+  transition: transform 0.16s ease;
+}
+.site-nav .nav-menu[open] > summary .nav-menu-chevron {
+  transform: rotate(180deg);
 }
 .site-nav .nav-menu > summary:hover,
 .site-nav .nav-menu.active > summary,
@@ -198,8 +239,7 @@ nav select.active {
 .eyebrow {
   margin: 0 0 15px;
   color: #47796f;
-  font:
-    500 11px var(--atlas-font-mono);
+  font: 500 11px var(--atlas-font-mono);
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -340,7 +380,27 @@ h2 {
   font-size: 24px;
 }
 .study-figure-list figure {
-  margin: .75rem 0 1rem;
+  margin: 0.75rem 0 1rem;
+}
+.study-shard-figures + .study-shard-figures {
+  border-top: 1px solid var(--atlas-border);
+  margin-top: 1.25rem;
+  padding-top: 0.75rem;
+}
+.study-shard-figures h4 {
+  margin: 0.25rem 0 0.5rem;
+}
+.study-shard-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+.study-shard-pair figure {
+  min-width: 0;
+}
+.study-shard-pair img {
+  width: 100%;
 }
 .study-figure-list img {
   display: block;
@@ -349,8 +409,8 @@ h2 {
 }
 .study-figure-list figcaption {
   color: var(--report-muted, #5f6b7a);
-  font-size: .85rem;
-  margin-top: .25rem;
+  font-size: 0.85rem;
+  margin-top: 0.25rem;
 }
 .study-index {
   margin: 28px 0 38px;
@@ -365,6 +425,19 @@ h2 {
   gap: 6px 24px;
   margin: 0;
   padding-left: 20px;
+}
+.dataset-tissue-index {
+  display: grid;
+  gap: 12px;
+}
+.dataset-tissue-index h3 {
+  margin: 0 0 5px;
+  color: var(--atlas-muted);
+  font: 500 12px var(--atlas-font-mono);
+  text-transform: uppercase;
+}
+.dataset-tissue-group > h2 {
+  margin: 22px 0 10px;
 }
 .study-index a {
   font-size: 15px;

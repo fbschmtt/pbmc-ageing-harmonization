@@ -6,7 +6,7 @@
       "test_input": "3a8a77a6-f069-479c-a2c1-252feafd0106.h5ad",
       "publication_doi": "10.1016/j.cell.2025.02.017",
       "publication_title": "Asian diversity in human immune cells",
-      "publication_citation": "Kock KH et al. Cell. 2025;188(8):2288–2306.e24.",
+      "publication_citation": "Kock KH et al. Cell. 2025;188(8):2288\u20132306.e24.",
       "counts_source": "raw",
       "features": {
         "source_column": "feature_name",
@@ -32,16 +32,18 @@
         "frozen": "reported_in_legacy",
         "include_intronic": "obs.intronic_reads_counted",
         "ethnicity": "self_reported_ethnicity explicitly maps European to caucasian and the observed Asian, Indian, Japanese, Korean, Singaporean Chinese/Indian/Malay, and Thai categories to asian; other values are not_provided.",
+        "sample_subject": "sample and subject IDs include Country because donor_id values are reused across countries; this namespaces identities while preserving the LONZA subject prefix",
         "model_inclusion": "LONZA-prefixed subject IDs are source-identified European reference controls. They remain in harmonized and pseudobulk data for calibration and are excluded from differential-expression model sample inclusion.",
         "disease_status": "inferred healthy from the project's current cohort-inclusion scope; validate against source metadata before disease-comparative use"
-      }
+      },
+      "tissue": "blood"
     },
     "aifi": {
       "input": "input_data/aifi/human_immune_health_atlas_full.h5ad",
       "test_input": "human_immune_health_atlas_full.h5ad",
       "publication_doi": "10.1038/s41586-025-09686-5",
       "publication_title": "Multi-omic profiling reveals age-related immune dynamics in healthy adults",
-      "publication_citation": "Gong Q et al. Nature. 2025;648:696–706.",
+      "publication_citation": "Gong Q et al. Nature. 2025;648:696\u2013706.",
       "counts_source": "raw",
       "features": {
         "duplicate_policy": "error"
@@ -66,7 +68,8 @@
         "frozen": "inferred from the AIFI source processing workflow",
         "include_intronic": "not provided in source obs",
         "disease_status": "inferred healthy from the project's current cohort-inclusion scope; validate against source metadata before disease-comparative use"
-      }
+      },
+      "tissue": "blood"
     },
     "cima": {
       "input": "input_data/CIMA/CIMA_RNA_6484974cells_36326genes_compressed.h5ad",
@@ -107,7 +110,8 @@
         "smoking_status": "obs.smoking_ststus: current maps to yes; never and past map to no because the canonical field captures current status",
         "disease_status": "inferred healthy from the resource cohort scope; validate before disease-comparative use",
         "feature_names": "H5AD var_names are unique gene symbols"
-      }
+      },
+      "tissue": "blood"
     },
     "fachrul26": {
       "input": "input_data/fachrul26/6a322de5-4cc6-43f5-b35d-6f0c246fb297.h5ad",
@@ -144,7 +148,8 @@
         "country": "inferred from the Fachrul26 Indonesian cohort",
         "disease_status": "inferred healthy from the project's current cohort-inclusion scope; validate against source metadata before disease-comparative use",
         "feature_names": "var.feature_name is used instead of Ensembl var_names"
-      }
+      },
+      "tissue": "blood"
     },
     "nehar_belaid26": {
       "input": "input_data/nehar_belaid26/GSE233321_RAW.tar",
@@ -189,7 +194,8 @@
         "input": "GEO GSE233321 RAW tar; all complete 10x libraries are read in memory from the archive",
         "celltypes": "Published H5AD LS_L4 labels, the highest-resolution provided level, are joined only on unique sample_id plus normalized barcode-sequence identity (the H5AD has reassigned numeric barcode suffixes); unmatched cells are not_provided and CellTypist supplies harmonized labels. All retained H5AD sample IDs occur in Supplementary Data 1a, while seven supplementary samples have no retained label-H5AD cells.",
         "feature_names": "10x feature gene symbols; 48 duplicated symbols are summed during harmonization"
-      }
+      },
+      "tissue": "blood"
     },
     "onek1k": {
       "input": "input_data/onek1k/81d84489-bff9-4fb6-b0ee-78348126eada.h5ad",
@@ -225,7 +231,8 @@
         "include_intronic": "inferred",
         "ethnicity": "reported_in_legacy",
         "disease_status": "inferred healthy from the project's current cohort-inclusion scope; validate against source metadata before disease-comparative use"
-      }
+      },
+      "tissue": "blood"
     },
     "perez22": {
       "input": "input_data/perez22/c55dc602-d168-4d15-acc1-5de4f2f5d551.h5ad",
@@ -264,14 +271,15 @@
         "include_intronic": "not reported in the paper or embedded H5AD obs",
         "country": "paper cohort location: USA",
         "feature_names": "var.feature_name is used instead of Ensembl var_names"
-      }
+      },
+      "tissue": "blood"
     },
     "terekhova23": {
       "input": "input_data/terekhova23/pbmc_gex_raw_with_var_obs.h5ad",
       "test_input": "pbmc_gex_raw_with_var_obs.h5ad",
       "publication_doi": "10.1016/j.immuni.2023.10.013",
-      "publication_title": "Single-cell atlas of healthy human blood unveils age-related loss of NKG2C+GZMB−CD8+ memory T cells and accumulation of type 2 memory T cells",
-      "publication_citation": "Terekhova M et al. Immunity. 2023;56(12):2836–2854.e9.",
+      "publication_title": "Single-cell atlas of healthy human blood unveils age-related loss of NKG2C+GZMB\u2212CD8+ memory T cells and accumulation of type 2 memory T cells",
+      "publication_citation": "Terekhova M et al. Immunity. 2023;56(12):2836\u20132854.e9.",
       "counts_source": "X",
       "features": {
         "duplicate_policy": "error"
@@ -293,12 +301,13 @@
         ]
       },
       "provenance": {
-        "selection": "retain cells from each donor's earliest available workbook visit before canonical metadata is written",
+        "selection": "retain cells from each donor's earliest available workbook visit before canonical metadata is written; the cell_to_tube lookup assigns cells to that visit's Tube_id, so the selected sample and donor are one-to-one",
         "frozen": "explicitly reported as frozen in the paper",
         "include_intronic": "inferred_from_cellranger",
         "smoking_status": "paper_exclusion_criterion",
         "disease_status": "inferred healthy from the project's current cohort-inclusion scope; validate against source metadata before disease-comparative use"
-      }
+      },
+      "tissue": "blood"
     },
     "terekhova26": {
       "input": "input_data/terekhova26/KCL_reannotated.h5ad",
@@ -338,7 +347,8 @@
         "country": "inferred United Kingdom from the KCL cohort",
         "disease_status": "inferred ostensibly healthy from the source cohort description; validate before disease-comparative use",
         "feature_names": "var.gene_symbol is used; it is identical to the supplied unique var_names"
-      }
+      },
+      "tissue": "blood"
     },
     "wang25": {
       "input": "cache/converted/scRNA-seqProcessedLabelledObject.h5ad",
@@ -379,6 +389,76 @@
         "frozen": "not_provided in paper or supplementary metadata; author contacted without response",
         "include_intronic": "inferred",
         "disease_status": "inferred healthy from the project's current cohort-inclusion scope; validate against source metadata before disease-comparative use"
+      },
+      "tissue": "blood"
+    },
+    "fullard26": {
+      "input": "input_data/fullard26/524a8acc-37e5-44fe-aae9-e9a50e07ed24.h5ad",
+      "test_input": "brain/fullard26/524a8acc-37e5-44fe-aae9-e9a50e07ed24.h5ad",
+      "shards": [
+        {
+          "id": "h",
+          "input": "input_data/fullard26/524a8acc-37e5-44fe-aae9-e9a50e07ed24.h5ad",
+          "test_input": "brain/fullard26/524a8acc-37e5-44fe-aae9-e9a50e07ed24.h5ad"
+        },
+        {
+          "id": "r",
+          "input": "input_data/fullard26/e1fd8b32-0855-4ab2-b1c4-3e9dae6fd3b2.h5ad",
+          "test_input": "brain/fullard26/e1fd8b32-0855-4ab2-b1c4-3e9dae6fd3b2.h5ad"
+        },
+        {
+          "id": "m",
+          "input": "input_data/fullard26/83bb53d2-7eb5-44e1-997e-4875050e104a.h5ad",
+          "test_input": "brain/fullard26/83bb53d2-7eb5-44e1-997e-4875050e104a.h5ad"
+        }
+      ],
+      "publication_doi": "10.1038/s41597-025-04687-5",
+      "publication_title": "Population-scale cross-disorder atlas of the human prefrontal cortex at single-cell resolution",
+      "tissue": "brain",
+      "counts_source": "X",
+      "features": {
+        "source_column": "feature_name",
+        "duplicate_policy": "sum"
+      },
+      "preparation": {
+        "adapter": "fullard26",
+        "dependencies": []
+      },
+      "annotation": {
+        "method": "celltypist",
+        "reference": "brain"
+      },
+      "provenance": {
+        "celltypes": "obs.class and obs.subclass define the source hierarchy; the trained Fullard subclass reference predicts retained harmonized labels",
+        "study_site": "obs.Source identifies biobank source",
+        "age": "Exact year and month stages are converted to years; open-ended stages remain missing",
+        "disease_status": "Individual source diagnosis fields are retained; all input cells are included",
+        "batch_single_cell": "No reliable per-cell pool assignment; use sample-specific fallback"
+      }
+    },
+    "catching26": {
+      "input": "input_data/catching26/final_rna_data.h5ad",
+      "test_input": "brain/catching26/final_rna_data.h5ad",
+      "publication_doi": "10.1016/j.celrep.2026.117110",
+      "publication_title": "Single-nucleus multiome analysis in the human prefrontal cortex identifies gene expression and cis-regulatory elements associated with aging",
+      "tissue": "brain",
+      "counts_source": "X",
+      "features": {
+        "duplicate_policy": "sum"
+      },
+      "preparation": {
+        "adapter": "catching26",
+        "dependencies": []
+      },
+      "annotation": {
+        "method": "celltypist",
+        "reference": "brain"
+      },
+      "provenance": {
+        "celltypes": "obs.cell_type retained as native label; Fullard subclass reference predicts harmonized labels",
+        "study_site": "obs.Brain_bank",
+        "batch_single_cell": "obs.batch, with sample-nested fallback for inconsistent assignments",
+        "disease_status": "Not inferred per cell; all input cells are retained"
       }
     }
   }

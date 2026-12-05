@@ -26,7 +26,7 @@ commands in a guide does not require launching the production analyses they
 illustrate. If the documentation checker itself changes, also run its unit tests.
 
 Mode names, branch defaults and Make argument routing normally need focused
-orchestration unit tests, `make workflow-test-modes`, and `make docs-check`.
+orchestration unit tests, `make test-workflow CHECKS=modes`, and `make docs-check`.
 Changing a command's routing does not by itself justify rerunning DE, clocks,
 gene fitting, or notebooks. Dataflow, publication and failure-policy changes
 need the corresponding stub contract check; add an actual scientific run when
@@ -53,8 +53,7 @@ make test-unit PYTEST_ARGS="tests/test_workflow_orchestration.py -k make_routes"
 `PYTEST_ARGS` selects test files, nodes, or pytest options. Omit it to run the
 full deterministic unit suite. Default unit tests need no external study inputs
 or AIFI model binaries; some execute small fits while others mock fitting or
-notebook tools. `make test-models` separately checks locally acquired AIFI
-binaries; use it when model compatibility is affected.
+notebook tools.
 
 For frontend logic, select its adjacent Vitest file:
 
@@ -73,21 +72,29 @@ across views need full coverage.
 These use Nextflow and placeholder inputs or stubs, without Docker or scientific
 data. The real preflight check additionally uses the locked repository `.venv`. Select the row matching the changed contract; do not run every row by default.
 Their logs/artifacts remain under `output/tests/`.
+Run all checks with `make test-workflow`; pass a comma-separated `CHECKS` list
+to select a subset. Names are `publication`, `selection`, `tissues`, `benchmark`, `modes`,
+`preflight`, `failures`, `main-failures`, `resume`, and `shards`.
 
-| Target | What it exercises | What it cannot establish |
+| Command | What it exercises | What it cannot establish |
 |---|---|---|
 | `make workflow-lint` | Syntax/structure of production and test entry points. | Runtime inputs, calculations or output publication. |
-| `make workflow-test-modes` | Production `main.nf` graph previews: harmonization/analysis/full branches, boolean overrides, benchmark defaults, required merges and preflight rejection. | Task execution, scientific results or notebook rendering. |
-| `make workflow-test-preflight` | Real Python validators in the locked `.venv`: unchanged valid config reaches a tiny consumer; invalid analysis/clock settings or core registries are fatal before scientific tasks, including conversion. | Scientific calculations or data-dependent eligibility. Requires the local dev environment. |
-| `make workflow-test-selection` | Valid cell-type subsets and production preflight rejection of empty, unknown, duplicate or unmatched inputs. | Cell-type fitting or rendering. |
-| `make workflow-test-publication` | Production DE processes with stubs: raw tables, nested diagnostics and report artifacts coexist after publication. | The correctness of calculations inside those tasks. |
-| `make workflow-test-failures` | Failed fits/renders and an all-failed cell-type branch: siblings continue, scientific artifacts survive, partial summaries remain visible. | Real scientific/task input compatibility beyond stub outputs. |
-| `make workflow-test-main-failures` | Actual `main.nf` analysis-mode connections: a single DE fit, DE report or first benchmark method fails; siblings and unrelated branches finish. Cell reports receive current DE tables independently of DE report success. Strict validation rejects the partial run. | Scientific calculations; fixtures use production process stubs. |
-| `make workflow-test-resume` | Production gene-profile graph with stubs: shared preparation, identical-run reuse and render-only invalidation. | Scientific fitting or automatic cache reuse across different entry points. |
+| `make test-workflow CHECKS=modes` | Production `main.nf` graph previews: harmonization/analysis/full branches, boolean overrides, benchmark defaults, required merges and preflight rejection. | Task execution, scientific results or notebook rendering. |
+| `make test-workflow CHECKS=preflight` | Real Python validators in the locked `.venv`: unchanged valid config reaches a tiny consumer; invalid analysis/clock settings or core registries are fatal before scientific tasks, including conversion. | Scientific calculations or data-dependent eligibility. Requires the local dev environment. |
+| `make test-workflow CHECKS=selection` | Valid cell-type subsets and production preflight rejection of empty, unknown, duplicate or unmatched inputs. | Cell-type fitting or rendering. |
+| `make test-workflow CHECKS=tissues` | One shared cell-type workflow dispatches blood and brain together, pairing each tissue's labels, model files, reports and manifest. | Real CellTypist inference or cell-type analysis. |
+| `make test-workflow CHECKS=benchmark` | The shared benchmark workflow dispatches all configured methods for blood and brain, aggregates them independently, and publishes tissue-specific stub reports. | CellTypist predictions or scientific integration results. |
+| `make test-workflow CHECKS=publication` | Production DE processes with stubs: raw tables, nested diagnostics and report artifacts coexist after publication. | The correctness of calculations inside those tasks. |
+| `make test-workflow CHECKS=failures` | Failed fits/renders and an all-failed cell-type branch: siblings continue, scientific artifacts survive, partial summaries remain visible. | Real scientific/task input compatibility beyond stub outputs. |
+| `make test-workflow CHECKS=main-failures` | Actual `main.nf` analysis-mode connections: a single DE fit, DE report or first benchmark method fails; siblings and unrelated branches finish. Cell reports receive current DE tables independently of DE report success. Strict validation rejects the partial run. | Scientific calculations; fixtures use production process stubs. |
+| `make test-workflow CHECKS=resume` | Production gene-profile graph with stubs: shared preparation, identical-run reuse and render-only invalidation. | Scientific fitting or automatic cache reuse across different entry points. |
+| `make test-workflow CHECKS=shards` | Shard validation and fan-out with small generated inputs: disjoint samples/cells, compatible genes, and rejection before ingestion when constraints fail. | Full study harmonization or report quality. |
 
-CI and `make verify` run the contract checks together. Local iteration can use
-just the affected check. See [orchestration](orchestration.md) for failure policy,
-publication ownership and run summaries.
+Run the complete Nextflow contract suite separately with `make test-workflow`;
+it is intentionally outside `make verify` because its independent Nextflow
+invocations add startup time. Local iteration can use just the affected check.
+See [orchestration](orchestration.md) for failure policy, publication ownership
+and run summaries.
 
 Some checks deliberately fail stub tasks or reject invalid configuration.
 They print `[EXPECTED FAILURE TEST]` before the case and `[PASS]` only when
@@ -129,92 +136,48 @@ filters; the ordinary small study merge may legitimately yield no DE fits.
 
 ## Running and verification
 
-The root `Makefile` owns common defaults and includes `make/checks.mk`,
-`make/workflows.mk`, and `make/site.mk`. Docker images use build-context-derived
-tags. CI runs Python/static/docs, synthetic frontend, and Nextflow contract
-checks without downloading scientific inputs.
+The root `Makefile` includes `make/checks.mk`, `make/workflows.mk`, and
+`make/site.mk`. Run `make help` for the public entry points. Test targets default
+to `STUDIES=aida25,cima,terekhova26`; override this for focused adapter or
+multi-tissue coverage. Production `make run` defaults to all configured studies
+and remains resumable. Test and verification runs are fresh.
 
-`make test-data`, `make run-test`, `make run-all-test`, and `make verify`
-default to `aida25,cima,terekhova26`, covering the AIDA supplementary-metadata
-join, CIMA counts-layer input, and Terekhova26 raw-count input. Unavailable
-fixtures are skipped. Select one affected study for focused checks; use
-`STUDIES=all` only when all available adapters/inputs need coverage. Production
-`make run` defaults to all available studies and remains resumable. Fresh test
-runs and `make verify` must not acquire `-resume`.
+`make run-analysis-test` reuses existing merges; `make run-all-test` also runs a
+fresh core workflow. Both run downstream analyses and artifact checks.
+`make verify` runs Python, Nextflow lint, documentation and frontend checks,
+the composed blood workflow, synthetic brain DE, and a browser check against
+workflow outputs. It does not run the separate Nextflow contract suite or
+harmonize the brain studies. Use `make test-workflow` for workflow contracts,
+or one `test-workflow CHECKS=<name>` target for focused coverage. Use
+`make run-test STUDIES=fullard26,catching26` for brain-only core coverage or
+`make run-multi-tissue-test` for blood and brain fixtures. Generate available
+fixtures first with `make test-data STUDIES=fullard26,catching26`.
+The composed-suite checker requires benchmark artifacts only for tissues in the
+current run manifest; leftover outputs from earlier runs do not affect that
+selection.
 
-Use existing splits, analysis artifacts, and DE tables for report work.
-`run-cell-type-analysis-test` must not gain an implicit core-workflow prerequisite.
-When working in another output root, pass `OUTDIR=<path>` and reuse its inputs;
-keep exploratory inputs, logs and outputs under `output/experiments/<name>/`.
+Use existing splits, analyses, and DE tables when validating report changes.
+For exploratory inputs and runs, use `output/experiments/<name>/` and set
+`OUTDIR` explicitly.
 
-When several changed scientific branches need to be exercised together,
-`make run-analysis-test` runs the downstream graph using existing core merges.
-It still refits DE, clocks, gene profiles and cell analyses, renders reports,
-and runs benchmarking. Use `make run-all-test` when the fresh core-to-analysis
-composition also needs validation. Both end with strict artifact checks and
-use synthetic pseudobulk generated once for positive DE, clock and gene checks.
-
-`make verify` adds full unit/model/static/documentation checks, workflow
-contracts, frontend unit/browser checks, a fresh composed Docker run, and the
-workflow-backed atlas check. `VERIFY_CELL_TYPES` selects its three default
-single-cell types. The synthetic fixture has only two types; other reports
-exercise the ordinary no-DE path. Its synthetic WGCNA currently has two modules,
-so this run does not cover the 25-module display cap or production-scale runtime.
-The fixture has balanced age support and planted age, sex, BMI, CMV, smoking,
-and study effects, but no realistic study-specific heterogeneity.
-
-This synthetic fixture provides positive fitting coverage; a passing run does
-not establish that sparsely supported study subsets can fit every model.
-Gene-profile unit tests separately cover nullable text with missing values,
-rank-deficient and saturated optional designs, and retention of independent
-per-study age-bin means. The workflow failure checks above use injected stub
-failures to test orchestration, not numerical fitting. Tests of report wrappers
-mock notebook execution; changes to unavailable-model report sections still
-need a focused real render using the affected prepared artifacts.
-
-Before the existing artifact validators, composed tests also run
-`make check-workflow-inventory`'s check. It requires the expected current
-processes (including core only for full mode), successful task exit codes, the
-requested cell/clock selections, and one preparation per profiled type. It reads
-this run's gene-selection files and requires matching fit/render tasks and
-published outputs for every selected gene plus the planted verification gene.
-It compares those outputs with their current producers, so old published files
-cannot substitute for missing tasks. It does not pin the graph's total task count.
-
-Rerun this read-only check against an existing completed composed test without
-any scientific or Docker execution:
+The composed workflow runs artifact and task-inventory validators. To rerun
+the read-only inventory check against a completed run:
 
 ```bash
 make check-workflow-inventory OUTDIR=output/test
 ```
 
-Use `PIPELINE_MODE=analysis` when the latest summary came from
-`run-analysis-test`. Keep its task work directories: the check reads their exit
-codes, selections and producer artifacts. The ordinary published outputs remain
-usable independently of this test's work-directory checks.
+For `run-analysis-test`, add `PIPELINE_MODE=analysis`. Keep the task work
+directories because this check reads their exit codes and selected gene records.
 
-Every Make workflow uses the shared runner to record task trace/exit codes and
-`complete`, `partial`, or `failed` summaries under
-`<outdir>/provenance/workflows/`. Strict validators reject partial current runs
-even when older published artifacts exist. Confirm task `.exitcode` and expected
-outputs. The runner refreshes `<outdir>/index.html` once, including after failure;
-`make render-report-index` refreshes the inventory without running notebooks.
+Workflow summaries and traces are saved under
+`<outdir>/provenance/workflows/`. Confirm task `.exitcode` files and expected
+outputs; submission alone is not a pass. `make render-report-index` refreshes
+the report inventory without rerunning analyses.
 
-For diagnosis, `make workflow-failures OUTDIR=output/test` reads the latest
-saved test run and lists task errors and failed DE models, including fitting
-errors recorded by tasks that exited zero. This is a read-only inspection
-command, not a substitute for strict artifact validation. See
-[failure inspection](orchestration.md#failure-isolation) for archived runs and
-native Nextflow commands.
-
-Frontend tests use isolated synthetic releases. `make site-test-workflow` uses
-existing workflow outputs without changing the local export. `make site-build`
-validates/builds the current export; `make site-export` replaces it and must not
-be used merely for testing.
-
-Report the checks run and their outcomes, plus any relevant coverage gap or
-broader validation deliberately left out. Do not imply that a unit, preview, or
-stub check validated scientific execution.
+Use `make workflow-failures OUTDIR=output/test` to inspect a saved run. Frontend
+tests use synthetic releases; `make site-test-workflow` checks existing workflow
+outputs without replacing the local export. `make site-export` does replace it.
 
 ## DE test fixtures
 

@@ -1,4 +1,5 @@
 process LIST_CLOCK_CELL_TYPES {
+    container params.python_image
     input:
     path pseudobulk_input
     path pipeline_config
@@ -23,11 +24,18 @@ process LIST_CLOCK_CELL_TYPES {
 }
 
 process FIT_AGE_CLOCK {
+    container params.python_image
     tag { slug }
     errorStrategy 'ignore'
     maxForks 1
     publishDir { params.age_clock_output ?: "${params.outdir}/analysis/per_type" }, mode: 'copy', overwrite: true,
-        saveAs: { filename -> filename == "${slug}/ageing_clock" ? filename : null }
+        saveAs: { filename ->
+            // Nextflow passes directory outputs by their basename here.
+            // Rebuild the tissue-prefixed destination explicitly.
+            filename.toString().tokenize('/').last() == 'ageing_clock'
+                ? "${slug}/ageing_clock"
+                : null
+        }
     publishDir "${params.outdir}/analysis/combined/age_clocks", mode: 'copy', overwrite: true,
         pattern: '*.status.json'
 
@@ -63,6 +71,7 @@ process FIT_AGE_CLOCK {
 }
 
 process RENDER_AGE_CLOCK {
+    container params.python_image
     tag { slug }
     errorStrategy 'ignore'
     publishDir { params.age_clock_output ?: "${params.outdir}/analysis/per_type" }, mode: 'copy', overwrite: true
@@ -96,6 +105,7 @@ process RENDER_AGE_CLOCK {
 }
 
 process AGGREGATE_AGE_CLOCKS {
+    container params.python_image
     errorStrategy 'ignore'
     publishDir { params.age_clock_output ?: "${params.outdir}/analysis/per_type" }, mode: 'copy', overwrite: true,
         saveAs: { filename -> filename.startsWith('types/') ? filename.substring('types/'.length()) : filename }

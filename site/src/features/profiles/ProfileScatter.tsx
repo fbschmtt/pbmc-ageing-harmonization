@@ -8,6 +8,7 @@ export type CombinedAgePoint = Gene & {
   id: string
   cellType: string
   cellId: string
+  tissue: string
   effect: number
   padj: number
   trajectoryAsset: string | null
@@ -21,7 +22,7 @@ export function ProfileScatter({ records, selected, onSelect }: {
     id={(row) => row.id} effect={(row) => row.effect * 10} adjustedP={(row) => row.padj}
     xLabel="Combined linear age effect (log₂ fold change per decade)"
     ariaLabel="Combined linear age effect per decade against negative log10 adjusted p-value"
-    title={(row) => `${row.cellType} · pbmc\nCombined linear age effect per decade: ${formatNumber(row.effect * 10)}\nAdjusted p-value (combined age model): ${formatNumber(row.padj)}`}
-    appearance={(row, isSelected) => ({ fill: cellTypeColor(row.cellType) ?? '#87918d',
+    title={(row) => `${row.cellType} · ${row.tissue}\nCombined linear age effect per decade: ${formatNumber(row.effect * 10)}\nAdjusted p-value (combined age model): ${formatNumber(row.padj)}`}
+    appearance={(row, isSelected) => ({ fill: row.tissue === 'brain' ? visualColors.brain : cellTypeColor(row.cellType) ?? '#87918d',
       stroke: isSelected ? visualColors.selected : 'none', strokeWidth: isSelected ? 2.5 : 0, radius: isSelected ? 7.5 : 5 })} />
 }

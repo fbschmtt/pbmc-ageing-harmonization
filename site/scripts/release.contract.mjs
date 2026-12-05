@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto'
 import { createRelease } from './release.mjs'
 import { verifyRelease } from './verify-release.mjs'
 import { parseTrajectoryMetadata } from './trajectory-metadata.mjs'
+import { writeDeManifest } from '../tests/de-manifest-fixture.mjs'
 
 const sha = (text) => createHash('sha256').update(text).digest('hex')
 test('legacy trajectory metadata handles non-finite literals without changing strings', () => {
@@ -32,6 +33,7 @@ test('release validates and inventories a snapshot; failure preserves previous r
       join(type, 'run_metadata.json'),
       JSON.stringify({
         cell_type: 'Monocyte',
+        tissue: 'blood',
         analysis_mode: 'test_only',
         interpretation_warning: 'Synthetic data',
         models: [
@@ -81,6 +83,10 @@ test('release validates and inventories a snapshot; failure preserves previous r
     const meanRows = 'donor_key,study,age,predicted_age,n_cell_types\nprivate-id,Study A,40,40,2\n'
     await writeFile(join(crossClock, 'elastic_net/training_predictions.csv'), meanRows)
     await writeFile(join(crossClock, 'elastic_net/held_out_predictions.csv'), meanRows.replace('Study A', 'Study B'))
+    await writeDeManifest(input, [{
+      id: 'monocyte', label: 'Monocyte', tissue: 'blood',
+      directory: 'monocyte/differential_expression',
+    }])
     const release = await createRelease(input, target, options)
     assert.equal(release.exporterRevision, 'contract-test-exporter-revision')
     assert.equal(release.inventory[0].models[1].status, 'skipped')

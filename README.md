@@ -1,11 +1,12 @@
-# PBMC Ageing Harmonization
+# Tissue Ageing Explorer
 
-Combine PBMC single-cell RNA-seq studies into a common dataset and explore how
-cell composition and gene expression vary with age.
+Harmonize published single-cell RNA-seq studies of human peripheral blood
+(PBMC) and prefrontal cortex, then explore how cell composition and gene
+expression vary with age across these tissues.
 
 The pipeline produces harmonized raw-count H5AD files, sample-level pseudobulk
-matrices, and HTML reports for quality control and cell-type analyses. An
-optional browser-based atlas presents the exported results.
+matrices, and HTML reports for quality control and cell-type analyses. The
+Tissue Ageing Explorer presents the exported results in a browser.
 
 ## Before you start
 
@@ -13,10 +14,11 @@ You need **Docker, Nextflow 25.04 or newer, Make, and Python 3** on the host.
 The analysis Python and R environments run in Docker; a local Node installation
 is optional.
 
-Expression data and trained annotation models are **not bundled**. Choose the
-studies you want from the [input catalog](docs/inputs/files.md), then follow
-[the acquisition guide](docs/inputs/README.md). Public files can be downloaded
-through Make; some study inputs and the AIFI annotation models require manual
+Expression data and the pre-trained AIFI annotation models are **not bundled**.
+Choose the studies you want from the [input catalog](docs/inputs/files.md), then
+follow [the acquisition guide](docs/inputs/README.md). The brain CellTypist
+reference is trained from the Fullard26 input files. Public files can be
+downloaded through Make; some study inputs and the AIFI models require manual
 acquisition. Several source datasets are tens of gigabytes or larger.
 
 For a step-by-step walkthrough, see [Getting started](docs/getting-started.md).
@@ -78,7 +80,7 @@ task errors, affected DE models, and log paths. See
 [inspecting an incomplete run](docs/getting-started.md#inspect-an-incomplete-run)
 for partial-result options and verification behavior.
 
-## Explore the interactive atlas
+## Explore the Tissue Ageing Explorer
 
 After an analysis has finished:
 

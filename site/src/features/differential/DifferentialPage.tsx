@@ -13,6 +13,7 @@ import { ChoiceMenu } from '../../components/ChoiceMenu'
 import { VolcanoPlot } from '../../components/VolcanoPlot'
 import { VolcanoExplorer } from '../../components/VolcanoExplorer'
 import { groupCellTypes } from '../../data/cellTypeHierarchy'
+import { cellTypeSelectionKey, cellTypeSelectionLabel, findCellType } from '../../data/cellTypeSelection'
 import { choosePoint } from '../../data/pointSelection'
 import { parseGeneSet } from '../../data/geneSet'
 import type { PathwaySet } from '../../data/pathways'
@@ -64,7 +65,13 @@ export function DifferentialPage({
   onSelectPathway: (pathway: PathwaySet) => void
   onHighlightGenesChange: (value: string) => void
 }) {
-  const entrySelection = useRef({ preferredGene, preferredCellType, preferredModelId, onSelectModel, onSelectCellType })
+  const entrySelection = useRef({
+    preferredGene,
+    preferredCellType,
+    preferredModelId,
+    onSelectModel,
+    onSelectCellType,
+  })
   const [release, setRelease] = useState<Release | null>(null)
   const [failure, setFailure] = useState<AssetFailureKind | null>(null)
   const [cellId, setCellId] = useState('')
@@ -83,7 +90,7 @@ export function DifferentialPage({
         const { preferredGene: gene, preferredCellType: type } = entrySelection.current
         const first = initialCell(data.cellTypes, gene, type)
         setCellId(first.id)
-        entrySelection.current.onSelectCellType(first.label)
+        entrySelection.current.onSelectCellType(cellTypeSelectionKey(first.tissue, first.label))
         const defaultId = defaultModelId(first.models)
         if (entrySelection.current.preferredModelId === null && defaultId)
           entrySelection.current.onSelectModel(defaultId)
@@ -244,6 +251,7 @@ export function DifferentialPage({
         )}
       </section>
     )
+  const hasPreferredCell = findCellType(release.cellTypes, preferredCellType) !== undefined
   const points = (model?.records || []).filter(hasPlottableEstimate)
   const selected = choosePoint(
     points,
@@ -254,7 +262,7 @@ export function DifferentialPage({
   const hasStudySupport = points.some((record) => record.studySupport != null)
   const supportMaximum = Math.max(
     1,
-    ...points.flatMap((record) => record.studySupport ? [record.studySupport.tested] : []),
+    ...points.flatMap((record) => (record.studySupport ? [record.studySupport.tested] : [])),
   )
   const referenceExpressionValues = Object.values(referenceExpression?.genes ?? {})
     .filter((gene) => Number.isFinite(gene.cpm) && gene.cpm >= 0)
@@ -262,16 +270,16 @@ export function DifferentialPage({
   const expressionMinimum = referenceExpressionValues.length ? Math.min(...referenceExpressionValues) : 0
   const expressionMaximum = referenceExpressionValues.length ? Math.max(...referenceExpressionValues) : 0
   const colorPreferenceKey = `${cellId}:${modelId}`
-  const colorByReferenceExpression = colorPreference?.key === colorPreferenceKey
-    ? colorPreference.enabled
-    : !hasStudySupport
+  const colorByReferenceExpression =
+    colorPreference?.key === colorPreferenceKey ? colorPreference.enabled : !hasStudySupport
   const referenceExpressionColor = (gene: string) => {
     const cpm = referenceExpression?.genes[gene]?.cpm
     if (cpm == null || !Number.isFinite(cpm) || cpm < 0) return missingSupportColor
     const value = Math.log2(cpm + 1)
-    const normalized = expressionMaximum > expressionMinimum
-      ? (value - expressionMinimum) / (expressionMaximum - expressionMinimum)
-      : 0.5
+    const normalized =
+      expressionMaximum > expressionMinimum
+        ? (value - expressionMinimum) / (expressionMaximum - expressionMinimum)
+        : 0.5
     return viridisColor(normalized)
   }
   const pointColorLabel = (record: Gene) =>
@@ -289,14 +297,25 @@ export function DifferentialPage({
   const selectCell = (id: string) => {
     const next = release.cellTypes.find((item) => item.id === id)!
     setCellId(id)
-    onSelectCellType(next.label)
+    onSelectCellType(cellTypeSelectionKey(next.tissue, next.label))
   }
+  const cellTypeGroups = ['pbmc', 'brain'].flatMap((tissue) => {
+    const tissueCells = release.cellTypes.filter((item) => item.tissue === tissue)
+    return groupCellTypes([...new Set(tissueCells.map((item) => item.label))]).map((group) => ({
+      label: group.label === 'Other' ? `${tissue === 'brain' ? 'Brain' : 'Blood'} · Other` : group.label,
+      options: group.cellTypes.flatMap((label) =>
+        tissueCells
+          .filter((item) => item.label === label)
+          .map((item) => ({ value: item.id, label: item.label })),
+      ),
+    }))
+  })
   return (
     <section className="de-page">
       <h1 className="visually-hidden">Differential expression</h1>
-      {preferredCellType && !release.cellTypes.some((item) => item.label === preferredCellType) && (
+      {preferredCellType && !hasPreferredCell && (
         <p role="status">
-          Differential expression results are unavailable for {preferredCellType}. Showing {cell.label}.
+          Differential expression results are unavailable for {cellTypeSelectionLabel(preferredCellType)}. Showing {cell.label}.
         </p>
       )}
       {(cell.warning || cell.analysisMode === 'test_only') && (
@@ -309,8 +328,11 @@ export function DifferentialPage({
           {modelFailure ? 'Could not load the selected model results.' : 'Loading selected model results…'}
         </p>
       )}
-      {modelMetadata?.model === 'merged' && modelMetadata.covariate === 'age' &&
-        recordsAsset && !loadedRecords[recordsAsset] && cell.previewAsset && (
+      {modelMetadata?.model === 'merged' &&
+        modelMetadata.covariate === 'age' &&
+        recordsAsset &&
+        !loadedRecords[recordsAsset] &&
+        cell.previewAsset && (
           <figure className="de-preview">
             <img
               src={`${import.meta.env.BASE_URL}data/${cell.previewAsset}?release=${encodeURIComponent(release?.releaseId || releaseId || '')}`}
@@ -323,20 +345,13 @@ export function DifferentialPage({
       <VolcanoExplorer
         controls={
           <>
-            <p className="eyebrow">Explore data</p>
+            <p className="eyebrow">
+              {cell.tissue === 'brain' ? 'Brain · prefrontal cortex' : 'Blood · PBMC'}
+            </p>
             <CellTypeSelector
               label="Cell type"
               value={cellId}
-              groups={groupCellTypes([...new Set(release.cellTypes.map((item) => item.label))]).map(
-                (group) => ({
-                  label: group.label,
-                  options: group.cellTypes.flatMap((label) =>
-                    release.cellTypes
-                      .filter((item) => item.label === label)
-                      .map((item) => ({ value: item.id, label: item.label })),
-                  ),
-                }),
-              )}
+              groups={cellTypeGroups}
               onChange={selectCell}
             />
             <ChoiceMenu
@@ -438,8 +453,8 @@ export function DifferentialPage({
               </p>
               {geneSet.size > 0 && (
                 <p>
-                  Outlined: {highlightedCount.toLocaleString()} genes in {activePathway?.label || 'the shared gene set'}
-                  {' '}with plottable estimates.
+                  Outlined: {highlightedCount.toLocaleString()} genes in{' '}
+                  {activePathway?.label || 'the shared gene set'} with plottable estimates.
                 </p>
               )}
             </>
@@ -463,7 +478,10 @@ export function DifferentialPage({
                   </span>
                 </span>
                 {points.some((record) => referenceExpression?.genes[record.gene] == null) && (
-                  <span className="de-support-unavailable"><i />Not available</span>
+                  <span className="de-support-unavailable">
+                    <i />
+                    Not available
+                  </span>
                 )}
               </>
             ) : hasStudySupport ? (
@@ -472,15 +490,29 @@ export function DifferentialPage({
                   <span className="de-support-label">Significant studies</span>
                   <span className="de-support-scale">
                     <span className="de-support-gradient" aria-hidden="true" />
-                    <span className="de-support-endpoints"><span>1</span><span aria-hidden="true">–</span><span>{supportMaximum}</span></span>
+                    <span className="de-support-endpoints">
+                      <span>1</span>
+                      <span aria-hidden="true">–</span>
+                      <span>{supportMaximum}</span>
+                    </span>
                   </span>
                 </span>
-                <span className="de-support-zero"><i />0</span>
+                <span className="de-support-zero">
+                  <i />0
+                </span>
                 {points.some((record) => record.studySupport == null) && (
-                  <span className="de-support-unavailable"><i />Not available</span>
+                  <span className="de-support-unavailable">
+                    <i />
+                    Not available
+                  </span>
                 )}
               </>
-            ) : <span className="de-support-unavailable"><i />Study support unavailable</span>}
+            ) : (
+              <span className="de-support-unavailable">
+                <i />
+                Study support unavailable
+              </span>
+            )}
             <span>
               <i className="volcano-legend-pathway" /> Gene set
             </span>
@@ -492,7 +524,9 @@ export function DifferentialPage({
         plot={
           model && recordsAsset && !loadedRecords[recordsAsset] ? (
             <p className="de-plot-loading" role="status">
-              {modelFailure ? 'The selected model results could not be loaded.' : 'Loading selected model results…'}
+              {modelFailure
+                ? 'The selected model results could not be loaded.'
+                : 'Loading selected model results…'}
             </p>
           ) : model ? (
             <VolcanoPlot
@@ -508,7 +542,11 @@ export function DifferentialPage({
               title={(record) =>
                 `${record.gene}: effect ${formatNumber(record.effect * ageEffectScale)}${ageEffectScale === 10 ? ' log₂ fold change per decade' : ''}, adjusted p ${formatNumber(record.padj)}; ${pointColorLabel(record)}`
               }
-              xLabel={ageEffectScale === 10 ? 'Combined age effect estimates (log₂ fold change per decade)' : 'Effect estimate (log₂ fold change)'}
+              xLabel={
+                ageEffectScale === 10
+                  ? 'Combined age effect estimates (log₂ fold change per decade)'
+                  : 'Effect estimate (log₂ fold change)'
+              }
               threshold={0.05}
               ariaLabel="Volcano plot of effect versus negative log ten adjusted p-value. Search for a gene to select it with a keyboard."
               appearance={(record, isSelected) => ({
@@ -522,11 +560,7 @@ export function DifferentialPage({
                   : geneSet.has(record.gene.toUpperCase())
                     ? visualColors.geneSetOutline
                     : 'none',
-                strokeWidth: isSelected
-                  ? 2.5
-                  : geneSet.has(record.gene.toUpperCase())
-                    ? 2.5
-                    : 0,
+                strokeWidth: isSelected ? 2.5 : geneSet.has(record.gene.toUpperCase()) ? 2.5 : 0,
                 radius: isSelected ? 9.5 : geneSet.has(record.gene.toUpperCase()) ? 7 : 5.5,
                 opacity:
                   !isSelected && search && !record.gene.toUpperCase().includes(search.trim().toUpperCase())
@@ -556,11 +590,7 @@ export function DifferentialPage({
                     </button>
                   </h2>
                   {model.covariate === 'age' && cell.trajectoryAsset && (
-                    <GeneAgePreview
-                      gene={selected.gene}
-                      cellType={cell.label}
-                      asset={cell.trajectoryAsset}
-                    />
+                    <GeneAgePreview gene={selected.gene} cellType={cell.label} asset={cell.trajectoryAsset} />
                   )}
                   <p className="eyebrow">Selected model estimate</p>
                   <dl className="de-statistics">
@@ -591,10 +621,7 @@ export function DifferentialPage({
                       </label>
                     </dd>
                   </dl>
-                  <button
-                    className="text-button"
-                    onClick={() => onOpenTrajectory(selected.gene, cell.label)}
-                  >
+                  <button className="text-button" onClick={() => onOpenTrajectory(selected.gene, cell.label)}>
                     View in age-bin trajectories →
                   </button>
                 </>
@@ -612,7 +639,9 @@ export function DifferentialPage({
                 <dd>
                   {Object.entries(model.studies)
                     .map(([name, count]) => `${name} (n=${count})`)
-                    .join(', ') || model.study || 'Not recorded'}
+                    .join(', ') ||
+                    model.study ||
+                    'Not recorded'}
                 </dd>
                 <dt>Contrast</dt>
                 <dd>{model.contrast || model.covariate}</dd>

@@ -11,7 +11,7 @@ from scripts.check_de_publication import check_publication
 @pytest.fixture
 def cell_type_output(tmp_path):
     root = tmp_path / "analysis/per_type"
-    directory = root / "test-type/analysis"
+    directory = root / "blood-test-type/analysis"
     directory.mkdir(parents=True)
     for name in ("analysis.h5ad", "report.html", "executed.ipynb"):
         (directory / name).write_text("test output")
@@ -24,10 +24,10 @@ def cell_type_output(tmp_path):
         "assets": {image: {"sha256": hashlib.sha256(b"test image bytes").hexdigest()}},
     }))
     manifest = {"status": "complete", "created_utc": datetime.now(timezone.utc).isoformat(),
-                "failed_cell_types": [], "cell_types": [{"slug": "test-type", "cell_type": "Test type",
+                "failed_cell_types": [], "cell_types": [{"slug": "blood-test-type", "cell_type": "Test type",
                 "status": "complete", "report_html_sha256": hashlib.sha256(b"test output").hexdigest()}]}
-    (root / "cell_type_manifest.json").write_text(json.dumps(manifest))
-    return tmp_path, root / "cell_type_manifest.json", directory
+    (root / "cell_type_manifest_blood.json").write_text(json.dumps(manifest))
+    return tmp_path, root / "cell_type_manifest_blood.json", directory
 
 
 def test_cell_type_check_rejects_ignored_failures_and_stale_success(cell_type_output):
@@ -65,7 +65,7 @@ def test_complete_cell_type_requires_the_named_umap_image(cell_type_output):
 
 
 def test_de_publication_requires_all_three_stages_to_coexist(tmp_path):
-    directory = tmp_path / "analysis/per_type/test-type/differential_expression"
+    directory = tmp_path / "analysis/per_type/blood-test-type/differential_expression"
     (directory / "residual_wgcna").mkdir(parents=True)
     for name in ("diagnostics.json", "fraction_model_coefficients.tsv", "residual_wgcna/metadata.json",
                  "report.html", "executed.ipynb", "report_render.log"):

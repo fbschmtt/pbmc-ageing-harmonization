@@ -10,7 +10,7 @@ export async function exportFractionView(input, output, cellTypes, counts) {
   const ageStatus = []
   for (const cell of cellTypes) {
     const content = await optional(
-      join(input, cell.id, 'differential_expression', 'fraction_model_diagnostics.tsv'),
+      join(cell.sourceDirectory, 'fraction_model_diagnostics.tsv'),
     )
     if (!content) continue
     const lines = content.trim().split(/\r?\n/)
@@ -47,6 +47,7 @@ export async function exportFractionView(input, output, cellTypes, counts) {
       }
       fractions.push({
         cellType: cell.label,
+        tissue: cell.tissue,
         parent: row.aifi_l1_parent,
         study: row.study,
         samples: n,
@@ -62,7 +63,7 @@ export async function exportFractionView(input, output, cellTypes, counts) {
   }
   for (const cell of cellTypes) {
     const content = await optional(
-      join(input, cell.id, 'differential_expression', 'fraction_model_coefficients.tsv'),
+      join(cell.sourceDirectory, 'fraction_model_coefficients.tsv'),
     )
     if (!content) continue
     const lines = content.trim().split(/\r?\n/)
@@ -105,6 +106,7 @@ export async function exportFractionView(input, output, cellTypes, counts) {
       }
       coefficients.push({
         cellType: cell.label,
+        tissue: cell.tissue,
         parent: row.aifi_l1_parent,
         study: row.study,
         covariate: row.covariate,
@@ -118,11 +120,12 @@ export async function exportFractionView(input, output, cellTypes, counts) {
     }
   }
   for (const cell of cellTypes) {
-    const dir = join(input, cell.id, 'differential_expression')
+    const dir = cell.sourceDirectory
     const content = await optional(join(dir, 'fraction_age_bins.tsv'))
     const metadata = await optional(join(dir, 'fraction_age_bins_metadata.json'))
     if (metadata) {
-      for (const status of JSON.parse(metadata)) ageStatus.push({ cellType: cell.label, ...status })
+      for (const status of JSON.parse(metadata))
+        ageStatus.push({ cellType: cell.label, tissue: cell.tissue, ...status })
     }
     if (!content) continue
     const lines = content.trim().split(/\r?\n/)
@@ -164,6 +167,7 @@ export async function exportFractionView(input, output, cellTypes, counts) {
       }
       ageEstimates.push({
         cellType: cell.label,
+        tissue: cell.tissue,
         parent: row.aifi_l1_parent,
         group: row.study,
         denominator: row.denominator,

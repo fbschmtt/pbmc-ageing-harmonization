@@ -38,7 +38,7 @@ workflow TOP_GENE_PROFILES {
     root
 
     main:
-    COLLECT_PROFILE_DE_CONTEXT(de_results.map { _slug, directory -> directory }.toList())
+    COLLECT_PROFILE_DE_CONTEXT(de_results.map { _slug, directory -> directory }.toList(), pipeline_config)
     SELECT_PROFILE_GENES(de_results, top_n, channel.value([
         file(root.resolve('scripts/select_gene_profiles.py'), checkIfExists: true),
         file(root.resolve('scripts/profile_top_age_genes.py'), checkIfExists: true),

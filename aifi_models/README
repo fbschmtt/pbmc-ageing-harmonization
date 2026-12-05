@@ -1,6 +1,6 @@
 Download the AIFI CellTypist model binaries from the Allen Institute Immune
 Health Atlas model page and place them here using the filenames listed in
-[the input catalog](../docs/inputs/files.md#celltypist-models):
+[the input catalog](../docs/inputs/files.md#pre-trained-aifi-models):
 
 https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/downloads/models/
 
