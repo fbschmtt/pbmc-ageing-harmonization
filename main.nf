@@ -65,9 +65,14 @@ workflow {
             .map { _tissue, path -> path }
         def de_inputs = pseudobulks
         if (switches.synthetic_analysis) {
-            GENERATE_SYNTHETIC_PSEUDOBULK(config)
-            default_analysis_input = GENERATE_SYNTHETIC_PSEUDOBULK.out.pseudobulk
-            de_inputs = default_analysis_input.map { path -> tuple(default_tissue, path) }
+            def synthetic_tissue_inputs = channel.fromList(
+                settings.tissues.keySet().collect { tissue -> tissue.toString() },
+            ).combine(config)
+            GENERATE_SYNTHETIC_PSEUDOBULK(synthetic_tissue_inputs)
+            de_inputs = GENERATE_SYNTHETIC_PSEUDOBULK.out.pseudobulk
+            default_analysis_input = de_inputs
+                .filter { tissue, _path -> tissue == default_tissue }
+                .map { _tissue, path -> path }
         }
         DIFFERENTIAL_EXPRESSION(
             de_inputs, config,
@@ -75,11 +80,9 @@ workflow {
             channel.value(file(root.resolve('input_data/go'), checkIfExists: true)),
             false, switches.synthetic_analysis, switches.allow_partial_results,
         )
-        def default_de_results = DIFFERENTIAL_EXPRESSION.out.models
-            .filter { tissue, _slug, _directory -> tissue == default_tissue }
-            .map { _tissue, slug, directory -> tuple(slug, directory) }
         TOP_GENE_PROFILES(
-            default_analysis_input, config, default_de_results,
+            de_inputs, config, DIFFERENTIAL_EXPRESSION.out.models,
+            DIFFERENTIAL_EXPRESSION.out.models_by_tissue,
             params.top_age_gene_count as int, root,
         )
         def requested_cell_types = parseCellTypeSelection(params.cell_types)
@@ -119,7 +122,7 @@ workflow {
             channel.value(file(root.resolve('reports/cell_type_report.py'), checkIfExists: true)),
             tissue_specs,
             cell_type_models,
-            DIFFERENTIAL_EXPRESSION.out.models,
+            DIFFERENTIAL_EXPRESSION.out.models_by_tissue,
         )
         if (switches.run_clocks) {
             AGE_CLOCKS(default_analysis_input, config, params.clock_cell_type ?: '', root)

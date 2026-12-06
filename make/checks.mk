@@ -44,9 +44,8 @@ test-workflow: $(VENV_DEPS) ## Run named Nextflow contract checks; set CHECKS to
 
 verify: STUDIES = $(TEST_STUDIES)
 verify: lint test-unit workflow-lint docs-check site-test site-test-browser run-all-test ## Run code/site checks and a fresh composed test workflow
-	$(MAKE) run-de-synthetic-test OUTDIR=output/test TISSUE=brain
 	$(MAKE) site-test-workflow
-	@printf '\nFull verification passed: code, workflows, synthetic brain DE, and site checks succeeded.\n'
+	@printf '\nFull verification passed: code, workflows, multi-tissue synthetic DE, and site checks succeeded.\n'
 
 .PHONY: check-workflow-inventory
 

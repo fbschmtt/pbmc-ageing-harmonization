@@ -11,8 +11,8 @@ For `--outdir <outdir>`, the normal outputs are:
 - `<outdir>/harmonization/prepared/<study>.source_obs.csv.gz` (retained source metadata audit sidecar)
 - `<outdir>/harmonization/prepared/<study>.prepare.json`
 - `<outdir>/harmonization/pseudobulk/<study>.pseudobulk.h5ad`
-- `<outdir>/harmonization/merged/<prefix>pseudobulk_merged.h5ad` (one raw-count merge per configured tissue; the prefix is in `pipeline.json`)
-- `<outdir>/harmonization/merged/<prefix>single_cell_merged.h5ad` (optional raw-count joined matrix per tissue; the prefix is in `pipeline.json`)
+- `<outdir>/harmonization/merged/<tissue>_pseudobulk_merged.h5ad` (one raw-count merge per configured tissue)
+- `<outdir>/harmonization/merged/<tissue>_single_cell_merged.h5ad` (optional raw-count joined matrix per tissue)
 - `<outdir>/harmonization/provenance/*.json` (preparation, harmonization, and merge run summaries)
 - `<outdir>/harmonization/harmonization_qc/<study-or-shard-artifact-id>/report.html`
 - `<outdir>/harmonization/harmonization_qc/merged/<tissue>/report.html` (one merge QC report per tissue)
@@ -58,11 +58,16 @@ For `--outdir <outdir>`, the normal outputs are:
 - `<outdir>/analysis/combined/trajectory/expression_atlas_*.csv` (study-balanced common-gene expression matrix, gene UMAP, depth support, and independent 3′/5′ and intronic-read sensitivity summaries)
 - `<outdir>/analysis/combined/trajectory/*_residual_{clusters,pc_scores}.csv` (per-cell-type sample cluster assignments and PCA scores)
 - `<outdir>/analysis/combined/trajectory/cross_cell_type_pearson_residuals.npz` and residual metadata/cluster CSVs (wide matrix, Leiden-primary assignments, K-means/HDBSCAN alternatives, marker contrasts, and cell-type feature composition for shared samples across full-trajectory-supported cell types)
-- `<outdir>/analysis/per_gene/<cell-type-slug>/<gene-slug>/` (focused gene-profile HTML and executed notebook, `report_render.log` for notebook-render diagnostics, model coefficient and residual tables, mean–dispersion diagnostics, normalized sample counts, compressed VST matrix, and cross-cell-type age-bin trajectory/support tables when DE results are available)
+- `<outdir>/analysis/per_gene/<tissue>-<cell-type-slug>/<gene-slug>/` (focused gene-profile HTML and executed notebook, `report_render.log` for notebook-render diagnostics, model coefficient and residual tables, mean–dispersion diagnostics, normalized sample counts, compressed VST matrix, and same-tissue age-bin trajectory/support tables when DE results are available)
 - `<outdir>/run_manifest.json` (requested, selected, and skipped studies;
   hashes of selected source inputs, metadata dependencies, and annotation models;
   selected studies are the complete requested set for explicit study lists;
   each shard record includes its tissue for report indexing)
+
+Blood merge artifacts now use the `blood_` prefix, matching brain's
+`brain_` prefix. Make downstream targets, standalone DE, and the direct gene
+profiling CLI can still read an existing unprefixed blood pseudobulk merge when
+the new path is absent; a fresh core run writes the tissue-qualified paths.
 
 The shared workflow also publishes brain study shards:
 
@@ -73,7 +78,8 @@ The shared workflow also publishes brain study shards:
   Matching per-shard preparation, harmonization and QC outputs use the same
   artifact ID. Single-file studies retain `<study>.h5ad`.
 - `<outdir>/harmonization/merged/brain_pseudobulk_merged.h5ad` is the separate
-  brain pseudobulk merge. `run_manifest.json` inventories study shards, input
+  brain pseudobulk merge. Blood uses the matching `blood_pseudobulk_merged.h5ad`
+  name. `run_manifest.json` inventories study shards, input
   provenance and the reference model artifact.
 
 Brain pseudobulks remain separate from blood pseudobulks. Brain and blood
@@ -109,8 +115,8 @@ use `available_in_<study>`, `n_studies_with_gene`,
 synthetic zeros from observed zero counts.
 
 The `--merge_single_cell` branch writes one merge per selected tissue, using
-the configured artifact prefix (currently `merged/single_cell_merged.h5ad` for
-blood and `merged/brain_single_cell_merged.h5ad` for brain). The supported
+the configured tissue prefix (`merged/blood_single_cell_merged.h5ad` for blood
+and `merged/brain_single_cell_merged.h5ad` for brain). The supported
 `make run` target enables it by default; set `MERGE_SINGLE_CELL=false` to skip
 the merge. On-disk concat streams
 the source matrices directly into the planned output H5AD. Temporary concat

@@ -18,6 +18,17 @@ from .config import AgeTrajectorySettings, ExpressionAtlasSettings
 from .expression_atlas import analyze_expression_atlas
 from .utils import slugify
 
+_GENE_CELL_TYPE_SIGNIFICANCE_COLUMNS = (
+    "gene",
+    "cell_type",
+    "omnibus_fdr",
+    "tested",
+    "de_significant",
+    "trajectory_cluster_significant",
+    "largest_absolute_log2_fold_change",
+    "largest_effect_age_bin",
+)
+
 
 def _json_finite(value):
     """Represent unavailable non-finite metadata as JSON null."""
@@ -904,7 +915,9 @@ def build_cross_cell_type_trajectories(
             + trajectory_frame["cell_type"].astype(str)
         )
         trajectory_frame = trajectory_frame.set_index("trajectory_id", drop=False)
-    significance = pd.DataFrame(significance_records)
+    significance = pd.DataFrame(
+        significance_records, columns=_GENE_CELL_TYPE_SIGNIFICANCE_COLUMNS
+    )
     if significance.empty:
         recurrence = pd.DataFrame(columns=[
             "gene", "n_cell_types_tested", "n_cell_types_DE_significant",

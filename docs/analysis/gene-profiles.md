@@ -51,7 +51,7 @@ R DESeq2 headings marked `TODO: implement R execution`, and rendered
 subheadings. The
 target also writes a compressed, full fit-gene-set
 VST matrix and the included sample metadata under
-`<outdir>/analysis/per_gene/<cell-type-slug>/<gene-slug>/`. VST values are
+`<outdir>/analysis/per_gene/<tissue>-<cell-type-slug>/<gene-slug>/`. VST values are
 transformed data for downstream exploration and modeling; differential
 expression inference should continue to use raw integer counts.
 
@@ -67,7 +67,8 @@ fits and covariate-focused fits have different samples or designs and must not
 be substituted for that age model.
 
 When completed `run-de` results are available, each focused profile also shows
-the selected gene's existing age-bin trajectories across cell types. These are
+the selected gene's existing age-bin trajectories across cell types in the
+same tissue. These are
 the adjusted log2 fold changes relative to each cell type's own reference age
 bin, so they describe within-type trajectories and do not compare expression
 abundance between cell types. The report publishes the displayed rows and a
@@ -76,7 +77,7 @@ per-cell-type availability table beside the profile.
 To smoke-test the complete fit and report with planted synthetic expression,
 run `make run-gene-profile-synthetic-test`. It writes the pseudobulk fixture to
 `output/test/analysis/combined/gene_profile_synthetic/` and the checked report artifacts to
-`output/test/analysis/per_gene/cd14-monocyte/synth-age-marker-1/`. This standalone check is separate from pytest because it fits DESeq2 and executes
+`output/test/analysis/per_gene/blood-cd14-monocyte/synth-age-marker-1/`. This standalone check is separate from pytest because it fits DESeq2 and executes
 a notebook. The composed `make run-all-test` checks the same planted gene using
 the synthetic input shared with DE and clocks.
 
@@ -90,11 +91,12 @@ own sample requirements are met. Invalid input counts and failures of the
 required merged model still fail the profile.
 
 `make profile-top-age-genes` applies the same detailed report to the top age-DE
-genes from each cell type's merged model results. Ranking uses finite adjusted
-p-values in `<outdir>/analysis/per_type/<cell-type>/differential_expression/merged.csv`; it
-profiles up to ten genes per type by default, using the merged pseudobulk H5AD.
-The report paths follow the same `analysis/per_gene/<cell-type>/<gene>/` layout as
-the single-gene target.
+genes from each tissue's cell-type merged model results. Ranking uses finite
+adjusted p-values in
+`<outdir>/analysis/per_type/<tissue>-<cell-type>/differential_expression/merged.csv`;
+it profiles up to ten genes per type and tissue by default, using each tissue's
+merged pseudobulk H5AD. The report paths follow the same
+`analysis/per_gene/<tissue>-<cell-type>/<gene>/` layout as the single-gene target.
 When `run_metadata.json` records a skipped merged model, the selector emits an
 empty gene selection and logs the model's skip reason. A missing `merged.csv`
 without that explicit skip remains an error.

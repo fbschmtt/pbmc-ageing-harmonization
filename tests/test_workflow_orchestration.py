@@ -53,7 +53,7 @@ def test_index_failure_does_not_hide_the_original_workflow_failure(tmp_path, mon
 
 @pytest.mark.parametrize('target', [
     'run-test', 'run-analysis-test', 'run-de-test', 'run-cell-type-analysis-test', 'run-integration-benchmark-test',
-    'run-cell-type-test', 'render-cell-type-test', 'split-cell-types-test',
+    'run-cell-type-test', 'run-de-synthetic-test', 'render-cell-type-test', 'split-cell-types-test',
     'check-age-clock-synthetic-test', 'check-synthetic-de-results', 'check-integration-benchmark-test',
 ])
 def test_test_targets_respect_the_requested_output_root(target):
@@ -81,6 +81,33 @@ def test_composed_suite_has_one_nextflow_invocation_and_no_direct_scientific_bat
     assert 'python scripts/profile_top_age_genes.py' not in result.stdout
     assert 'output/test' not in result.stdout
     assert '-resume' not in result.stdout
+
+
+def test_composed_synthetic_analysis_sends_each_configured_tissue_to_de():
+    source = (ROOT / 'main.nf').read_text()
+    assert 'settings.tissues.keySet().collect' in source
+    assert 'GENERATE_SYNTHETIC_PSEUDOBULK(synthetic_tissue_inputs)' in source
+    assert 'de_inputs = GENERATE_SYNTHETIC_PSEUDOBULK.out.pseudobulk' in source
+    assert '.filter { tissue, _path -> tissue == default_tissue }' in source
+
+
+def test_synthetic_de_test_fans_out_requested_tissues_in_one_nextflow_run():
+    result = subprocess.run(
+        ['make', '-n', 'run-de-synthetic-test', 'TISSUES=blood,brain'],
+        cwd=ROOT, text=True, capture_output=True, check=True,
+    )
+    assert result.stdout.count('nextflow run differential_expression.nf') == 1
+    assert '--synthetic_tissues "blood,brain"' in result.stdout
+    assert 'python -m pbmc_pipeline.synthetic_de' not in result.stdout
+
+
+def test_multi_tissue_test_invokes_synthetic_de_once():
+    result = subprocess.run(
+        ['make', '-n', 'run-multi-tissue-test'],
+        cwd=ROOT, text=True, capture_output=True, check=True,
+    )
+    assert result.stdout.count('nextflow run differential_expression.nf') == 1
+    assert 'run-de-synthetic-test OUTDIR="output" TISSUES=blood,brain' in result.stdout
 
 
 def test_named_workflow_contract_checks_have_one_make_entrypoint():
@@ -137,6 +164,7 @@ def test_verify_does_not_launch_the_separate_workflow_contract_suite():
     result = subprocess.run(
         ['make', '-n', 'verify'], cwd=ROOT, text=True, capture_output=True, check=True,
     )
+    assert 'run-de-synthetic-test OUTDIR=output/test TISSUE=brain' not in result.stdout
     for check in (
         'check_workflow_modes.py', 'check_configuration_preflight', 'check_workflow_failures',
         'check_main_workflow_failures', 'check_workflow_resume', 'check_shard_workflow',
@@ -276,8 +304,8 @@ def test_make_routes_modes_to_the_shared_main_entry(target, mode, extra):
     invocation = next(line for line in result.stdout.splitlines() if 'nextflow run main.nf' in line)
     assert f'--mode {mode}' in invocation
     if mode == 'analysis':
-        assert '--merged_input "output/custom-contract-test/harmonization/merged/single_cell_merged.h5ad"' in result.stdout
-        assert '--pseudobulk_input "output/custom-contract-test/harmonization/merged/pseudobulk_merged.h5ad"' in result.stdout
+        assert '--merged_input "output/custom-contract-test/harmonization/merged/blood_single_cell_merged.h5ad"' in result.stdout
+        assert '--pseudobulk_input "output/custom-contract-test/harmonization/merged/blood_pseudobulk_merged.h5ad"' in result.stdout
     assert ('-resume' in result.stdout) == (not target.endswith('-test'))
 
 
@@ -314,7 +342,7 @@ def test_cross_tissue_report_always_receives_distinct_blood_and_brain_inputs():
         ['make', '-n', 'run-cross-tissue-comparison', 'TISSUE=brain', 'OUTDIR=output/contract'],
         cwd=ROOT, text=True, capture_output=True, check=True,
     )
-    assert '--pseudobulk-input /work/output/contract/harmonization/merged/pseudobulk_merged.h5ad' in result.stdout
+    assert '--pseudobulk-input /work/output/contract/harmonization/merged/blood_pseudobulk_merged.h5ad' in result.stdout
     assert '--pseudobulk-input /work/output/contract/harmonization/merged/brain_pseudobulk_merged.h5ad' in result.stdout
     assert result.stdout.count('--pseudobulk-input') == 2
 

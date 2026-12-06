@@ -18,9 +18,12 @@ workflow {
         channel.value(file("${projectDir}/fixtures", checkIfExists: true)), false, true, true,
     )
     GENE_PROFILES(
-        fixture, config,
-        channel.of(tuple('test-type', 'Test type', 'TEST_GENE', 'test-gene'), tuple('failed-type', 'Failed type', 'TEST_GENE', 'test-gene')),
-        channel.value(file("${projectDir}/fixtures", checkIfExists: true)),
+        blood_fixture, config,
+        channel.of(
+            tuple('blood', 'test-type', 'Test type', 'TEST_GENE', 'test-gene'),
+            tuple('blood', 'failed-type', 'Failed type', 'TEST_GENE', 'test-gene'),
+        ),
+        channel.of(tuple('blood', file("${projectDir}/fixtures", checkIfExists: true))),
         channel.value(file(root.resolve('scripts/profile_gene.py'), checkIfExists: true)),
         channel.value(file(root.resolve('reports/gene_profile_report.py'), checkIfExists: true)),
     )

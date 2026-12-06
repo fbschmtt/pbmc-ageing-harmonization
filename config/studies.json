@@ -191,7 +191,7 @@
         "include_intronic": "inferred_no; not reported in the methods or supplement",
         "smoking_status": "not_reported",
         "disease_status": "inferred healthy from the project's current cohort-inclusion scope; validate against source metadata before disease-comparative use",
-        "input": "GEO GSE233321 RAW tar; all complete 10x libraries are read in memory from the archive",
+        "input": "GEO GSE233321 RAW tar; all complete 10x libraries are retained, but their feature IDs are intersected before on-disk concatenation",
         "celltypes": "Published H5AD LS_L4 labels, the highest-resolution provided level, are joined only on unique sample_id plus normalized barcode-sequence identity (the H5AD has reassigned numeric barcode suffixes); unmatched cells are not_provided and CellTypist supplies harmonized labels. All retained H5AD sample IDs occur in Supplementary Data 1a, while seven supplementary samples have no retained label-H5AD cells.",
         "feature_names": "10x feature gene symbols; 48 duplicated symbols are summed during harmonization"
       },

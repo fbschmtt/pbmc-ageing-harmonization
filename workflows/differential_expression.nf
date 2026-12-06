@@ -78,6 +78,7 @@ workflow DIFFERENTIAL_EXPRESSION {
 
     emit:
     models = report_results
+    models_by_tissue = grouped_results
     per_type = WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST.out.per_type
     combined = WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST.out.results
     reports = RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS.out.reports

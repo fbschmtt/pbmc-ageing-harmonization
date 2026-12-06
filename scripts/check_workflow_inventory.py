@@ -87,7 +87,8 @@ def _same_file(source: Path, published: Path) -> None:
 def check_gene_profiles(tasks: list[dict], outdir: Path, *, planted_gene: bool = True,
                         tissue: str = 'blood') -> int:
     requests = {}
-    for slug, task in task_index(tasks, 'SELECT_PROFILE_GENES').items():
+    for tissue_slug, task in task_index(tasks, 'SELECT_PROFILE_GENES').items():
+        tissue, slug = tissue_slug.split('/', 1)
         path = Path(task['workdir']) / 'genes.tsv'
         with path.open() as handle:
             for row in csv.reader(handle, delimiter='\t'):
@@ -97,14 +98,14 @@ def check_gene_profiles(tasks: list[dict], outdir: Path, *, planted_gene: bool =
                     raise ValueError(f'Invalid selected gene row in {path}: {row}')
                 cell_type, gene = row
                 gene_slug = re.sub(r'[^a-z0-9]+', '-', gene.lower()).strip('-') or 'unnamed'
-                key = f'{slug}/{gene_slug}'
+                key = f'{tissue}/{slug}/{gene_slug}'
                 if key in requests:
                     raise ValueError(f'Duplicate or colliding selected gene: {key}')
                 requests[key] = (cell_type, gene)
     if not requests:
         raise ValueError('No ranked gene profiles were requested')
     if planted_gene:
-        key = 'cd14-monocyte/synth-age-marker-1'
+        key = 'blood/cd14-monocyte/synth-age-marker-1'
         expected = ('CD14 monocyte', 'SYNTH_AGE_MARKER_1')
         if key in requests and requests[key] != expected:
             raise ValueError(f'Planted gene slug collision: {key}')
@@ -115,17 +116,21 @@ def check_gene_profiles(tasks: list[dict], outdir: Path, *, planted_gene: bool =
             raise ValueError(f'{name} requests differ: missing={sorted(set(requests)-set(records))}, '
                              f'unexpected={sorted(set(records)-set(requests))}')
     prepared = task_index(tasks, 'PREPARE_GENE_PROFILE_MODEL')
-    if set(prepared) != {key.split('/')[0] for key in requests}:
+    if set(prepared) != {key.rsplit('/', 1)[0] for key in requests}:
         raise ValueError('Model preparations do not match requested profile cell types')
     for key, (cell_type, gene) in requests.items():
         for name, files in (
             ('FIT_GENE_PROFILE', ('fit_summary.json', 'gene_age_result.csv')),
             ('RENDER_GENE_PROFILE', ('report.html', 'executed.ipynb', 'report_render.log')),
         ):
-            directory = Path(stages[name][key]['workdir']) / 'profiles' / key
+            tissue, slug, gene_slug = key.split('/')
+            profile_path = Path('profiles') / f'{tissue}-{slug}' / gene_slug
+            directory = Path(stages[name][key]['workdir']) / profile_path
             for filename in files:
-                published_slug = f'{tissue}-{key}'
-                _same_file(directory / filename, outdir / 'analysis/per_gene' / published_slug / filename)
+                _same_file(
+                    directory / filename,
+                    outdir / 'analysis/per_gene' / f'{tissue}-{slug}' / gene_slug / filename,
+                )
             if name == 'FIT_GENE_PROFILE':
                 document = json.loads((directory / 'fit_summary.json').read_text())
                 if (document.get('cell_type'), document.get('gene')) != (cell_type, gene):

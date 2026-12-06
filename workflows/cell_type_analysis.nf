@@ -19,41 +19,33 @@ workflow CELL_TYPE_ANALYSIS {
             tuple(tissue, merged_input, config, split_by, slug_prefix)
         }
     SPLIT_CELL_TYPES(split_inputs)
-    def split_entries = SPLIT_CELL_TYPES.out.split.flatMap { tissue, primitives, _manifest ->
-        primitives.collect { primitive -> tuple(tissue, primitive.baseName, primitive) }
-    }
-    def all_split_entries = split_entries.toList().map { entries -> [entries: entries] }
-    def all_tissue_specs = tissue_specs.toList().map { entries -> [entries: entries] }
-    def selected_entries = all_split_entries.combine(all_tissue_specs).flatMap { entry_box, spec_box ->
-        def entries = entry_box.entries
-        def selected = []
-        spec_box.entries.each { tissue, split_by, _prefix, selected_slugs ->
-            def tissue_entries = entries.findAll { entry -> entry[0] == tissue }
-            if (!tissue_entries) return
-            def selection = selectCellTypes(
-                tissue_entries.collect { entry -> [entry[1], entry[2]] }, selected_slugs, true,
-            )
+    def selected_entries = SPLIT_CELL_TYPES.out.split.join(tissue_specs, by: 0)
+        .flatMap { tissue, primitives, _manifest, split_by, _prefix, selected_slugs ->
+            def entries = primitives.collect { primitive -> [primitive.baseName, primitive] }
+            def selection = selectCellTypes(entries, selected_slugs, true)
             if (selection.error) error(selection.error)
-            selection.entries.each { entry -> selected << tuple(tissue, entry[0], entry[1], split_by) }
+            selection.entries.collect { slug, primitive -> tuple(tissue, slug, primitive, split_by) }
         }
-        selected
-    }
     def analysis_inputs = selected_entries.combine(pipeline_config)
         .map { tissue, slug, primitive, split_by, config -> tuple(tissue, slug, primitive, split_by, config) }
     ANALYSE_CELL_TYPE(analysis_inputs)
-    def current_de = de_results.toList().map { records ->
-        [by_tissue_and_slug: records.collectEntries { tissue, slug, directory ->
+    def current_de = de_results.flatMap { tissue, slugs, directories ->
+        slugs.withIndex().collect { slug, index ->
             def prefix = tissueSlugPrefix(tissue)
             def base_slug = slug.startsWith(prefix) ? slug.substring(prefix.length()) : slug
-            [("${tissue}::${base_slug}"): directory.resolve('merged.csv')]
-        }]
+            tuple("${tissue}::${base_slug}", directories[index].resolve('merged.csv'))
+        }
     }
-    def reports_with_config = selected_entries.join(ANALYSE_CELL_TYPE.out.analysis, by: [0, 1])
-        .combine(current_de).combine(pipeline_config).combine(report_template)
-        .map { tissue, slug, primitive, _split_by, analysis_dir, de_box, config, template ->
+    def report_requests = selected_entries.join(ANALYSE_CELL_TYPE.out.analysis, by: [0, 1])
+        .map { tissue, slug, primitive, split_by, analysis_dir ->
             def prefix = tissueSlugPrefix(tissue)
             def base_slug = slug.startsWith(prefix) ? slug.substring(prefix.length()) : slug
-            def merged_de = de_box.by_tissue_and_slug["${tissue}::${base_slug}"]
+            tuple("${tissue}::${base_slug}", tissue, slug, primitive, split_by, analysis_dir)
+        }
+    def reports_with_config = report_requests.join(current_de, remainder: true)
+        .filter { row -> row[1] != null }
+        .combine(pipeline_config).combine(report_template)
+        .map { _key, tissue, slug, primitive, _split_by, analysis_dir, merged_de, config, template ->
             def available = merged_de != null && merged_de.exists()
             tuple(tissue, slug, primitive, analysis_dir, available, available ? merged_de : config, config, template)
         }

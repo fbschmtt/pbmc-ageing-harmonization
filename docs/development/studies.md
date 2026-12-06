@@ -58,8 +58,16 @@ in `run_manifest.json` and the report index. Independent QC failures remain
 isolated, while invalid shards and core processing failures remain fatal.
 The Nehar-Belaid tar reader also writes each 10x matrix triplet to temporary
 H5AD before concatenating on disk, avoiding simultaneous in-memory copies of
-all triplets. The archive is still one configured input, so the final combined
-study matrix is materialized in memory during harmonization.
+all triplets. It intersects feature IDs across every complete library before
+concatenation; it does not treat an annotation-missing feature as a zero count.
+The source log records the distribution of unique feature counts and the
+aggregate raw counts removed by the intersection, both as a total and fraction.
+In the production archive inventory checked on 2026-12-05, 63 of
+95 libraries had 32,738 feature IDs and 32 had 33,538; all 32 differed from the
+first library. The local two-library development tar contains only the larger
+feature universe, so the source unit test carries a synthetic mixed-universe tar
+to exercise this behavior. The archive remains one configured input, so the
+final intersected study matrix is materialized in memory during harmonization.
 
 Sample and subject are separate units. Pseudobulk rows are keyed by
 `study × sample × harmonized_celltype`; current configuration requires a

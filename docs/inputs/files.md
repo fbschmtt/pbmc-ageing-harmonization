@@ -51,6 +51,13 @@ development subsample. To deliberately replace existing files, pass
 | Terekhova26 | `input_data/terekhova26/KCL_reannotated.h5ad` | Gated author-reannotated KCL H5AD; [EGA catalogue](https://www.ega-archive.org/datasets/EGAD50000003136) documents the underlying source study. Raw counts are in `.raw`; required runtime metadata is embedded in `obs`. | 793,806,465,248 bytes published full-file size; the local 2,000-cell subset is intentionally accepted |
 | Wang25 | `input_data/wang25/scRNA-seqProcessedLabelledObject.rds` | [Synapse entity syn61609846](https://www.synapse.org/Synapse:syn61609846), the published processed Seurat RDS; requires a Synapse login and is converted by `scripts/convert_rds.R` | Not yet recorded |
 
+The Nehar-Belaid raw tar contains libraries with inconsistent feature-ID
+inventories. In the production inventory checked on 2026-12-05, 63 libraries had
+32,738 IDs and 32 had 33,538. The reader retains only IDs present in every
+library and logs the aggregate raw-count loss and fraction. The local
+development tar contains two libraries from the 33,538-ID group; it does not
+cover the mixed-universe case on its own.
+
 The Wang RDS conversion produces
 `cache/converted/scRNA-seqProcessedLabelledObject.h5ad`. This is a generated
 intermediate, not an external input.

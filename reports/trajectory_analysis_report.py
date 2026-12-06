@@ -30,6 +30,25 @@ from pbmc_pipeline.trajectory_analysis import (
     trajectory_merge_diagnostics,
 )
 
+GENE_CELL_TYPE_SIGNIFICANCE_COLUMNS = [
+    "gene",
+    "cell_type",
+    "omnibus_fdr",
+    "tested",
+    "de_significant",
+    "trajectory_cluster_significant",
+    "largest_absolute_log2_fold_change",
+    "largest_effect_age_bin",
+]
+
+
+def read_significance_csv(path):
+    try:
+        return pd.read_csv(path)
+    except pd.errors.EmptyDataError:
+        return pd.DataFrame(columns=GENE_CELL_TYPE_SIGNIFICANCE_COLUMNS)
+
+
 sns.set_theme(style="whitegrid")
 analysis_dir = Path(os.environ["TRAJECTORY_ANALYSIS_DIR"])
 metadata = json.loads((analysis_dir / "analysis_metadata.json").read_text())
@@ -42,7 +61,9 @@ age_trajectory_settings = AgeTrajectorySettings.from_mapping(
 cross_trajectories = pd.read_csv(analysis_dir / "cross_cell_type_trajectory_clusters.csv")
 cluster_means = pd.read_csv(analysis_dir / "cross_cell_type_cluster_means.csv")
 gene_recurrence = pd.read_csv(analysis_dir / "gene_recurrence.csv")
-gene_cell_type_significance = pd.read_csv(analysis_dir / "gene_cell_type_significance.csv")
+gene_cell_type_significance = read_significance_csv(
+    analysis_dir / "gene_cell_type_significance.csv"
+)
 pattern_concordance = pd.read_csv(analysis_dir / "gene_pattern_concordance.csv")
 cell_type_support = pd.DataFrame(metadata.get("cell_type_support", []))
 common_bins = metadata.get("common_bins", [])

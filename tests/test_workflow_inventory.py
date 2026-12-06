@@ -107,17 +107,18 @@ def gene_run(tmp_path):
         tasks.append(record)
         return workdir
 
-    selected = [('cd14-monocyte', 'CD14 monocyte', 'SYNTH_AGE_MARKER_2', 'synth-age-marker-2'),
-                ('naive-cd4-t-cell', 'Naive CD4 T cell', 'SYNTH_AGE_MARKER_1', 'synth-age-marker-1')]
-    for slug, cell_type, gene, _ in selected:
-        workdir = task('SELECT_PROFILE_GENES', slug)
+    selected = [('blood', 'cd14-monocyte', 'CD14 monocyte', 'SYNTH_AGE_MARKER_2', 'synth-age-marker-2'),
+                ('blood', 'naive-cd4-t-cell', 'Naive CD4 T cell', 'SYNTH_AGE_MARKER_1', 'synth-age-marker-1')]
+    for tissue, slug, cell_type, gene, _ in selected:
+        workdir = task('SELECT_PROFILE_GENES', f'{tissue}/{slug}')
         (workdir / 'genes.tsv').write_text(f'{cell_type}\t{gene}\n')
-    requested = [*selected, ('cd14-monocyte', 'CD14 monocyte', 'SYNTH_AGE_MARKER_1', 'synth-age-marker-1')]
-    for slug in sorted({row[0] for row in requested}):
-        task('PREPARE_GENE_PROFILE_MODEL', slug)
-    for slug, cell_type, gene, gene_slug in requested:
-        key = f'{slug}/{gene_slug}'
-        published = outdir / 'analysis/per_gene' / f'blood-{key}'
+    requested = [*selected, ('blood', 'cd14-monocyte', 'CD14 monocyte', 'SYNTH_AGE_MARKER_1', 'synth-age-marker-1')]
+    for tissue, slug in sorted({(row[0], row[1]) for row in requested}):
+        task('PREPARE_GENE_PROFILE_MODEL', f'{tissue}/{slug}')
+    for tissue, slug, cell_type, gene, gene_slug in requested:
+        key = f'{tissue}/{slug}/{gene_slug}'
+        output_key = f'{tissue}-{slug}/{gene_slug}'
+        published = outdir / 'analysis/per_gene' / output_key
         published.mkdir(parents=True)
         for process, files in [
             ('FIT_GENE_PROFILE', {'fit_summary.json': json.dumps({'cell_type': cell_type, 'gene': gene}),
@@ -125,7 +126,7 @@ def gene_run(tmp_path):
             ('RENDER_GENE_PROFILE', {'report.html': f'<html>{key}</html>', 'executed.ipynb': '{}',
                                     'report_render.log': f'Rendered {key}'}),
         ]:
-            directory = task(process, key) / 'profiles' / key
+            directory = task(process, key) / 'profiles' / output_key
             directory.mkdir(parents=True)
             for name, content in files.items():
                 (directory / name).write_text(content)
@@ -141,7 +142,7 @@ def test_all_selected_and_planted_genes_have_matching_fit_and_report_outputs(gen
 @pytest.mark.parametrize('process', ['FIT_GENE_PROFILE', 'RENDER_GENE_PROFILE'])
 def test_stale_published_gene_cannot_replace_a_missing_current_task(gene_run, process):
     tasks, outdir = gene_run
-    missing = f'{process} (naive-cd4-t-cell/synth-age-marker-1)'
+    missing = f'{process} (blood/naive-cd4-t-cell/synth-age-marker-1)'
     tasks[:] = [task for task in tasks if not task['name'].endswith(missing)]
     with pytest.raises(ValueError, match=f'{process} requests differ: missing='):
         check_gene_profiles(tasks, outdir)
@@ -149,7 +150,7 @@ def test_stale_published_gene_cannot_replace_a_missing_current_task(gene_run, pr
 
 def test_changed_selection_cannot_silently_drop_a_gene_request(gene_run):
     tasks, outdir = gene_run
-    selector = next(task for task in tasks if 'SELECT_PROFILE_GENES (cd14-monocyte)' in task['name'])
+    selector = next(task for task in tasks if 'SELECT_PROFILE_GENES (blood/cd14-monocyte)' in task['name'])
     with (Path(selector['workdir']) / 'genes.tsv').open('a') as handle:
         handle.write('CD14 monocyte\tUNEXPECTED_GENE\n')
     with pytest.raises(ValueError, match='FIT_GENE_PROFILE requests differ'):
@@ -165,7 +166,7 @@ def test_duplicate_model_preparation_is_rejected(gene_run):
 
 def test_slug_collision_is_rejected_before_accepting_profile_outputs(gene_run):
     tasks, outdir = gene_run
-    selector = next(task for task in tasks if 'SELECT_PROFILE_GENES (cd14-monocyte)' in task['name'])
+    selector = next(task for task in tasks if 'SELECT_PROFILE_GENES (blood/cd14-monocyte)' in task['name'])
     with (Path(selector['workdir']) / 'genes.tsv').open('a') as handle:
         handle.write('CD14 monocyte\tSYNTH-AGE-MARKER-2\n')
     with pytest.raises(ValueError, match='colliding selected gene'):
@@ -181,18 +182,18 @@ def test_published_report_must_match_its_current_producer(gene_run):
 
 def test_old_published_report_cannot_mask_missing_current_output(gene_run):
     tasks, outdir = gene_run
-    renderer = next(task for task in tasks if 'RENDER_GENE_PROFILE (naive-cd4-t-cell/' in task['name'])
-    (Path(renderer['workdir']) / 'profiles/naive-cd4-t-cell/synth-age-marker-1/report.html').unlink()
+    renderer = next(task for task in tasks if 'RENDER_GENE_PROFILE (blood/naive-cd4-t-cell/' in task['name'])
+    (Path(renderer['workdir']) / 'profiles/blood-naive-cd4-t-cell/synth-age-marker-1/report.html').unlink()
     with pytest.raises(ValueError, match='Missing current/published artifact'):
         check_gene_profiles(tasks, outdir)
 
 
 def test_profile_identity_must_match_selected_gene_even_when_files_agree(gene_run):
     tasks, outdir = gene_run
-    fit = next(task for task in tasks if 'FIT_GENE_PROFILE (naive-cd4-t-cell/' in task['name'])
-    key = 'naive-cd4-t-cell/synth-age-marker-1'
+    fit = next(task for task in tasks if 'FIT_GENE_PROFILE (blood/naive-cd4-t-cell/' in task['name'])
+    key = 'blood-naive-cd4-t-cell/synth-age-marker-1'
     for directory in (Path(fit['workdir']) / 'profiles' / key,
-                      outdir / 'analysis/per_gene' / f'blood-{key}'):
+                      outdir / 'analysis/per_gene' / key):
         (directory / 'fit_summary.json').write_text('{"gene":"WRONG_GENE","cell_type":"Naive CD4 T cell"}')
     with pytest.raises(ValueError, match='Profile identity differs from selection'):
         check_gene_profiles(tasks, outdir)

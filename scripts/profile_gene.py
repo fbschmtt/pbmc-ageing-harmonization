@@ -1640,7 +1640,13 @@ def main() -> None:
         "--cell-type", required=True, help="Configured cell-type label or unique slug"
     )
     parser.add_argument("--gene", help="Exact gene identifier in the pseudobulk object")
-    parser.add_argument("--input", type=Path, default=Path("output/harmonization/merged/pseudobulk_merged.h5ad"))
+    blood_merge = Path("output/harmonization/merged/blood_pseudobulk_merged.h5ad")
+    legacy_blood_merge = Path("output/harmonization/merged/pseudobulk_merged.h5ad")
+    default_input = (
+        blood_merge if blood_merge.exists() or not legacy_blood_merge.exists()
+        else legacy_blood_merge
+    )
+    parser.add_argument("--input", type=Path, default=default_input)
     parser.add_argument("--config", type=Path, default=Path("config/pipeline.json"))
     parser.add_argument("--output-dir", type=Path, default=Path("output/analysis/per_gene"))
     parser.add_argument(

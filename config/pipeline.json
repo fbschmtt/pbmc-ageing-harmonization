@@ -318,7 +318,7 @@
         "sample",
         "harmonized_celltype"
       ],
-      "merge_artifact_prefix": ""
+      "merge_artifact_prefix": "blood_"
     },
     "brain": {
       "cell_type_column": "harmonized_celltype",

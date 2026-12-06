@@ -145,10 +145,11 @@ and remains resumable. Test and verification runs are fresh.
 `make run-analysis-test` reuses existing merges; `make run-all-test` also runs a
 fresh core workflow. Both run downstream analyses and artifact checks.
 `make verify` runs Python, Nextflow lint, documentation and frontend checks,
-the composed blood workflow, synthetic brain DE, and a browser check against
-workflow outputs. It does not run the separate Nextflow contract suite or
-harmonize the brain studies. Use `make test-workflow` for workflow contracts,
-or one `test-workflow CHECKS=<name>` target for focused coverage. Use
+the composed workflow with synthetic blood and brain DE fanned out in one
+Nextflow run, and a browser check against workflow outputs. It does not run the
+separate Nextflow contract suite or harmonize the brain studies. Use
+`make test-workflow` for workflow contracts, or one
+`test-workflow CHECKS=<name>` target for focused coverage. Use
 `make run-test STUDIES=fullard26,catching26` for brain-only core coverage or
 `make run-multi-tissue-test` for blood and brain fixtures. Generate available
 fixtures first with `make test-data STUDIES=fullard26,catching26`.

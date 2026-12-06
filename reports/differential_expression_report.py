@@ -388,10 +388,20 @@ completed_models = [
     model for model in de_run_metadata.get("models", [])
     if model.get("status") == "complete"
 ]
+adult_eligible = int(
+    de_run_metadata.get("metadata_exclusions", {}).get("eligible_before_duplicate_check", 0)
+)
 summary_metrics = [
-    ("Pseudobulk samples", str(result_record.get("n_pseudobulks", "—"))),
+    ("Pseudobulks · all ages", f"{int(result_record.get('n_pseudobulks', 0)):,}"),
+    (
+        "Eligible adult DE samples",
+        f"{adult_eligible:,}",
+    ),
     ("Completed models", str(len(completed_models))),
-    ("Analysis mode", str(de_run_metadata.get("analysis_mode", "unknown")).replace("_", " ").title()),
+    (
+        "Analysis mode",
+        str(de_run_metadata.get("analysis_mode", "unknown")).replace("_", " ").title(),
+    ),
 ]
 display(HTML(render_report_header(
     title=cell_type_name,
@@ -402,6 +412,87 @@ display(HTML(render_report_header(
     ),
     metrics=summary_metrics,
 )))
+
+# The standard age and covariate fits use the adult cohort after these shared
+# inclusion rules. The developmental/adult comparison has a lower age floor and
+# therefore also includes eligible juvenile samples.
+sample_inclusion = pipeline["differential_expression"]["sample_inclusion"]
+sample_exclusions = de_run_metadata.get("metadata_exclusions", {})
+total_pseudobulks = int(result_record.get("n_pseudobulks", 0))
+developmental_fit = next(
+    (model for model in result_record.get("models", [])
+     if model.get("purpose") == "developmental_adult_effect_comparison"),
+    {},
+)
+developmental_support = developmental_fit.get("developmental_age_range", {})
+developmental_eligible = developmental_support.get("n_samples_before_maximum_age_filter")
+juvenile_eligible = developmental_support.get("n_juvenile_samples")
+filter_rows = [
+    (
+        f"Below minimum age ({sample_inclusion['minimum_age_years_inclusive']} years)",
+        "age_below_minimum",
+    ),
+    (
+        f"Below minimum cells per pseudobulk ({sample_inclusion['minimum_cells_per_pseudobulk_inclusive']})",
+        "n_cells_below_minimum",
+    ),
+    ("Missing or unknown study, site, or sample ID", None),
+    ("Missing or invalid age, sex, cell count, or total counts", None),
+    ("Configured subject-prefix exclusions", "configured_sample_exclusion"),
+    ("Positive diagnosis in configured exclusion fields", "positive_diagnosis"),
+]
+filter_reason_groups = {
+    "Missing or unknown study, site, or sample ID": (
+        "missing_or_unknown_study", "missing_or_unknown_study_site", "missing_or_unknown_sample",
+    ),
+    "Missing or invalid age, sex, cell count, or total counts": (
+        "missing_or_non_numeric_age", "missing_or_unknown_sex",
+        "missing_or_non_numeric_n_cells", "missing_or_nonpositive_total_counts",
+    ),
+}
+excluded_records = result_record.get("excluded_samples", [])
+
+
+def excluded_for_any(reasons):
+    reason_set = set(reasons)
+    return sum(
+        bool(reason_set.intersection(sample.get("reasons", [])))
+        for sample in excluded_records
+    )
+
+
+filter_table_rows = []
+for label, reason in filter_rows:
+    reasons = filter_reason_groups.get(label, (reason,) if reason else ())
+    count = excluded_for_any(reasons)
+    if label == "Below minimum cells per pseudobulk" and de_run_metadata.get("test_mode"):
+        count = int(sample_exclusions.get("n_cells_filter_bypassed", 0))
+        label += " (bypassed in test mode)"
+    filter_table_rows.append({
+        "Exclusion criterion": label,
+        "Samples meeting criterion": count,
+    })
+filter_table_rows.append({
+    "Exclusion criterion": "Excluded from adult core DE (unique samples)",
+    "Samples meeting criterion": max(0, total_pseudobulks - adult_eligible),
+})
+filter_table = pd.DataFrame(filter_table_rows)
+display(Markdown(
+    "### Sample inclusion\n\n"
+    f"The cell type has **{total_pseudobulks:,} pseudobulk samples across all ages**. "
+    f"**{adult_eligible:,}** pass the shared adult DE inclusion rules and are eligible "
+    "for the standard age, per-study, and covariate models before each model's own "
+    "complete-case and estimability checks. "
+    + (
+        f"The juvenile/adult comparison separately has **{int(developmental_eligible):,}** "
+        f"eligible samples, including **{int(juvenile_eligible):,} juvenile samples** "
+        "before model-specific complete-case filtering. "
+        if developmental_eligible is not None and juvenile_eligible is not None else ""
+    )
+    + "Counts by criterion below are reason counts and can overlap; the unique total "
+    "excluded from adult core DE is shown separately."
+))
+display(HTML(filter_table.to_html(index=False, escape=True, border=0)))
 if de_run_metadata.get("analysis_mode") == "test_only":
     display(Markdown(
         "> **TEST OUTPUT — NOT FOR BIOLOGICAL INTERPRETATION.** "

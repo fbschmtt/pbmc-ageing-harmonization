@@ -28,11 +28,13 @@ def check_resume(nextflow: str) -> None:
         assert run_workflow(arguments, outdir, name) == 0
         result = json.loads((outdir / 'workflow_summary.json').read_text())
         assert result['status'] == 'complete', result
-        assert len(result['tasks']) == 5, result
+        assert len(result['tasks']) == 8, result
+        assert sum('FIT_GENE_PROFILE' in task['name'] for task in result['tasks']) == 3, result
+        assert sum('RENDER_GENE_PROFILE' in task['name'] for task in result['tasks']) == 3, result
         return result
 
     first = invoke('initial', command)
-    assert sum('PREPARE_GENE_PROFILE_MODEL' in task['name'] for task in first['tasks']) == 1
+    assert sum('PREPARE_GENE_PROFILE_MODEL' in task['name'] for task in first['tasks']) == 2
     resumed_command = [*command, '-resume', first['session_id']]
     second = invoke('resumed', resumed_command)
     assert {task['status'] for task in second['tasks']} == {'CACHED'}, second
@@ -41,7 +43,8 @@ def check_resume(nextflow: str) -> None:
     for task in third['tasks']:
         expected = 'COMPLETED' if 'RENDER_GENE_PROFILE' in task['name'] else 'CACHED'
         assert task['status'] == expected, task
-    print(f'Resume checks passed: one shared fit, full reuse, report-only invalidation. Logs: {directory}')
+    print(f'Resume checks passed: shared cell-type models, all profile fits, full reuse, '
+          f'report-only invalidation. Logs: {directory}')
 
 
 def main() -> None:

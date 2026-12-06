@@ -181,9 +181,10 @@ make run-cell-type-analysis
 
 This downstream workflow requires the selected tissue's existing merged
 single-cell H5AD. `TISSUE=blood` is the default; `TISSUE=brain` selects the
-brain merge. Default paths use the configured merge prefix (`single_cell_merged.h5ad`
-for blood and `brain_single_cell_merged.h5ad` for brain). Override the input
-with `MERGED_INPUT=/path/to/single_cell_merged.h5ad`.
+brain merge. Default paths use the tissue-qualified names
+(`blood_single_cell_merged.h5ad` for blood and `brain_single_cell_merged.h5ad`
+for brain). Make targets can still read a legacy unprefixed blood merge when
+the new file is absent. Override the input with `MERGED_INPUT=/path/to/merge.h5ad`.
 When a per-type analysis or report fails, the merged-input workflow continues
 with other types. The report index lists successful types and names failed
 types; the cell-type manifest records whether each failure occurred during
@@ -192,9 +193,9 @@ analysis or report rendering. Nextflow logs contain the underlying error.
 For a complete production run, `make run-all` executes the core workflow,
 then dispatches differential expression, gene profiles, and cell-type analysis
 for each tissue represented by the selected studies. It also runs detailed
-profiles for the ten lowest-adjusted-p-value age-DE genes in each cell type.
-The profiles are written under
-`<outdir>/analysis/per_gene/<cell-type-slug>/<gene-slug>/`. Run
+profiles for the ten lowest-adjusted-p-value age-DE genes in each cell type and
+tissue. The profiles are written under
+`<outdir>/analysis/per_gene/<tissue>-<cell-type-slug>/<gene-slug>/`. Run
 `make profile-top-age-genes TOP_AGE_GENE_COUNT=5` to change the number or to
 rerun profiling from existing merged DE results and pseudobulk data. The
 workflow is resumable. It uses the configured `STUDIES`, `OUTDIR`, and

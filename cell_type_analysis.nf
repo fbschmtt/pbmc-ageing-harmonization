@@ -71,7 +71,7 @@ workflow {
         analysis_inputs = primitives
     } else {
         if (!params.merged_input) {
-            error 'Provide --merged_input, for example output/harmonization/merged/single_cell_merged.h5ad'
+            error 'Provide --merged_input, for example output/harmonization/merged/blood_single_cell_merged.h5ad'
         }
         merged_input = channel.value(tuple(tissue, file(params.merged_input, checkIfExists: true)))
         if (!params.split_only) {
@@ -106,9 +106,12 @@ workflow {
             }
             SPLIT_CELL_TYPES(split_inputs)
         } else {
-            def de_results = channel.fromPath(
+            def de_directories = channel.fromPath(
                 "${params.outdir}/analysis/per_type/*/differential_expression", type: 'dir', checkIfExists: false,
-            ).map { directory -> tuple(directory.parent.name, directory) }
+            )
+            def de_results = de_directories.toList().map { directories ->
+                tuple(tissue, directories.collect { directory -> directory.parent.name }, directories)
+            }
             def tissue_specs = channel.value(tuple(
                 tissue, tissue_spec.cell_type_column, slug_prefix, selected_slugs,
             ))

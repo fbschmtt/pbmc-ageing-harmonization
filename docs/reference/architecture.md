@@ -150,11 +150,12 @@ for dependency ownership, failure isolation, and test composition.
   residual plots against age and library depth, faceted by study. The age-bin
   normalization reference uses all cell-type samples before model filters.
   When completed DE results are supplied, the report also reads the existing
-  age-bin fits for the selected gene across cell types, preserving a support
-  table for types where that comparison is unavailable.
+  age-bin fits for the selected gene across cell types in the same tissue,
+  preserving a support table for types where that comparison is unavailable.
   `scripts/profile_top_age_genes.py` defines the ranking;
-  `workflows/gene_profiles.nf` selects genes from explicit DE outputs, prepares one
-  immutable model per type, and dispatches calculation and rendering tasks.
+  `workflows/gene_profiles.nf` selects genes from explicit DE outputs for every
+  completed tissue, prepares one immutable model per tissue and type, and
+  dispatches calculation and rendering tasks.
 - `scripts/check_gene_profile.py`: output-contract and notebook smoke checks
   for the focused gene report. `make run-gene-profile-synthetic-test` fits and
   renders a planted synthetic gene profile; `make profile-top-age-genes-test`

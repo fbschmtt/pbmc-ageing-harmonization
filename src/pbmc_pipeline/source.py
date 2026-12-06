@@ -7,7 +7,6 @@ import re
 import tarfile
 import tempfile
 import warnings
-from collections import Counter
 from pathlib import Path
 
 import anndata as ad
@@ -114,58 +113,62 @@ def _read_10x_tar(path: Path) -> ad.AnnData:
         prefixes = _archive_prefixes(archive)
         if not prefixes:
             raise ValueError(f"No complete 10x Matrix Market triplets found in {path}")
-        part_paths = []
-        feature_rows_by_count = Counter()
-        unique_ids_by_count = Counter()
+
+        # Determine the shared feature universe before loading any expression
+        # matrix. Feature tables are small, so a second pass over them avoids
+        # retaining all per-library gene lists alongside the large matrices.
+        unique_ids_by_count = {}
         reference_prefix = None
         reference_gene_ids = None
-        gene_id_mismatches = []
-        c2orf15_by_library = {}
+        common_gene_ids = None
+        union_gene_ids = set()
+        for prefix, feature_member in prefixes:
+            features = _read_tsv_gz(archive, feature_member)
+            gene_ids = features.iloc[:, 0].astype(str)
+            gene_id_set = set(gene_ids)
+            unique_gene_ids = len(gene_id_set)
+            unique_ids_by_count[unique_gene_ids] = unique_ids_by_count.get(unique_gene_ids, 0) + 1
+            if reference_gene_ids is None:
+                reference_prefix = prefix
+                reference_gene_ids = gene_id_set
+                common_gene_ids = set(gene_id_set)
+            else:
+                common_gene_ids.intersection_update(gene_id_set)
+            union_gene_ids.update(gene_id_set)
+            del features, gene_ids, gene_id_set
+
+        LOGGER.info(
+            "10x tar feature inventory libraries=%d unique_gene_id_counts=%s",
+            len(prefixes),
+            dict(sorted(unique_ids_by_count.items())),
+        )
+
+        if not common_gene_ids:
+            raise ValueError(f"10x matrices in {path} have no shared gene IDs")
+
+        part_paths = []
+        total_counts = 0
+        dropped_counts = 0
         for index, (prefix, feature_member) in enumerate(prefixes):
             subject_id = _subject_id(prefix)
             barcodes = _read_tsv_gz(archive, f"{prefix}_barcodes.tsv.gz").iloc[:, 0].astype(str)
             features = _read_tsv_gz(archive, feature_member)
             gene_ids = features.iloc[:, 0].astype(str)
             gene_symbols = features.iloc[:, 1].astype(str)
-            gene_id_set = set(gene_ids)
-            feature_rows = len(gene_ids)
-            unique_gene_ids = len(gene_id_set)
-            feature_rows_by_count[feature_rows] += 1
-            unique_ids_by_count[unique_gene_ids] += 1
-            LOGGER.info(
-                "10x tar feature inventory library=%s feature_rows=%d "
-                "unique_gene_ids=%d duplicate_gene_ids=%d",
-                Path(prefix).name,
-                feature_rows,
-                unique_gene_ids,
-                feature_rows - unique_gene_ids,
-            )
-            c2orf15_rows = gene_symbols.str.casefold().eq("c2orf15")
-            c2orf15_pairs = sorted(set(zip(
-                gene_ids[c2orf15_rows], gene_symbols[c2orf15_rows], strict=True
-            )))
-            c2orf15_by_library[Path(prefix).name] = c2orf15_pairs
-            if c2orf15_pairs:
-                LOGGER.info(
-                    "10x tar C2ORF15 feature library=%s gene_id_symbol_pairs=%s",
-                    Path(prefix).name,
-                    c2orf15_pairs,
-                )
-            if reference_gene_ids is None:
-                reference_prefix = prefix
-                reference_gene_ids = gene_id_set
-            else:
-                missing_from_library = len(reference_gene_ids - gene_id_set)
-                extra_in_library = len(gene_id_set - reference_gene_ids)
-                if missing_from_library or extra_in_library:
-                    gene_id_mismatches.append(
-                        (prefix, missing_from_library, extra_in_library)
-                    )
             matrix_member = archive.extractfile(f"{prefix}_matrix.mtx.gz")
             if matrix_member is None:
                 raise ValueError(f"Archive member is not a file: {prefix}_matrix.mtx.gz")
             with matrix_member, gzip.GzipFile(fileobj=matrix_member) as compressed:
                 matrix = mmread(compressed).tocsr().transpose().tocsr()
+            keep_gene_mask = gene_ids.isin(common_gene_ids).to_numpy()
+            counts_before = int(matrix.sum())
+            counts_dropped_library = int(matrix[:, ~keep_gene_mask].sum())
+            total_counts += counts_before
+            dropped_counts += counts_dropped_library
+            matrix = matrix[:, keep_gene_mask].tocsr()
+            features = features.loc[keep_gene_mask].reset_index(drop=True)
+            gene_ids = gene_ids.loc[keep_gene_mask].reset_index(drop=True)
+            gene_symbols = gene_symbols.loc[keep_gene_mask].reset_index(drop=True)
             var = pd.DataFrame(
                 {
                     "gene_id": gene_ids.to_numpy(),
@@ -178,9 +181,7 @@ def _read_10x_tar(path: Path) -> ad.AnnData:
                 },
                 index=pd.Index(features.iloc[:, 0].astype(str).to_numpy()),
             )
-            # Outer joins introduce missing values into these string columns.
-            # Categoricals preserve those missing values without producing
-            # mixed object arrays that h5py cannot serialize as strings.
+            # Categoricals keep repeated feature annotations compact on disk.
             var = var.astype({column: "category" for column in var.columns})
             cell_ids = pd.Index([f"{subject_id}__{barcode}" for barcode in barcodes], name="cell_id")
             obs = pd.DataFrame({"subject_id": subject_id, "barcode": barcodes.to_numpy()}, index=cell_ids)
@@ -190,50 +191,27 @@ def _read_10x_tar(path: Path) -> ad.AnnData:
             part_paths.append(part_path)
             del part, matrix, obs, var, features, barcodes
         LOGGER.info(
-            "10x tar gene-count distributions feature_rows=%s unique_gene_ids=%s",
-            dict(sorted(feature_rows_by_count.items())),
-            dict(sorted(unique_ids_by_count.items())),
+            "10x tar intersection summary libraries=%d reference=%s "
+            "reference_gene_ids=%d union_gene_ids=%d intersection_gene_ids=%d "
+            "union_gene_ids_dropped=%d raw_counts_before=%d raw_counts_dropped=%d "
+            "counts_fraction_dropped=%.6f",
+            len(prefixes),
+            Path(reference_prefix).name,
+            len(reference_gene_ids),
+            len(union_gene_ids),
+            len(common_gene_ids),
+            len(union_gene_ids - common_gene_ids),
+            total_counts,
+            dropped_counts,
+            dropped_counts / total_counts if total_counts else 0.0,
         )
-        if gene_id_mismatches:
-            for prefix, missing_count, extra_count in gene_id_mismatches:
-                LOGGER.warning(
-                    "10x tar gene-ID universe differs from reference=%s library=%s "
-                    "missing_vs_reference=%d extra_vs_reference=%d",
-                    Path(reference_prefix).name,
-                    Path(prefix).name,
-                    missing_count,
-                    extra_count,
-                )
-        else:
-            LOGGER.info(
-                "10x tar gene-ID universes match reference=%s libraries=%d",
-                Path(reference_prefix).name,
-                len(prefixes),
-            )
-        c2orf15_pairs = sorted({
-            pair for pairs in c2orf15_by_library.values() for pair in pairs
-        })
-        if c2orf15_pairs:
-            LOGGER.info(
-                "10x tar C2ORF15 audit libraries_with_symbol=%d/%d "
-                "unique_gene_id_symbol_pairs=%s",
-                sum(bool(pairs) for pairs in c2orf15_by_library.values()),
-                len(c2orf15_by_library),
-                c2orf15_pairs,
-            )
-        else:
-            LOGGER.info(
-                "10x tar C2ORF15 audit no matching feature symbols found libraries=%d",
-                len(c2orf15_by_library),
-            )
         combined_path = Path(temporary) / "combined.h5ad"
         ad.experimental.concat_on_disk(
-            part_paths, combined_path, join="outer", merge="first", index_unique=None,
+            part_paths, combined_path, join="inner", merge="first", index_unique=None,
             max_loaded_elems=10_000_000,
         )
         result = ad.read_h5ad(combined_path)
-    # Keep the feature index distinct from ``var["gene_id"]``. Outer joins
-    # can leave that annotation missing for genes absent from the first part.
+    # Keep the feature index distinct from ``var["gene_id"]``.
     result.var_names.name = None
     return result
 

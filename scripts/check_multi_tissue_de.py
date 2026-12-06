@@ -8,6 +8,13 @@ from pathlib import Path
 
 def check_outputs(outdir: Path) -> None:
     for tissue in ('blood', 'brain'):
+        synthetic_input = (
+            outdir / 'analysis' / 'combined' / 'synthetic_de' / 'pseudobulk_merged.h5ad'
+            if tissue == 'blood'
+            else outdir / 'analysis' / tissue / 'combined' / 'synthetic_de' / 'pseudobulk_merged.h5ad'
+        )
+        if not synthetic_input.is_file():
+            raise ValueError(f'Missing {tissue} synthetic pseudobulk: {synthetic_input}')
         manifest_root = 'analysis/combined' if tissue == 'blood' else f'analysis/{tissue}/combined'
         manifest = outdir / f'{manifest_root}/differential_expression/differential_expression.json'
         if not manifest.is_file():

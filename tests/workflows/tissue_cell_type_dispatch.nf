@@ -27,6 +27,6 @@ workflow {
         channel.value(file(root.resolve('reports/cell_type_report.py'), checkIfExists: true)),
         specs,
         models,
-        channel.empty(),
+        channel.of(tuple('blood', [], []), tuple('brain', [], [])),
     )
 }

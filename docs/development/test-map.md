@@ -13,7 +13,7 @@ These are coverage pointers, not a requirement to run every test in a row.
 | Changed code | Start with | What these tests check |
 |---|---|---|
 | `config.py`, `config/*.json` and schemas | [test_config.py](../../tests/test_config.py) | Registry/schema rules, staged analysis configuration without registries, shared inclusion/processing validation, and rejection before data reads. |
-| `source.py` | [test_source.py](../../tests/test_source.py) | Raw 10x tar reading, outer gene joins, and serialization of source feature annotations. |
+| `source.py` | [test_source.py](../../tests/test_source.py) | Raw 10x tar reading, intersection of inconsistent per-library gene IDs, dropped-count fractions, and serialization of retained feature annotations. |
 | `preparation.py`, `studies/`, study mappings | [test_preparation.py](../../tests/test_preparation.py), affected cases in [test_metadata.py](../../tests/test_metadata.py) | Canonical per-cell rows, adapter joins/labels, cohort exclusions, and exact cell coverage or declared subsets. |
 | `metadata.py`, feature repair in `harmonize.py`, count validation | [test_metadata.py](../../tests/test_metadata.py), [test_validation.py](../../tests/test_validation.py) | Missing metadata, feature-label repair/aggregation, and integer-count validation. |
 | `harmonize.py`, `embedding.py`, feature/count output | [test_harmonize.py](../../tests/test_harmonize.py), relevant [test_merge.py](../../tests/test_merge.py) cases | Raw-count output, feature-index repair, Harmony adapter orientation, sparse matrix compatibility, and merge embedding inputs. This is not a production-scale integration benchmark. |
@@ -26,8 +26,8 @@ For a changed adapter or core CLI/task contract, add
 `make test-data STUDIES=<affected-study>` only if the fixture is missing. For
 the brain reference and shard integration, generate the Fullard and Catching
 fixtures and run `make run-multi-tissue-test`; brain harmonization is outside the
-default `make verify` study set, though verify now runs the synthetic brain DE
-route and combined report. These checks do not establish that inferred study
+default `make verify` study set. Verify exercises brain DE using synthetic
+counts in the composed multi-tissue DE run. These checks do not establish that inferred study
 metadata are source-backed; review the mapping evidence separately.
 
 ## Scientific analysis and reporting
@@ -37,7 +37,7 @@ metadata are source-backed; review the mapping evidence separately.
 | `cell_type.py` | [test_cell_type.py](../../tests/test_cell_type.py) | Raw-count splits, retained type partitions, and local analysis behavior on small inputs. |
 | `cell_type_figures.py`, `cell_type_report.py` | [test_cell_type_report.py](../../tests/test_cell_type_report.py) | Report command/environment wiring and estimable cluster-fraction trends. |
 | `cell_type_assets.py`, `cell_type_manifest.py`, shared colors | [test_cell_type_assets.py](../../tests/test_cell_type_assets.py), [test_cell_type_manifest.py](../../tests/test_cell_type_manifest.py), [test_cell_type_colors.py](../../tests/test_cell_type_colors.py) | Named images/checksums, selections and partial manifests, and shared label colors. |
-| `differential_expression.py`, `age_trajectory.py`, `synthetic_de.py` | [test_differential_expression.py](../../tests/test_differential_expression.py), [test_config.py](../../tests/test_config.py) when settings change; `make run-de-synthetic-test TISSUE=brain` for brain labels or `make run-multi-tissue-test` for blood and brain routing | Inclusion/design rules, positive-diagnosis exclusion with missing values retained, tissue label routing, age-bin support, covariate/result separation, synthetic fixture properties, and per-type result collection. |
+| `differential_expression.py`, `age_trajectory.py`, `synthetic_de.py` | [test_differential_expression.py](../../tests/test_differential_expression.py), [test_config.py](../../tests/test_config.py) when settings change; `make run-de-synthetic-test TISSUES=blood,brain` or `make run-multi-tissue-test` for joint blood and brain routing | Inclusion/design rules, positive-diagnosis exclusion with missing values retained, tissue label routing, age-bin support, covariate/result separation, synthetic fixture properties, and per-type result collection. |
 | `de_diagnostics.py`, `abundance.py`, prepared DE report inputs | [test_de_diagnostics.py](../../tests/test_de_diagnostics.py) | Fraction-age effects, prepared tables, source/config/resource invalidation, corruption detection and repair, and rendering from prepared results. |
 | `fraction_age.py`, `reference_expression.py` | [test_fraction_age.py](../../tests/test_fraction_age.py), [test_reference_expression.py](../../tests/test_reference_expression.py) | Zero fractions, reference-bin alignment, support/rank-deficiency handling, and study-balanced reference expression with gene availability. |
 | `trajectory_analysis.py`, `expression_atlas.py` | [test_trajectory_analysis.py](../../tests/test_trajectory_analysis.py) | Supported/shared bins, clustering inputs, recurrence, residual cluster selection, and expression-atlas gene/depth filters. |

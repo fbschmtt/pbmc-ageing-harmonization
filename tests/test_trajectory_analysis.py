@@ -522,6 +522,21 @@ def test_completed_fit_with_fewer_than_seven_bins_is_omitted_from_report_data(
     assert pd.read_csv(
         tmp_path / "trajectory_analysis" / "gene_recurrence.csv"
     ).empty
+    significance_path = (
+        tmp_path / "trajectory_analysis" / "gene_cell_type_significance.csv"
+    )
+    significance = pd.read_csv(significance_path)
+    assert significance.empty
+    assert significance.columns.tolist() == [
+        "gene",
+        "cell_type",
+        "omnibus_fdr",
+        "tested",
+        "de_significant",
+        "trajectory_cluster_significant",
+        "largest_absolute_log2_fold_change",
+        "largest_effect_age_bin",
+    ]
     assert pd.read_csv(
         tmp_path / "trajectory_analysis" / "cross_cell_type_trajectory_clusters.csv"
     ).empty

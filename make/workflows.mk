@@ -48,7 +48,7 @@ image-r:
 
 # Test aliases share their production recipe while selecting fresh runs and test paths.
 TEST_WORKFLOW_TARGETS := run-test run-de-test run-cell-type-analysis-test split-cell-types-test \
-    run-cell-type-test render-cell-type-test render-cell-type-reports-test render-de-reports-test \
+    run-cell-type-test run-de-synthetic-test render-cell-type-test render-cell-type-reports-test render-de-reports-test \
     run-integration-benchmark-test run-all-test run-analysis-test
 $(TEST_WORKFLOW_TARGETS): OUTDIR = output/test
 $(TEST_WORKFLOW_TARGETS): NF_TEST_SUFFIX = ,test
@@ -87,7 +87,7 @@ run-all-test run-analysis-test: AGE_CLOCK_ALPHAS = $(VERIFY_AGE_CLOCK_ALPHAS)
 run-all-test run-analysis-test: AGE_CLOCK_L1_RATIOS = $(VERIFY_AGE_CLOCK_L1_RATIOS)
 run-all-test run-analysis-test: AGE_CLOCK_EXTERNAL_STUDIES = synthetic_study_c
 run-all-test run-analysis-test: $(TEST_CONTAINER_PREREQS)
-run-all-test: ## Fresh composed core plus benchmark, synthetic DE trajectory, clocks, profiles and selected cell reports
+run-all-test: ## Fresh composed core plus benchmark, multi-tissue synthetic DE, clocks, profiles and selected cell reports
 run-analysis-test: check-cell-type-analysis-prerequisites check-de-prerequisites ## Exercise the composed downstream graph using existing test merges
 run-all-test: PIPELINE_MODE = full
 run-analysis-test: PIPELINE_MODE = analysis
@@ -114,8 +114,7 @@ run-de run-de-test:
 
 run-multi-tissue-test: ## Exercise blood and brain harmonization plus both tissue-specific DE label paths
 	$(MAKE) run-test OUTDIR="$(OUTDIR)" STUDIES="onek1k,fullard26,catching26"
-	$(MAKE) run-de-synthetic-test OUTDIR="$(OUTDIR)"
-	$(MAKE) run-de-synthetic-test OUTDIR="$(OUTDIR)" TISSUE=brain
+	$(MAKE) run-de-synthetic-test OUTDIR="$(OUTDIR)" TISSUES=blood,brain
 
 .PHONY: run-cross-tissue-comparison
 run-cross-tissue-comparison: $(PYTHON_CONTAINER_PREREQS) ## Rebuild the cross-type DE comparison from blood and brain results in the shared output
@@ -160,7 +159,7 @@ run-gene-profile-synthetic-test: image-python ## Fit and render one planted synt
 	$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python -m pbmc_pipeline.synthetic_de --config config/pipeline.json --output "$(GENE_PROFILE_TEST_INPUT)"
 	$(MAKE) profile-gene OUTDIR="$(OUTDIR)" PSEUDOBULK_INPUT="$(GENE_PROFILE_TEST_INPUT)" CELL_TYPE="CD14 monocyte" GENE=SYNTH_AGE_MARKER_1 NF_RESUME= PYTHON_CONTAINER_PREREQS=
 	python3 scripts/check_workflow_status.py --outdir "$(OUTDIR)"
-	$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python scripts/check_gene_profile.py --profile-dir "$(GENE_PROFILE_DIR)/cd14-monocyte/synth-age-marker-1" --gene SYNTH_AGE_MARKER_1
+	$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python scripts/check_gene_profile.py --profile-dir "$(GENE_PROFILE_DIR)/blood-cd14-monocyte/synth-age-marker-1" --gene SYNTH_AGE_MARKER_1
 
 check-integration-benchmark-prerequisites:
 	@test -f "$(INTEGRATION_BENCHMARK_INPUT)" || { echo "Missing single-cell merge: $(INTEGRATION_BENCHMARK_INPUT)" >&2; exit 2; }
@@ -177,11 +176,9 @@ check-integration-benchmark-test: $(PYTHON_CONTAINER_PREREQS) ## Validate integr
 # Standalone fixture checks remain convenient; the composed suite generates its fixture once in Nextflow.
 run-de-synthetic-test: OUTDIR = output/test
 run-de-synthetic-test: WORKFLOW_STAGE = differential_expression,analysis
-run-de-synthetic-test: PSEUDOBULK_INPUT = $(SYNTHETIC_DE_INPUT)
-run-de-synthetic-test: $(PYTHON_CONTAINER_PREREQS) ## Fit positive synthetic DE with production inclusion filters
-	$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python -m pbmc_pipeline.synthetic_de --config config/pipeline.json --output "$(PSEUDOBULK_INPUT)" --tissue "$(TISSUE)"
-	$(RUN_NEXTFLOW) run differential_expression.nf $(NF_COMMON_ARGS) --pseudobulk_input "$(PSEUDOBULK_INPUT)" --tissue "$(TISSUE)" --de_test_mode false --de_synthetic_test_data true
-	@if [ "$(TISSUE)" = brain ] && find "$(OUTDIR)/analysis/per_type" -type f -path '*/differential_expression/run_metadata.json' -exec grep -q '"tissue": "blood"' {} \; -print -quit | grep -q .; then $(MAKE) run-cross-tissue-comparison OUTDIR="$(OUTDIR)" PSEUDOBULK_INPUT="$(BLOOD_PSEUDOBULK_INPUT)" BRAIN_EXPRESSION_PSEUDOBULK_INPUT="$(PSEUDOBULK_INPUT)"; fi
+run-de-synthetic-test: TISSUES = blood
+run-de-synthetic-test: $(PYTHON_CONTAINER_PREREQS) ## Fit positive synthetic DE with production inclusion filters (TISSUES=all|blood,brain)
+	$(RUN_NEXTFLOW) run differential_expression.nf $(NF_COMMON_ARGS) --synthetic_tissues "$(RUN_DE_TISSUES)" --de_test_mode false --de_synthetic_test_data true
 
 run-age-clock run-age-clocks run-age-clock-synthetic-test: WORKFLOW_STAGE = analysis
 run-age-clock: CLOCK_SELECTION_ARGS = --clock_cell_type "$(CELL_TYPE)"

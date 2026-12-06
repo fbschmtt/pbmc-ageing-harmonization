@@ -1,6 +1,7 @@
 nextflow.enable.dsl = 2
 
 include { VALIDATE_CONFIGURATION } from './modules/configuration'
+include { GENERATE_SYNTHETIC_PSEUDOBULK } from './modules/synthetic_inputs'
 
 include {
     RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS
@@ -44,7 +45,21 @@ workflow {
         )
     } else {
         def pseudobulk_inputs
-        if (params.pseudobulk_input) {
+        if (params.synthetic_tissues) {
+            def requested_text = params.synthetic_tissues.toString().trim()
+            def configured_tissues = settings.tissues.keySet().collect { tissue -> tissue.toString() }
+            def selected_tissues = requested_text.split(',').collect { tissue -> tissue.trim() }
+                .findAll { tissue -> tissue }
+            def duplicates = selected_tissues.groupBy { tissue -> tissue }
+                .findAll { _tissue, values -> values.size() > 1 }.keySet()
+            def unknown = selected_tissues.findAll { tissue -> tissue !in configured_tissues }
+            if (duplicates) error "Duplicate synthetic tissues requested: ${duplicates.sort()}"
+            if (unknown) error "Unknown synthetic tissues: ${unknown.sort()}. Configured tissues: ${configured_tissues.sort()}"
+            if (!selected_tissues) error '--synthetic_tissues must be a comma-separated tissue list'
+            def synthetic_inputs = channel.fromList(selected_tissues).combine(pipeline_config)
+            GENERATE_SYNTHETIC_PSEUDOBULK(synthetic_inputs)
+            pseudobulk_inputs = GENERATE_SYNTHETIC_PSEUDOBULK.out.pseudobulk
+        } else if (params.pseudobulk_input) {
             def tissue = params.tissue ?: settings.default_tissue ?: 'blood'
             pseudobulk_inputs = channel.value(tuple(tissue,
                 file(params.pseudobulk_input, checkIfExists: true)))
@@ -69,6 +84,10 @@ workflow {
                     ? specification.merge_artifact_prefix.toString()
                     : "${tissue}_"
                 def path = merged_root.resolve("${prefix}pseudobulk_merged.h5ad")
+                if (!path.exists() && tissue == 'blood' && prefix == 'blood_') {
+                    def legacy_path = merged_root.resolve('pseudobulk_merged.h5ad')
+                    if (legacy_path.exists()) path = legacy_path
+                }
                 if (path.exists()) records << tuple(tissue, file(path, checkIfExists: true))
                 else missing << path
             }
