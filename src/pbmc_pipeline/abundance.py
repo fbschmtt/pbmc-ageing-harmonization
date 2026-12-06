@@ -5,7 +5,12 @@ import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 
-from .covariates import categorical_levels, normalize_cmv_status, normalize_smoking_status
+from .covariates import (
+    categorical_levels,
+    normalize_cmv_status,
+    normalize_smoking_status,
+    select_covariates,
+)
 
 
 def _bootstrap_binomial_residual_sd(design, denominators, fitted_probabilities, *, rng, n_bootstrap):
@@ -33,10 +38,16 @@ def _bootstrap_binomial_residual_sd(design, denominators, fitted_probabilities, 
 
 def fit_parent_fraction_models(
     fractions, adata, *, fraction_column, bootstrap_replicates, bootstrap_seed,
+    candidate_covariates, selected_optional_covariates_by_study,
+    minimum_covariate_coverage,
 ):
     """Fit adult-only, study-specific OLS models and residual diagnostics."""
-    candidate_covariates = ["age", "sex", "bmi", "cmv", "smoking_status"]
-    present = [column for column in candidate_covariates if column in adata.obs]
+    optional_covariates = list(dict.fromkeys(
+        covariate for covariates in selected_optional_covariates_by_study.values()
+        for covariate in covariates
+    ))
+    model_covariates = list(dict.fromkeys([*candidate_covariates, *optional_covariates]))
+    present = [column for column in model_covariates if column in adata.obs]
     metadata_columns = [column for column in present if column != "age"]
     metadata = adata.obs.groupby(["study", "sample"], observed=True)[metadata_columns].first().reset_index()
     # Repeated cell metadata must describe one sample consistently.
@@ -53,49 +64,41 @@ def fit_parent_fraction_models(
     data = data.loc[data["age"] >= 20].copy()
     results = []
     residual_diagnostics = []
-    unavailable = {
-        "", "not_provided", "heterogeneous during bulk", "unknown", "nan", "none",
-    }
     bootstrap_rng = np.random.default_rng(bootstrap_seed)
-
-    def valid_values(values, column):
-        if column == "smoking_status":
-            return normalize_smoking_status(values).notna()
-        if column in {"age", "bmi"}:
-            numeric = pd.to_numeric(values, errors="coerce")
-            return numeric.notna() & np.isfinite(numeric)
-        normalized = values.astype("string").str.strip().str.lower()
-        return normalized.notna() & ~normalized.isin(unavailable)
 
     for study, subset in data.groupby("study", sort=True, observed=True):
         eligible = subset.copy()
-        selected = []
-        for column in candidate_covariates:
-            if column not in present:
-                continue
-            valid = valid_values(eligible[column], column)
-            coverage = float(valid.mean()) if len(eligible) else np.nan
-            if coverage >= 0.95:
-                if column in {"sex", "cmv", "smoking_status"}:
-                    levels = categorical_levels(column, eligible.loc[valid, column])
-                    variable = len(levels) >= 2
-                else:
-                    variable = pd.to_numeric(eligible.loc[valid, column], errors="coerce").nunique() >= 2
-                if variable:
-                    selected.append(column)
+        core_selected, _ = select_covariates(
+            eligible, candidate_covariates,
+            minimum_coverage=minimum_covariate_coverage,
+        )
+        selected = [
+            *core_selected,
+            *[column for column in selected_optional_covariates_by_study.get(str(study), [])
+              if column in present],
+        ]
 
         if not selected:
             continue
         valid_rows = pd.Series(True, index=eligible.index)
         for column in selected:
-            valid_rows &= valid_values(eligible[column], column)
+            if column in {"age", "bmi", "pmi"}:
+                values = pd.to_numeric(eligible[column], errors="coerce")
+                valid_rows &= values.notna() & np.isfinite(values)
+            elif column == "smoking_status":
+                valid_rows &= normalize_smoking_status(eligible[column]).notna()
+            else:
+                values = eligible[column].astype("string").str.strip().str.lower()
+                valid_rows &= values.notna() & ~values.isin({
+                    "", "not_provided", "heterogeneous during bulk", "unknown", "nan", "none",
+                })
         model_data = eligible.loc[valid_rows].copy()
         if model_data.empty:
             continue
         pieces = [pd.Series(1.0, index=model_data.index, name="intercept")]
         term_covariates = {"intercept": "intercept"}
         for column in selected:
-            if column in {"age", "bmi"}:
+            if column in {"age", "bmi", "pmi"}:
                 pieces.append(pd.to_numeric(model_data[column], errors="coerce").rename(column))
                 term_covariates[column] = column
             else:
@@ -150,7 +153,9 @@ def fit_parent_fraction_models(
                 )
                 contrast = f"{term.removeprefix(f'{covariate}_')} vs {levels[0]}"
             else:
-                contrast = "per decade" if covariate == "age" else "per BMI unit"
+                contrast = "per decade" if covariate == "age" else (
+                    "per hour" if covariate == "pmi" else "per BMI unit"
+                )
             effect_scale = 10 if covariate == "age" else 1
             results.append({
                 "study": str(study), "covariate": covariate, "term": term,

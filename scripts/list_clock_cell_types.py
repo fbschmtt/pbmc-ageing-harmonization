@@ -10,6 +10,8 @@ import anndata as ad
 from pbmc_pipeline.config import load_analysis_configuration
 from pbmc_pipeline.differential_expression import _cell_type_index
 
+MIN_AGE_CLOCK_STUDIES = 3
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -20,10 +22,20 @@ def main() -> None:
     load_analysis_configuration(args.config, sections=('age_clock',))
     adata = ad.read_h5ad(args.input, backed='r')
     try:
-        tissue_values = adata.obs['tissue'].astype(str).unique().tolist() if 'tissue' in adata.obs else ['blood']
+        if 'tissue' not in adata.obs:
+            raise ValueError('Clock pseudobulk lacks the tissue metadata needed to namespace cell types')
+        tissue_values = adata.obs['tissue'].astype(str).unique().tolist()
         if len(tissue_values) != 1:
             raise ValueError(f'Clock pseudobulk must contain one tissue, found {tissue_values}')
         tissue = tissue_values[0]
+        if 'study' not in adata.obs:
+            raise ValueError('Clock pseudobulk lacks study metadata needed to check study support')
+        n_studies = adata.obs['study'].dropna().astype(str).nunique()
+        if n_studies < MIN_AGE_CLOCK_STUDIES:
+            raise ValueError(
+                f'Age-clock fitting requires at least {MIN_AGE_CLOCK_STUDIES} studies; '
+                f'{tissue} has {n_studies}'
+            )
         types = [(f'{tissue}-{slug}', label) for slug, label in _cell_type_index(adata.obs['harmonized_celltype'])]
     finally:
         adata.file.close()

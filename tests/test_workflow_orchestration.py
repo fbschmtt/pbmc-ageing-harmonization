@@ -7,9 +7,22 @@ from pathlib import Path
 
 import pytest
 
+from scripts.list_study_merge_inputs import study_merge_inputs
 from scripts.run_workflow import run_workflow, summarize_trace
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_study_selection_infers_tissue_merge_paths(tmp_path):
+    merged = tmp_path / 'harmonization/merged'
+    merged.mkdir(parents=True)
+    blood = merged / 'blood_pseudobulk_merged.h5ad'
+    brain = merged / 'brain_pseudobulk_merged.h5ad'
+    blood.touch()
+    brain.touch()
+
+    assert study_merge_inputs(tmp_path, 'fullard26,catching26') == [brain]
+    assert study_merge_inputs(tmp_path, 'aida25') == [blood]
 
 
 def test_trace_summary_keeps_failed_tasks_visible_without_changing_successful_exit(tmp_path):
@@ -88,16 +101,17 @@ def test_composed_synthetic_analysis_sends_each_configured_tissue_to_de():
     assert 'settings.tissues.keySet().collect' in source
     assert 'GENERATE_SYNTHETIC_PSEUDOBULK(synthetic_tissue_inputs)' in source
     assert 'de_inputs = GENERATE_SYNTHETIC_PSEUDOBULK.out.pseudobulk' in source
-    assert '.filter { tissue, _path -> tissue == default_tissue }' in source
+    assert 'def clock_inputs = switches.synthetic_analysis ? de_inputs : pseudobulks' in source
+    assert 'AGE_CLOCKS(clock_inputs, config' in source
 
 
-def test_synthetic_de_test_fans_out_requested_tissues_in_one_nextflow_run():
+def test_synthetic_de_test_fans_out_configured_tissues_in_one_nextflow_run():
     result = subprocess.run(
-        ['make', '-n', 'run-de-synthetic-test', 'TISSUES=blood,brain'],
+        ['make', '-n', 'run-de-synthetic-test'],
         cwd=ROOT, text=True, capture_output=True, check=True,
     )
     assert result.stdout.count('nextflow run differential_expression.nf') == 1
-    assert '--synthetic_tissues "blood,brain"' in result.stdout
+    assert '--synthetic_de_test' in result.stdout
     assert 'python -m pbmc_pipeline.synthetic_de' not in result.stdout
 
 
@@ -107,7 +121,7 @@ def test_multi_tissue_test_invokes_synthetic_de_once():
         cwd=ROOT, text=True, capture_output=True, check=True,
     )
     assert result.stdout.count('nextflow run differential_expression.nf') == 1
-    assert 'run-de-synthetic-test OUTDIR="output" TISSUES=blood,brain' in result.stdout
+    assert 'run-de-synthetic-test OUTDIR="output"' in result.stdout
 
 
 def test_named_workflow_contract_checks_have_one_make_entrypoint():
@@ -177,7 +191,7 @@ def test_partial_workflow_summary_is_not_treated_as_success_in_strict_suite(tmp_
     (tmp_path / 'workflow_summary.json').write_text(json.dumps({'status': 'partial', 'tasks': [{}]}))
     result = subprocess.run([
         str(ROOT / '.venv/bin/python'), 'scripts/check_workflow_suite.py', '--outdir', str(tmp_path),
-        '--cell-types', 'cd14-monocyte', '--methods', 'elastic_net',
+        '--cell-types', 'blood-cd14-monocyte', '--methods', 'elastic_net',
     ], cwd=ROOT, capture_output=True, text=True, check=False)
     assert result.returncode != 0
     assert 'Integration workflow is incomplete' in result.stderr
@@ -304,20 +318,22 @@ def test_make_routes_modes_to_the_shared_main_entry(target, mode, extra):
     invocation = next(line for line in result.stdout.splitlines() if 'nextflow run main.nf' in line)
     assert f'--mode {mode}' in invocation
     if mode == 'analysis':
-        assert '--merged_input "output/custom-contract-test/harmonization/merged/blood_single_cell_merged.h5ad"' in result.stdout
-        assert '--pseudobulk_input "output/custom-contract-test/harmonization/merged/blood_pseudobulk_merged.h5ad"' in result.stdout
+        assert '--merged_input' not in invocation
+        assert '--pseudobulk_input' not in invocation
+        assert '--tissue' not in invocation
     assert ('-resume' in result.stdout) == (not target.endswith('-test'))
 
 
 @pytest.mark.parametrize('target', ['run-analysis', 'run-analysis-test'])
-def test_analysis_make_routes_tissue_to_matching_single_cell_and_pseudobulk_inputs(target):
+def test_analysis_make_does_not_expose_a_tissue_selector(target):
     result = subprocess.run(
-        ['make', '-n', target, 'TISSUE=brain', 'OUTDIR=output/brain-contract'],
+        ['make', '-n', target, 'OUTDIR=output/brain-contract'],
         cwd=ROOT, text=True, capture_output=True, check=True,
     )
-    assert '--merged_input "output/brain-contract/harmonization/merged/brain_single_cell_merged.h5ad"' in result.stdout
-    assert '--pseudobulk_input "output/brain-contract/harmonization/merged/brain_pseudobulk_merged.h5ad"' in result.stdout
-    assert '--tissue "brain"' in result.stdout
+    invocation = next(line for line in result.stdout.splitlines() if 'nextflow run main.nf' in line)
+    assert '--merged_input' not in invocation
+    assert '--pseudobulk_input' not in invocation
+    assert '--tissue' not in invocation
 
 
 def test_full_make_run_allows_explicit_benchmark_opt_out():
@@ -328,18 +344,20 @@ def test_full_make_run_allows_explicit_benchmark_opt_out():
     assert '--run_benchmark "false"' in result.stdout
 
 
-def test_standalone_benchmark_routes_brain_input_and_tissue_configuration():
+def test_standalone_benchmark_discovers_available_tissues():
     result = subprocess.run(
-        ['make', '-n', 'run-integration-benchmark', 'TISSUE=brain', 'OUTDIR=output/brain-benchmark'],
+        ['make', '-n', 'run-integration-benchmark', 'OUTDIR=output/brain-benchmark'],
         cwd=ROOT, text=True, capture_output=True, check=True,
     )
-    assert '--merged_input "output/brain-benchmark/harmonization/merged/brain_single_cell_merged.h5ad"' in result.stdout
-    assert '--tissue "brain"' in result.stdout
+    invocation = next(line for line in result.stdout.splitlines() if 'nextflow run integration_benchmark.nf' in line)
+    assert '--merged_input' not in invocation
+    assert '--tissue' not in invocation
 
 
-def test_cross_tissue_report_always_receives_distinct_blood_and_brain_inputs():
+def test_cross_tissue_report_receives_discovered_merge_inputs():
     result = subprocess.run(
-        ['make', '-n', 'run-cross-tissue-comparison', 'TISSUE=brain', 'OUTDIR=output/contract'],
+        ['make', '-n', 'run-cross-tissue-comparison', 'OUTDIR=output/contract',
+         'CROSS_TISSUE_PSEUDOBULK_INPUTS=output/contract/harmonization/merged/blood_pseudobulk_merged.h5ad output/contract/harmonization/merged/brain_pseudobulk_merged.h5ad'],
         cwd=ROOT, text=True, capture_output=True, check=True,
     )
     assert '--pseudobulk-input /work/output/contract/harmonization/merged/blood_pseudobulk_merged.h5ad' in result.stdout
@@ -347,26 +365,29 @@ def test_cross_tissue_report_always_receives_distinct_blood_and_brain_inputs():
     assert result.stdout.count('--pseudobulk-input') == 2
 
 
-def test_de_defaults_to_all_configured_tissues():
+def test_de_discovers_available_tissue_merges():
     result = subprocess.run(
         ['make', '-n', 'run-de', 'OUTDIR=output/contract'],
         cwd=ROOT, text=True, capture_output=True, check=True,
     )
-    assert '--tissues "all"' in result.stdout
+    invocation = next(line for line in result.stdout.splitlines() if 'nextflow run differential_expression.nf' in line)
+    assert '--tissues' not in invocation
     assert '--pseudobulk_input' not in result.stdout
 
 
-def test_de_routes_legacy_tissue_argument_to_tissues_selection():
+def test_legacy_make_tissue_variable_does_not_select_tissue():
     result = subprocess.run(
         ['make', '-n', 'run-de', 'TISSUE=brain', 'OUTDIR=output/contract'],
         cwd=ROOT, text=True, capture_output=True, check=True,
     )
-    assert '--tissues "brain"' in result.stdout
+    invocation = next(line for line in result.stdout.splitlines() if 'nextflow run differential_expression.nf' in line)
+    assert '--tissues' not in invocation
 
 
-def test_de_tissues_argument_takes_precedence_over_legacy_tissue():
+def test_de_has_no_tissue_selection_argument():
     result = subprocess.run(
         ['make', '-n', 'run-de', 'TISSUE=brain', 'TISSUES=blood,brain', 'OUTDIR=output/contract'],
         cwd=ROOT, text=True, capture_output=True, check=True,
     )
-    assert '--tissues "blood,brain"' in result.stdout
+    invocation = next(line for line in result.stdout.splitlines() if 'nextflow run differential_expression.nf' in line)
+    assert '--tissues' not in invocation

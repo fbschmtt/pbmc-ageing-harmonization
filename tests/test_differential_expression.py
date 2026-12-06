@@ -20,6 +20,7 @@ from pbmc_pipeline.differential_expression import (
     _prepare_metadata,
     _run_model,
     _sample_abundance_input,
+    _select_study_optional_covariates,
     _write_age_model_diagnostics,
     combine_cell_type_differential_expression,
     list_pseudobulk_cell_types,
@@ -37,10 +38,11 @@ def test_brain_abundance_accepts_harmonized_celltype_without_aifi_parent_mapping
     })
     pipeline = {
         "tissues": {"brain": {"abundance_parent": {
-            "mode": "cell_type_hierarchy", "mapping": "brain_subclass_parent_class",
+            "mode": "cell_type_hierarchy", "mapping": "brain_abundance_group",
         }}},
-        "cell_type_analysis": {"brain_subclass_parent_class": {
-            "EN_L2_3_IT": "EN", "EN_L3_5_IT_1": "EN",
+        "cell_type_analysis": {"brain_abundance_group": {
+            "EN_L2_3_IT": "Brain — neurons — excitatory",
+            "EN_L3_5_IT_1": "Brain — neurons — excitatory",
         }},
     }
     parent_map = _abundance_parent_map(
@@ -48,7 +50,7 @@ def test_brain_abundance_accepts_harmonized_celltype_without_aifi_parent_mapping
     )
     abundance = _sample_abundance_input(obs, parent_map, "EN_L2_3_IT", "harmonized_celltype")
     assert abundance["harmonized_celltype"].tolist() == ["EN_L2_3_IT"]
-    assert abundance["cell_type_parent"].tolist() == ["EN"]
+    assert abundance["cell_type_parent"].tolist() == ["Brain — neurons — excitatory"]
     assert abundance["n_cells_in_sample_l1_parent"].tolist() == [20]
     assert abundance["n_cells"].tolist() == [12]
     assert (abundance["n_cells"] / abundance["n_cells_in_sample_l1_parent"]).tolist() == [0.6]
@@ -84,21 +86,23 @@ def test_synthetic_brain_pseudobulk_uses_brain_tissue_and_subclass_labels(tmp_pa
     from pbmc_pipeline.synthetic_de import create_synthetic_pseudobulk
 
     path = create_synthetic_pseudobulk(
-        tmp_path / "brain.h5ad", trajectory_settings=TRAJECTORY_SETTINGS, tissue="brain",
+        tmp_path / "brain.h5ad", trajectory_settings=TRAJECTORY_SETTINGS,
+        optional_covariates=OPTIONAL_COVARIATES_BY_TISSUE["brain"], tissue="brain",
     )
     data = ad.read_h5ad(path)
     assert set(data.obs["tissue"].astype(str)) == {"brain"}
     assert set(data.obs["harmonized_celltype"].astype(str)) == {"Astro", "EN_L2_3_IT"}
     assert "aifi_l2_majority" not in data.obs
+    assert data.obs["pmi"].notna().all()
 from pbmc_pipeline.synthetic_de import (
     _default_samples_per_study,
     create_synthetic_pseudobulk,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-TRAJECTORY_SETTINGS = AgeTrajectorySettings.from_mapping(
-    read_json(ROOT / "config/pipeline.json")["differential_expression"]["age_trajectory"]
-)
+_DE_CONFIG = read_json(ROOT / "config/pipeline.json")["differential_expression"]
+TRAJECTORY_SETTINGS = AgeTrajectorySettings.from_mapping(_DE_CONFIG["age_trajectory"])
+OPTIONAL_COVARIATES_BY_TISSUE = _DE_CONFIG["optional_covariates_by_tissue"]
 
 
 def test_center_continuous_design_columns_preserves_categorical_columns() -> None:
@@ -303,13 +307,13 @@ def test_positive_diagnosis_is_excluded_but_not_assessed_and_catching_are_retain
         "sample": ["positive", "negative", "not_assessed", "catching"],
         "age": [70] * 4, "sex": ["female"] * 4, "n_cells": [20] * 4,
         "total_counts": [1000] * 4,
-        "fullard_AD_status": ["Yes", "No", "Not assessed", pd.NA],
+        "alzheimer_disease_status": ["Yes", "No", "Not assessed", pd.NA],
     }, index=["p1", "p2", "p3", "p4"])
     inclusion = {
         "minimum_age_years_inclusive": 20,
         "minimum_cells_per_pseudobulk_inclusive": 10,
         "exclude_positive_diagnosis_fields_by_study": {
-            "fullard26": ["fullard_AD_status"],
+            "fullard26": ["alzheimer_disease_status"],
         },
     }
     retained, counts, excluded = _prepare_metadata(obs, inclusion)
@@ -354,10 +358,12 @@ def test_developmental_metadata_uses_a_half_open_age_range() -> None:
 
 def test_synthetic_fixture_is_small_reproducible_and_estimable(tmp_path) -> None:
     first_path = create_synthetic_pseudobulk(
-        tmp_path / "first.h5ad", trajectory_settings=TRAJECTORY_SETTINGS
+        tmp_path / "first.h5ad", trajectory_settings=TRAJECTORY_SETTINGS,
+        optional_covariates=OPTIONAL_COVARIATES_BY_TISSUE["blood"], tissue="blood",
     )
     second_path = create_synthetic_pseudobulk(
-        tmp_path / "second.h5ad", trajectory_settings=TRAJECTORY_SETTINGS
+        tmp_path / "second.h5ad", trajectory_settings=TRAJECTORY_SETTINGS,
+        optional_covariates=OPTIONAL_COVARIATES_BY_TISSUE["blood"], tissue="blood",
     )
     first = ad.read_h5ad(first_path)
     second = ad.read_h5ad(second_path)
@@ -443,27 +449,47 @@ def test_synthetic_fixture_is_small_reproducible_and_estimable(tmp_path) -> None
     assert first.uns["synthetic_test_data"]["not_biological_evidence"] is True
 
 
-def test_per_study_design_uses_all_varying_covariates_once() -> None:
+def test_per_study_design_excludes_optional_covariates_below_coverage_cutoff() -> None:
     metadata = pd.DataFrame({
+        "study": ["study_a"] * 5,
+        "sample": [f"sample_{index}" for index in range(5)],
+        "subject": [f"subject_{index}" for index in range(5)],
+        "study_site": ["site_a"] * 5,
         "age": [30, 40, 50, 60, 70],
         "sex": ["female", "male", "female", "male", "female"],
         "log10_total_counts": np.log10([100, 120, 140, 160, 180]),
         "bmi": [22.0, 24.0, np.nan, 28.0, 30.0],
         "cmv": ["no", "yes", pd.NA, "yes", "no"],
         "smoking_status": ["no", "yes", "no", "yes", "no"],
+        "pmi": [3.0, np.nan, 7.0, np.nan, np.nan],
     })
 
-    covariates = _maximal_per_study_covariates(
-        metadata, ["bmi", "cmv", "smoking_status"]
+    selected, decisions = _select_study_optional_covariates(
+        metadata,
+        {
+            "minimum_age_years_inclusive": 20,
+            "exclude_subject_prefixes_by_study": {},
+            "exclude_positive_diagnosis_fields_by_study": {},
+        },
+        ["bmi", "cmv", "smoking_status", "pmi"],
+        minimum_coverage=0.95,
     )
+    covariates = _maximal_per_study_covariates(metadata, selected["study_a"])
 
-    assert covariates == [
-        "age", "sex", "log10_total_counts", "bmi", "cmv", "smoking_status",
+    assert covariates == ["age", "sex", "log10_total_counts", "smoking_status"]
+    assert [
+        (decision["covariate"], decision["reason"])
+        for decision in decisions["study_a"]
+    ] == [
+        ("bmi", "below_minimum_coverage"),
+        ("cmv", "below_minimum_coverage"),
+        ("smoking_status", "included"),
+        ("pmi", "below_minimum_coverage"),
     ]
     assert _design_with_covariates(
         "~ study_site + age + sex + log10_total_counts", covariates
     ) == (
-        "~ study_site + age + sex + log10_total_counts + bmi + cmv + smoking_status"
+        "~ study_site + age + sex + log10_total_counts + smoking_status"
     )
 
 
@@ -585,13 +611,15 @@ def test_synthetic_fixture_requires_production_cell_cutoff(tmp_path) -> None:
         create_synthetic_pseudobulk(
             tmp_path / "too_small.h5ad",
             trajectory_settings=TRAJECTORY_SETTINGS,
-            cells_per_pseudobulk=9,
+            optional_covariates=OPTIONAL_COVARIATES_BY_TISSUE["blood"],
+            cells_per_pseudobulk=9, tissue="blood",
         )
 
 
 def test_parallel_cell_type_results_rebuild_the_standard_de_manifest(tmp_path) -> None:
     input_path = create_synthetic_pseudobulk(
-        tmp_path / "pseudobulk.h5ad", trajectory_settings=TRAJECTORY_SETTINGS
+        tmp_path / "pseudobulk.h5ad", trajectory_settings=TRAJECTORY_SETTINGS,
+        optional_covariates=OPTIONAL_COVARIATES_BY_TISSUE["blood"], tissue="blood",
     )
     pipeline = read_json(ROOT / "config" / "pipeline.json")
     cell_types = list_pseudobulk_cell_types(input_path, pipeline)
@@ -606,6 +634,7 @@ def test_parallel_cell_type_results_rebuild_the_standard_de_manifest(tmp_path) -
         (result_dir / "cell_type_result.json").write_text(json.dumps({
             "cell_type": cell_type,
             "slug": slug,
+            "tissue": "blood",
             "n_pseudobulks": 24,
             "metadata_exclusions": {},
             "excluded_samples": [],

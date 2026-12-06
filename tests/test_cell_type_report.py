@@ -44,6 +44,7 @@ def test_cell_type_report_runner_executes_notebook_then_exports_html(tmp_path, m
         output_dir=tmp_path / "report",
         template_path=template,
         config_path=config,
+        tissue="blood",
     )
 
     assert html == tmp_path / "report" / "report.html"

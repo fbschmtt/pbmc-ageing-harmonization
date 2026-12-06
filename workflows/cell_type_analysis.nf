@@ -1,7 +1,7 @@
 nextflow.enable.dsl = 2
 
 include { SPLIT_CELL_TYPES; ANALYSE_CELL_TYPE; RENDER_CELL_TYPE_REPORT; WRITE_CELL_TYPE_MANIFEST } from '../modules/cell_type_analysis'
-include { selectCellTypes; tissueSlugPrefix } from '../modules/cell_type_selection'
+include { selectCellTypes } from '../modules/cell_type_selection'
 
 workflow CELL_TYPE_ANALYSIS {
     take:
@@ -29,24 +29,25 @@ workflow CELL_TYPE_ANALYSIS {
     def analysis_inputs = selected_entries.combine(pipeline_config)
         .map { tissue, slug, primitive, split_by, config -> tuple(tissue, slug, primitive, split_by, config) }
     ANALYSE_CELL_TYPE(analysis_inputs)
-    def current_de = de_results.flatMap { tissue, slugs, directories ->
-        slugs.withIndex().collect { slug, index ->
-            def prefix = tissueSlugPrefix(tissue)
-            def base_slug = slug.startsWith(prefix) ? slug.substring(prefix.length()) : slug
-            tuple("${tissue}::${base_slug}", directories[index].resolve('merged.csv'))
-        }
+    def current_de = de_results.map { tissue, slug, result_dir ->
+        // Per-type DE outputs keep the source cell-type slug; tissue is already
+        // a separate join key, so adding a tissue prefix here prevents matches.
+        tuple(tissue.toString(), slug.toString(), result_dir.resolve('merged.csv'))
     }
     def report_requests = selected_entries.join(ANALYSE_CELL_TYPE.out.analysis, by: [0, 1])
         .map { tissue, slug, primitive, split_by, analysis_dir ->
-            def prefix = tissueSlugPrefix(tissue)
-            def base_slug = slug.startsWith(prefix) ? slug.substring(prefix.length()) : slug
-            tuple("${tissue}::${base_slug}", tissue, slug, primitive, split_by, analysis_dir)
+            tuple(tissue.toString(), slug.toString(), primitive, split_by, analysis_dir)
         }
-    def reports_with_config = report_requests.join(current_de, remainder: true)
-        .filter { row -> row[1] != null }
+    def reports_with_de = report_requests.join(current_de, by: [0, 1], remainder: true)
+        // A remainder join can also emit unmatched DE-only rows. Keep report
+        // requests (including those without DE) by requiring their primitive.
+        .filter { row -> row[0] != null && row[2] != null }
+    def reports_with_config = reports_with_de
         .combine(pipeline_config).combine(report_template)
-        .map { _key, tissue, slug, primitive, _split_by, analysis_dir, merged_de, config, template ->
-            def available = merged_de != null && merged_de.exists()
+        .map { tissue, slug, primitive, _split_by, analysis_dir, merged_de, config, template ->
+            // The path is carried by a successful DE task output, but Nextflow
+            // may not materialize its child until the consumer task stages it.
+            def available = merged_de != null
             tuple(tissue, slug, primitive, analysis_dir, available, available ? merged_de : config, config, template)
         }
     RENDER_CELL_TYPE_REPORT(reports_with_config)

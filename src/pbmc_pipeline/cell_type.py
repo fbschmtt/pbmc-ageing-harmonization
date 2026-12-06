@@ -68,7 +68,7 @@ def add_unintegrated_umap(adata, pipeline: dict) -> str:
 
 def split_cell_types(
     input_path: Path, output_dir: Path, manifest_path: Path, pipeline: dict,
-    *, tissue: str = "blood", split_by: str | None = None, slug_prefix: str = "",
+    *, tissue: str, split_by: str | None = None, slug_prefix: str = "",
 ) -> dict:
     """Write raw-count H5AD splits while keeping the merged matrix on disk."""
     import anndata as ad
@@ -129,7 +129,7 @@ def split_cell_types(
 
 def analyse_cell_type(
     input_path: Path, output_dir: Path, pipeline: dict,
-    *, split_by: str | None = None, tissue: str = "blood",
+    *, tissue: str, split_by: str | None = None,
 ) -> dict:
     """Create a type-specific embedding, Leiden clusters, and descriptive tables."""
     import scanpy as sc
@@ -177,7 +177,12 @@ def analyse_cell_type(
     integration = spec["integration"]
     batch_key = integration["batch_key"]
     neighbor_rep = "X_pca"
-    integration_report = {"method": "harmony", "batch_key": batch_key, "adjusted_basis": integration["adjusted_basis"]}
+    integration_report = {
+        "method": "harmony",
+        "batch_key": batch_key,
+        "adjusted_basis": integration["adjusted_basis"],
+        **pipeline["processing"]["harmony"],
+    }
     if working.obs[batch_key].nunique() > 1:
         # Integrate studies for the local neighbour graph, UMAP, and Leiden
         # clustering. This should be revisited as the downstream analysis
@@ -188,6 +193,7 @@ def analyse_cell_type(
             basis="X_pca",
             adjusted_basis=integration["adjusted_basis"],
             random_state=pipeline["processing"]["random_seed"],
+            **pipeline["processing"]["harmony"],
         ))
         neighbor_rep = integration["adjusted_basis"]
     else:
@@ -279,7 +285,7 @@ def main() -> None:
     split.add_argument("--output-dir", type=Path, required=True)
     split.add_argument("--manifest", type=Path, required=True)
     split.add_argument("--config", type=Path, required=True)
-    split.add_argument("--tissue", default="blood")
+    split.add_argument("--tissue", required=True)
     split.add_argument("--split-by")
     split.add_argument("--slug-prefix", default="")
     analyse = subparsers.add_parser("analyse")
@@ -287,7 +293,7 @@ def main() -> None:
     analyse.add_argument("--output-dir", type=Path, required=True)
     analyse.add_argument("--config", type=Path, required=True)
     analyse.add_argument("--split-by")
-    analyse.add_argument("--tissue", default="blood")
+    analyse.add_argument("--tissue", required=True)
     args = parser.parse_args()
     pipeline = load_analysis_configuration(
         args.config, sections=("cell_type_analysis", "processing"),

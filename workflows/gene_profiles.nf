@@ -43,12 +43,16 @@ workflow TOP_GENE_PROFILES {
     pseudobulk_input
     pipeline_config
     de_results
-    grouped_de_results
+    _grouped_de_results
     top_n
     root
 
     main:
-    def de_by_tissue = grouped_de_results.map { tissue, _slugs, directories -> tuple(tissue, directories) }
+    // Build context from successful per-type results so an ignored sibling fit
+    // failure does not hold a groupKey open and block downstream profiles.
+    def de_by_tissue = de_results.map { tissue, _slug, directory -> tuple(tissue, directory) }
+        .groupTuple(by: 0)
+        .map { tissue, directories -> tuple(tissue, directories) }
     COLLECT_PROFILE_DE_CONTEXT(de_by_tissue, pipeline_config)
     SELECT_PROFILE_GENES(de_results, top_n, channel.value([
         file(root.resolve('scripts/select_gene_profiles.py'), checkIfExists: true),

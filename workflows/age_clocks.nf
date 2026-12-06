@@ -10,16 +10,27 @@ workflow AGE_CLOCKS {
     root
 
     main:
+    def clock_inputs = pseudobulk_input.toList().flatMap { records ->
+        def blood_records = records.findAll { record -> record[0].toString() == 'blood' }
+        if (blood_records.size() != 1) {
+            error "Age-clock fitting currently requires exactly one blood pseudobulk input; found ${blood_records.size()}. Brain-only clock fitting is unsupported."
+        }
+        blood_records
+    }
     LIST_CLOCK_CELL_TYPES(
-        pseudobulk_input, pipeline_config, selection,
+        clock_inputs, pipeline_config, selection,
         channel.value(file(root.resolve('scripts/list_clock_cell_types.py'), checkIfExists: true)),
     )
-    def types = LIST_CLOCK_CELL_TYPES.out.types.splitText().map { line ->
-        def fields = line.trim().split('\t', 2)
-        tuple(fields[0], fields[1])
+    def types = LIST_CLOCK_CELL_TYPES.out.types.flatMap { tissue, type_file ->
+        type_file.readLines().findAll { line -> line.trim() }.collect { line ->
+            def fields = line.trim().split('\t', 2)
+            tuple(tissue, fields[0], fields[1])
+        }
     }
     def clock_script = channel.value(file(root.resolve('scripts/clock_task.py'), checkIfExists: true))
-    FIT_AGE_CLOCK(pseudobulk_input, pipeline_config, types, pseudobulk_input.map { input -> input.toString() }, clock_script)
+    def fit_inputs = clock_inputs.combine(types, by: 0)
+        .map { tissue, input, slug, cell_type -> tuple(tissue, input, slug, cell_type, input.toString()) }
+    FIT_AGE_CLOCK(fit_inputs, pipeline_config, clock_script)
     RENDER_AGE_CLOCK(
         FIT_AGE_CLOCK.out.model,
         channel.value(file(root.resolve('reports/age_clock_report.py'), checkIfExists: true)),
@@ -28,7 +39,9 @@ workflow AGE_CLOCKS {
     AGGREGATE_AGE_CLOCKS(
         FIT_AGE_CLOCK.out.model.toList().map { records -> tuple(records.collect { record -> record[0] }, records.collect { record -> record[1] }) },
         FIT_AGE_CLOCK.out.status.toList(),
-        LIST_CLOCK_CELL_TYPES.out.expected.map { expected -> new groovy.json.JsonSlurper().parse(expected) },
+        LIST_CLOCK_CELL_TYPES.out.expected.toList().map { records ->
+            records.collectMany { _tissue, expected -> new groovy.json.JsonSlurper().parse(expected) }
+        },
         false, clock_script,
         channel.value(file(root.resolve('reports/age_clock_cross_type_report.py'), checkIfExists: true)),
     )

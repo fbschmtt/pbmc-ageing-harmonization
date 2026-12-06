@@ -20,4 +20,17 @@ def safe_left_join(cells: pd.DataFrame, table: pd.DataFrame, on: list[str]) -> p
 
 
 def canonical(source: pd.DataFrame, study_id: str, rules: dict) -> pd.DataFrame:
-    return build_homogeneous_obs(source, study_id, rules)
+    output = build_homogeneous_obs(source, study_id, rules)
+    # Optional cross-study metadata are explicit so downstream tissue-aware
+    # analyses can select fields without relying on study-specific names.
+    output["pmi"] = pd.Series(pd.NA, index=source.index, dtype="Float64")
+    output["cohort"] = pd.Series("not_provided", index=source.index, dtype="string")
+    output["genetic_ancestry"] = pd.Series("not_provided", index=source.index, dtype="string")
+    for column in (
+        "diagnosis_summary", "alzheimer_disease_status", "lewy_body_dementia_status",
+        "frontotemporal_dementia_status", "tauopathy_status", "vascular_disease_status",
+        "atherosclerotic_cardiovascular_disease_status", "schizophrenia_status",
+        "bipolar_disorder_status", "parkinson_disease_status", "tardive_dyskinesia_status",
+    ):
+        output[column] = pd.Series("not_provided", index=source.index, dtype="string")
+    return output

@@ -8,8 +8,18 @@ from datetime import datetime
 from pathlib import Path
 
 
-def check_reports(outdir: Path, *, cell_types: str = "", started_after: float = 0, tissue: str = "blood") -> None:
+def check_reports(outdir: Path, *, cell_types: str = "", started_after: float = 0, tissue: str | None = None) -> None:
     root = outdir / "analysis/per_type"
+    if tissue is None:
+        manifests = sorted(root.glob("cell_type_manifest_*.json"))
+        if not manifests:
+            raise ValueError(f"No tissue-specific cell-type manifests found under {root}")
+        for manifest_path in manifests:
+            check_reports(
+                outdir, cell_types=cell_types, started_after=started_after,
+                tissue=manifest_path.stem.removeprefix("cell_type_manifest_"),
+            )
+        return
     manifest = json.loads((root / f"cell_type_manifest_{tissue}.json").read_text())
     created = datetime.fromisoformat(manifest["created_utc"]).timestamp()
     if created < started_after:
@@ -51,9 +61,8 @@ def main() -> None:
     parser.add_argument("--outdir", type=Path, required=True)
     parser.add_argument("--cell-types", default="")
     parser.add_argument("--started-after", type=float, default=0)
-    parser.add_argument("--tissue", default="blood")
     args = parser.parse_args()
-    check_reports(args.outdir, cell_types=args.cell_types, started_after=args.started_after, tissue=args.tissue)
+    check_reports(args.outdir, cell_types=args.cell_types, started_after=args.started_after)
 
 
 if __name__ == "__main__":

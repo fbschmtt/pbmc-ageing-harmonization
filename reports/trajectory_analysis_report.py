@@ -612,7 +612,8 @@ def plot_residual_covariates(
             palette="tab20" if categorical else "viridis",
             s=32, alpha=0.84, linewidth=0, legend="brief", ax=axis,
         )
-        axis.set_title(f"{covariate.replace('_', ' ')} · {len(values)}/{len(table)} present")
+        label = "PMI (hours)" if covariate == "pmi" else covariate.replace("_", " ")
+        axis.set_title(f"{label} · {len(values)}/{len(table)} present")
         axis.set_xlabel("UMAP 1")
         axis.set_ylabel("UMAP 2")
         if covariate in hidden_legends:
@@ -890,30 +891,43 @@ if cross_residual_path.is_file() and cross_residual_support.get("n_cell_types", 
                 "sex", "study_site",
             },
         )
-        plot_residual_covariates(
-            cross_residual_clusters,
-            "Cross-cell-type residual UMAPs: non-model covariates",
-            [
-                "study", "ethnicity", "technology", "batch_single_cell",
-                "include_intronic", "frozen",
-            ],
-            categorical_covariates={
-                "study", "ethnicity", "technology", "batch_single_cell",
-                "include_intronic", "frozen",
-            },
-            hidden_legends={"batch_single_cell"},
-        )
-        display(Markdown("#### Technical batch sample counts by study"))
-        plot_technical_batch_sample_counts(cross_residual_clusters)
-        if any(covariate in cross_residual_clusters for covariate in ("bmi", "cmv")):
+        excluded_metadata = {
+            "sample_key", "pseudobulk_id", "sample", "subject", "study_site",
+            "age", "sex", "log10_total_counts", "n_cells", "total_counts",
+            "library_size", "detected_genes", "umap_1", "umap_2",
+            "residual_cluster", "residual_cluster_label", "study_celltype",
+            "harmonized_celltype",
+        }
+        unavailable_metadata = {
+            "", "not_provided", "unknown", "nan", "none", "heterogeneous during bulk",
+        }
+        non_model_covariates = []
+        for covariate in cross_residual_clusters.columns:
+            if covariate in excluded_metadata or covariate.startswith(("celltypist_", "harmonized_")):
+                continue
+            observed = cross_residual_clusters[covariate].dropna()
+            if observed.empty:
+                continue
+            if pd.api.types.is_numeric_dtype(observed):
+                variable = observed.nunique() > 1
+            else:
+                values = observed.astype("string").str.strip().str.casefold()
+                variable = values.loc[~values.isin(unavailable_metadata)].nunique() > 1
+            if variable:
+                non_model_covariates.append(covariate)
+        if non_model_covariates:
             plot_residual_covariates(
                 cross_residual_clusters,
-                "Cross-cell-type residual UMAPs: BMI and CMV coverage",
-                [covariate for covariate in ("bmi", "cmv")
-                 if covariate in cross_residual_clusters],
-                categorical_covariates={"cmv"},
-                open_by_default=True,
+                "Cross-cell-type residual UMAPs: recorded non-model covariates",
+                non_model_covariates,
+                categorical_covariates={
+                    covariate for covariate in non_model_covariates
+                    if not pd.api.types.is_numeric_dtype(cross_residual_clusters[covariate])
+                },
+                hidden_legends={"batch_single_cell"},
             )
+        display(Markdown("#### Technical batch sample counts by study"))
+        plot_technical_batch_sample_counts(cross_residual_clusters)
         cross_residual_pc_scores = read_optional_csv(cross_residual_pc_scores_path)
         if {"sample_key", "residual_cluster", "PC1", "PC2"}.issubset(
             cross_residual_pc_scores.columns

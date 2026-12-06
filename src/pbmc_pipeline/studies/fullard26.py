@@ -5,11 +5,24 @@ import pandas as pd
 
 from .common import canonical
 
+_DIAGNOSIS_STATUS_FIELDS = {
+    "alzheimer_disease_status": "AD_status",
+    "lewy_body_dementia_status": "DLBD_status",
+    "frontotemporal_dementia_status": "FTD_status",
+    "tauopathy_status": "Tauopathy_status",
+    "vascular_disease_status": "Vascular_status",
+    "atherosclerotic_cardiovascular_disease_status": "ASCVD_status",
+    "schizophrenia_status": "Schizophrenia",
+    "bipolar_disorder_status": "Bipolar_Disorder",
+    "parkinson_disease_status": "Parkinson_disease",
+    "tardive_dyskinesia_status": "Tardive_dyskinesia",
+}
+
 
 def prepare_cells(source, root):
     del root
     prepared = canonical(source, "fullard26", {
-        "study_celltype": {"source": "subclass"},
+        "study_celltype": {"source": "subtype"},
         "sample": {"source": "donor_id"},
         "subject": {"source": "donor_id"},
         "sex": {"source": "sex", "lower": True},
@@ -19,11 +32,11 @@ def prepare_cells(source, root):
         "ethnicity_fine": {"source": "self_reported_ethnicity", "lower": True},
         "technology": {"source": "assay", "map": {"10x 3' v3": "10X3'v3"},
                        "default": "not_provided"},
-        "aligner": {"constant": "not_provided"},
+        "aligner": {"constant": "STARsolo"},
         "genome": {"constant": "not_provided"},
         "demultiplexing": {"constant": "not_provided"},
         "frozen": {"constant": "not_provided"},
-        "include_intronic": {"constant": "not_provided"},
+        "include_intronic": {"constant": "yes"},
         "smoking_status": {"constant": "not_provided"},
         "disease_status": {"constant": "not_provided"},
         "study_site": {"source": "Source", "prefix": "fullard26_"},
@@ -31,13 +44,12 @@ def prepare_cells(source, root):
         "batch_single_cell": {"constant": "not_provided"},
     })
     stages = source["development_stage"].astype("string")
+    prepared["diagnosis_summary"] = source["disease"].astype("string").fillna("not_provided")
     years = pd.to_numeric(stages.str.extract(r"^(\d+)-year-old stage$", expand=False), errors="coerce")
     months = pd.to_numeric(stages.str.extract(r"^(\d+)-month-old stage$", expand=False), errors="coerce")
     prepared["age"] = years.astype("Float64").fillna(months.astype("Float64") / 12).astype(float)
-    prepared["fullard_genetic_ancestry"] = source["genetic_ancestry"].astype("string").fillna("not_provided")
-    # Keep source diagnosis fields in harmonized observations for future modeling.
-    for name in ("AD_status", "DLBD_status", "FTD_status", "Tauopathy_status", "Vascular_status",
-                 "ASCVD_status", "Schizophrenia", "Bipolar_Disorder", "Parkinson_disease",
-                 "Tardive_dyskinesia"):
-        prepared[f"fullard_{name}"] = source[name].astype("string").fillna("not_provided")
+    prepared["genetic_ancestry"] = source["genetic_ancestry"].astype("string").fillna("not_provided")
+    # Keep the source's structured evaluation fields under shared, descriptive names.
+    for target, source_name in _DIAGNOSIS_STATUS_FIELDS.items():
+        prepared[target] = source[source_name].astype("string").fillna("not_provided")
     return prepared

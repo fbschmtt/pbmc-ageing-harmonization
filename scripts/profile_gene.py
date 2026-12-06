@@ -1640,13 +1640,11 @@ def main() -> None:
         "--cell-type", required=True, help="Configured cell-type label or unique slug"
     )
     parser.add_argument("--gene", help="Exact gene identifier in the pseudobulk object")
-    blood_merge = Path("output/harmonization/merged/blood_pseudobulk_merged.h5ad")
-    legacy_blood_merge = Path("output/harmonization/merged/pseudobulk_merged.h5ad")
-    default_input = (
-        blood_merge if blood_merge.exists() or not legacy_blood_merge.exists()
-        else legacy_blood_merge
-    )
-    parser.add_argument("--input", type=Path, default=default_input)
+    # Rendering consumes the already-prepared files in --output-dir and does
+    # not need the pseudobulk input. Keep input optional at parse time so the
+    # workflow's render-only stage can use the same CLI; validate it for every
+    # stage that reads expression data below.
+    parser.add_argument("--input", type=Path)
     parser.add_argument("--config", type=Path, default=Path("config/pipeline.json"))
     parser.add_argument("--output-dir", type=Path, default=Path("output/analysis/per_gene"))
     parser.add_argument(
@@ -1668,6 +1666,8 @@ def main() -> None:
         ))
         return
     if args.prepare_model:
+        if args.input is None:
+            parser.error("--input is required with --prepare-model")
         print(prepare_profile_model(
             input_path=args.input, config_path=args.config, cell_type=args.cell_type,
             output_dir=args.output_dir, cpus=args.cpus,
@@ -1675,6 +1675,8 @@ def main() -> None:
         return
     if not args.gene:
         parser.error("--gene is required unless --prepare-model is used")
+    if args.input is None:
+        parser.error("--input is required unless --render-only is used")
     report = _fit_profile(
         input_path=args.input, config_path=args.config, cell_type=args.cell_type,
         gene=args.gene, output_dir=args.output_dir, cpus=args.cpus,

@@ -82,10 +82,6 @@ def pseudobulk_study(
     if not sparse.issparse(counts):
         counts = sparse.csr_matrix(counts)
     metadata_columns = list(obs_schema["pseudobulk_metadata"])
-    metadata_columns.extend(
-        column for column in adata.obs.columns
-        if column.startswith(("fullard_", "catching_")) and column not in metadata_columns
-    )
     missing_metadata = set(metadata_columns) - set(adata.obs.columns)
     if missing_metadata:
         raise ValueError(

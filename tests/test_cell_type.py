@@ -44,7 +44,8 @@ def test_split_cell_types_writes_raw_count_partitions_without_global_embedding(t
     source_path = tmp_path / "merged.h5ad"
     source.write_h5ad(source_path)
 
-    document = split_cell_types(source_path, tmp_path / "cells", tmp_path / "cell_types.json", PIPELINE)
+    document = split_cell_types(source_path, tmp_path / "cells", tmp_path / "cell_types.json", PIPELINE,
+                                tissue="blood")
 
     assert [(item["cell_type"], item["slug"], item["n_cells"]) for item in document["cell_types"]] == [
         ("Memory B cell", "blood-memory-b-cell", 2), ("Naive CD4 T cell", "blood-naive-cd4-t-cell", 1)
@@ -123,7 +124,7 @@ def test_analysis_marks_small_cell_type_without_attempting_an_embedding(tmp_path
         },
     }
 
-    report = analyse_cell_type(input_path, tmp_path / "analysis", pipeline)
+    report = analyse_cell_type(input_path, tmp_path / "analysis", pipeline, tissue="blood")
 
     assert report["status"] == "insufficient_cells"
     assert ad.read_h5ad(tmp_path / "analysis" / "analysis.h5ad").n_obs == 3
@@ -225,8 +226,8 @@ def test_analysis_uses_harmony_for_local_neighbors_but_keeps_native_pcs(tmp_path
     primitive.write_h5ad(input_path)
     observed = {}
 
-    def fake_harmony(adata, key, *, basis, adjusted_basis, random_state):
-        observed.update({"key": key, "basis": basis, "adjusted_basis": adjusted_basis})
+    def fake_harmony(adata, key, *, basis, adjusted_basis, random_state, **kwargs):
+        observed.update({"key": key, "basis": basis, "adjusted_basis": adjusted_basis, **kwargs})
         adata.obsm[adjusted_basis] = adata.obsm[basis].copy()
         return {"method": "harmony", "implementation": "harmonypy"}
 
@@ -245,6 +246,7 @@ def test_analysis_uses_harmony_for_local_neighbors_but_keeps_native_pcs(tmp_path
             "output_compression": "gzip", "target_sum": 10_000,
             "hvg": {"min_mean": 0.0125, "min_disp": 0.5},
             "exclude_vdj_regex": "^$", "neighbors": {"n_neighbors": 10, "n_pcs": 5},
+            "harmony": {"epsilon_harmony": 0.0001, "max_iter_harmony": 20},
             "random_seed": 42,
         },
         "cell_type_analysis": {
@@ -254,11 +256,14 @@ def test_analysis_uses_harmony_for_local_neighbors_but_keeps_native_pcs(tmp_path
         },
     }
 
-    report = analyse_cell_type(input_path, tmp_path / "analysis", pipeline)
+    report = analyse_cell_type(input_path, tmp_path / "analysis", pipeline, tissue="blood")
     analysed = ad.read_h5ad(tmp_path / "analysis" / "analysis.h5ad")
 
     assert report["status"] == "complete"
-    assert observed == {"key": "study", "basis": "X_pca", "adjusted_basis": "X_pca_harmony"}
+    assert observed == {
+        "key": "study", "basis": "X_pca", "adjusted_basis": "X_pca_harmony",
+        "epsilon_harmony": 0.0001, "max_iter_harmony": 20,
+    }
     assert {"X_pca", "X_pca_harmony", "X_umap"}.issubset(analysed.obsm)
     assert analysed.varm["PCs"].shape == (12, 5)
     assert analysed.var["used_for_local_pca"].all()

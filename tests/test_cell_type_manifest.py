@@ -31,6 +31,7 @@ def test_cell_type_manifest_validates_and_records_every_report(tmp_path):
     document = write_cell_type_manifest(
         input_path=input_path, config_path=config_path, model_paths=[model_path],
         report_dirs=[report_dir], output_path=tmp_path / "manifest.json",
+        tissue="blood",
     )
 
     assert document["analysis_specification"]["analysis_version"] == 1
@@ -66,6 +67,7 @@ def test_cell_type_manifest_rejects_incomplete_report_directory(tmp_path):
         write_cell_type_manifest(
             input_path=input_path, config_path=config_path, model_paths=[model_path],
             report_dirs=[report_dir], output_path=tmp_path / "manifest.json",
+            tissue="blood",
         )
 
 
@@ -81,7 +83,8 @@ def manifest_run(tmp_path):
         {"slug": "naive-cd4-t-cell", "cell_type": "Naive CD4 T cell"},
     ]}))
     return {"input_path": input_path, "config_path": config, "model_paths": [], "report_dirs": [],
-            "output_path": tmp_path / "manifest.json", "split_manifest_path": split}
+            "output_path": tmp_path / "manifest.json", "split_manifest_path": split,
+            "tissue": "blood"}
 
 
 @pytest.mark.parametrize("selected", [["typo"], ["cd14-monocyte", "typo"], [""]])

@@ -381,14 +381,14 @@ def load_analysis_configuration(
     if not isinstance(pipeline, dict) or pipeline.get("schema_version") != 1:
         raise ConfigurationError("Only configuration schema_version 1 is supported")
     _validate_tissue_settings(pipeline.get("tissues"))
-    default_tissue = pipeline.get("default_tissue")
-    if default_tissue is not None and default_tissue not in pipeline["tissues"]:
-        raise ConfigurationError(f"default_tissue must name a configured tissue: {default_tissue!r}")
     for section in sections:
         if section == "cell_type_analysis":
             _validate_cell_type_analysis(_configuration_object(pipeline, section))
         elif section == "differential_expression":
-            _validate_differential_expression(_configuration_object(pipeline, section))
+            _validate_differential_expression(
+                _configuration_object(pipeline, section),
+                tissue_names=set(pipeline["tissues"]),
+            )
         elif section == "age_clock":
             spec = _configuration_object(pipeline, "differential_expression")
             _validate_sample_inclusion(spec)
@@ -409,6 +409,22 @@ def _validate_analysis_processing(processing: dict) -> None:
     ):
         raise ConfigurationError("processing.target_sum must be a finite positive number")
     _configuration_object(processing, "hvg", "processing")
+    harmony = _configuration_object(processing, "harmony", "processing")
+    epsilon_harmony = harmony.get("epsilon_harmony")
+    if (
+        not isinstance(epsilon_harmony, (int, float))
+        or isinstance(epsilon_harmony, bool)
+        or not math.isfinite(epsilon_harmony)
+        or epsilon_harmony <= 0
+    ):
+        raise ConfigurationError("processing.harmony.epsilon_harmony must be a finite positive number")
+    max_iter_harmony = harmony.get("max_iter_harmony")
+    if (
+        not isinstance(max_iter_harmony, int)
+        or isinstance(max_iter_harmony, bool)
+        or max_iter_harmony < 1
+    ):
+        raise ConfigurationError("processing.harmony.max_iter_harmony must be a positive integer")
     expression = processing.get("exclude_vdj_regex")
     if not isinstance(expression, str):
         raise ConfigurationError("processing.exclude_vdj_regex must be a regular expression string")
@@ -518,6 +534,7 @@ def _validate_cell_type_analysis(cell_type_analysis: dict) -> None:
 
 def _validate_differential_expression(
     differential_expression: dict, *, study_ids: set[str] | None = None,
+    tissue_names: set[str] | None = None,
 ) -> None:
     _validate_sample_inclusion(differential_expression, study_ids=study_ids)
     if differential_expression.get("method") != "pydeseq2":
@@ -596,18 +613,33 @@ def _validate_differential_expression(
             "differential_expression.age_trajectory reference bin must start at the "
             "minimum included age and align with bin_width_years"
         )
-    optional_covariates = differential_expression.get(
-        "optional_covariates", ["bmi", "cmv", "smoking_status"]
+    optional_covariates = differential_expression.get("optional_covariates_by_tissue")
+    if not isinstance(optional_covariates, dict):
+        raise ConfigurationError(
+            "differential_expression.optional_covariates_by_tissue must be an object"
+        )
+    expected_tissues = tissue_names if tissue_names is not None else set(optional_covariates)
+    if set(optional_covariates) != expected_tissues:
+        raise ConfigurationError(
+            "differential_expression.optional_covariates_by_tissue must define every configured tissue"
+        )
+    for tissue, values in optional_covariates.items():
+        if (not isinstance(values, list) or not all(isinstance(value, str) for value in values)
+                or len(values) != len(set(values))):
+            raise ConfigurationError(
+                f"differential_expression.optional_covariates_by_tissue.{tissue} must be a unique string list"
+            )
+    minimum_covariate_coverage = differential_expression.get(
+        "optional_covariate_minimum_coverage"
     )
     if (
-        not isinstance(optional_covariates, list)
-        or not all(isinstance(value, str) for value in optional_covariates)
-        or len(optional_covariates) != len(set(optional_covariates))
-        or not set(optional_covariates).issubset({"bmi", "cmv", "smoking_status"})
+        not isinstance(minimum_covariate_coverage, (int, float))
+        or isinstance(minimum_covariate_coverage, bool)
+        or not math.isfinite(minimum_covariate_coverage)
+        or not 0 < minimum_covariate_coverage <= 1
     ):
         raise ConfigurationError(
-            "differential_expression.optional_covariates must be a unique list "
-            "containing only 'bmi', 'cmv', and/or 'smoking_status'"
+            "differential_expression.optional_covariate_minimum_coverage must be in (0, 1]"
         )
     developmental_comparison = differential_expression.get("developmental_adult_comparison")
     if not isinstance(developmental_comparison, dict):
@@ -879,9 +911,6 @@ def validate_configuration(
                 f"cell_type_analysis.{mapping_name} mapping"
             )
     configured_tissues = set(pipeline["tissues"])
-    default_tissue = pipeline.get("default_tissue")
-    if default_tissue is not None and default_tissue not in configured_tissues:
-        raise ConfigurationError(f"default_tissue must name a configured tissue: {default_tissue!r}")
     study_tissues = {study.get("tissue") for study in studies.get("studies", {}).values()}
     if not study_tissues.issubset(configured_tissues):
         raise ConfigurationError(
@@ -909,6 +938,7 @@ def validate_configuration(
         _validate_differential_expression(
             _configuration_object(pipeline, "differential_expression"),
             study_ids=set(studies["studies"]),
+            tissue_names=set(pipeline["tissues"]),
         )
 
     for study_id, study in studies["studies"].items():

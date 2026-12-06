@@ -9,7 +9,8 @@ include { CELL_TYPE_ANALYSIS } from '../../workflows/cell_type_analysis'
 workflow {
     def root = file(params.project_dir)
     def fixture_file = file("${projectDir}/fixtures/pseudobulk.txt", checkIfExists: true)
-    def fixture = channel.value(fixture_file)
+    // Include a brain input to verify that mixed-tissue clock runs select blood.
+    def fixture = channel.of(tuple('blood', fixture_file), tuple('brain', fixture_file))
     def blood_fixture = channel.value(tuple('blood', fixture_file))
     def config = channel.value(file(root.resolve('config/pipeline.json'), checkIfExists: true))
     DIFFERENTIAL_EXPRESSION(

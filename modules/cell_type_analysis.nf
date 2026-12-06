@@ -65,13 +65,12 @@ process ANALYSE_CELL_TYPE {
 
 workflow ANALYSE_EXISTING_CELL_TYPE_SPLITS {
     take:
-    primitives
+    primitives // (tissue, slug, primitive)
     pipeline_config
-    tissue
-    split_by
+    tissue_specs // (tissue, split_by)
 
     main:
-    def inputs = primitives.map { slug, primitive -> tuple(tissue, slug, primitive, split_by) }
+    def inputs = primitives.join(tissue_specs, by: 0)
         .combine(pipeline_config)
         .map { current_tissue, slug, primitive, current_split_by, config ->
             tuple(current_tissue, slug, primitive, current_split_by, config)
@@ -79,19 +78,18 @@ workflow ANALYSE_EXISTING_CELL_TYPE_SPLITS {
     ANALYSE_CELL_TYPE(inputs)
 
     emit:
-    primitives.join(ANALYSE_CELL_TYPE.out.analysis.map { _tissue, slug, directory -> tuple(slug, directory) })
+    primitives.join(ANALYSE_CELL_TYPE.out.analysis.map { tissue, slug, directory -> tuple(tissue, slug, directory) }, by: [0, 1])
 }
 
 workflow RENDER_CELL_TYPE_REPORTS {
     take:
-    report_inputs
+    report_inputs // (tissue, slug, primitive, analysis files, has DE, DE input)
     pipeline_config
     report_template
-    tissue
 
     main:
     def inputs = report_inputs.combine(pipeline_config).combine(report_template)
-        .map { slug, primitive, analysis_files, has_merged_de, merged_de_input, config, template ->
+        .map { tissue, slug, primitive, analysis_files, has_merged_de, merged_de_input, config, template ->
             tuple(tissue, slug, primitive, analysis_files, has_merged_de, merged_de_input, config, template)
         }
     RENDER_CELL_TYPE_REPORT(inputs)

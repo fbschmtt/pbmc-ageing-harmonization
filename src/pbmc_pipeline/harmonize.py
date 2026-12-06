@@ -42,6 +42,8 @@ def _harmony_integrate(
     basis: str,
     adjusted_basis: str,
     random_state: int,
+    epsilon_harmony: float = 1e-4,
+    max_iter_harmony: int = 20,
 ) -> dict[str, object]:
     """Run the Harmony2 backend and retain corrected PCs in AnnData.
 
@@ -63,6 +65,8 @@ def _harmony_integrate(
             batch_key,
             random_state=random_state,
             sigma=np.full(nclust, 0.1, dtype=np.float64),
+            epsilon_harmony=epsilon_harmony,
+            max_iter_harmony=max_iter_harmony,
             verbose=True,
         ).Z_corr
     )
@@ -76,6 +80,8 @@ def _harmony_integrate(
         "method": "harmony",
         "implementation": "harmonypy",
         "implementation_version": version("harmonypy"),
+        "epsilon_harmony": epsilon_harmony,
+        "max_iter_harmony": max_iter_harmony,
     }
 
 
@@ -588,6 +594,7 @@ def _compute_embedding(
             basis="X_pca",
             adjusted_basis=harmony_basis,
             random_state=pipeline["processing"]["random_seed"],
+            **pipeline["processing"].get("harmony", {}),
         )
         neighbor_rep = harmony_basis
         _log_step(study_id, "harmony_integrate", started, batch_key=batch_key, basis=harmony_basis)

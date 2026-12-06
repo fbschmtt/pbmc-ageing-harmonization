@@ -264,15 +264,19 @@ def test_brain_pseudobulk_preserves_reference_labels_and_diagnoses(tmp_path):
     source = tmp_path / 'brain.h5ad'
     rows = [
         {'sample': 's1', 'subject': 'd1', 'sex': 'female', 'age': 70.0, 'tissue': 'brain',
-         'harmonized_celltype': 'Micro', 'fullard_AD_status': 'Yes'},
+         'harmonized_celltype': 'Micro', 'alzheimer_disease_status': 'Yes'},
         {'sample': 's1', 'subject': 'd1', 'sex': 'female', 'age': 70.0, 'tissue': 'brain',
-         'harmonized_celltype': 'Micro', 'fullard_AD_status': 'Yes'},
+         'harmonized_celltype': 'Micro', 'alzheimer_disease_status': 'Yes'},
     ]
     _study(source, 'fullard26', ['A', 'B'], rows)
     output = tmp_path / 'brain.pb.h5ad'
-    pseudobulk_study(source, output, tmp_path / 'brain.pb.json', PIPELINE, OBS_SCHEMA)
+    brain_schema = {
+        **OBS_SCHEMA,
+        "pseudobulk_metadata": [*OBS_SCHEMA["pseudobulk_metadata"], "alzheimer_disease_status"],
+    }
+    pseudobulk_study(source, output, tmp_path / 'brain.pb.json', PIPELINE, brain_schema)
     data = ad.read_h5ad(output)
     assert data.obs.loc['fullard26::s1::Micro', 'n_cells'] == 2
-    assert data.obs.loc['fullard26::s1::Micro', 'fullard_AD_status'] == 'Yes'
+    assert data.obs.loc['fullard26::s1::Micro', 'alzheimer_disease_status'] == 'Yes'
     assert 'aifi_l2_majority' not in data.obs
     assert list(data.uns['pseudobulk']['groupby']) == ['sample', 'harmonized_celltype']

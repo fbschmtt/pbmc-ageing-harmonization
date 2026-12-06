@@ -46,6 +46,10 @@ type-specific fit failure is recorded in
 successful types are still reported. The Nextflow run continues and its summary
 records `partial`; strict verification rejects partial runs after completion.
 Fitting, per-type reporting, and cross-type aggregation are separate tasks.
+Age-clock models are currently fitted on blood pseudobulk inputs only. If the
+available inputs include both blood and brain, the workflow uses blood and
+ignores brain; a brain-only run stops before fitting. Clocks are not pooled
+across tissues. Blood clock inputs also need at least three studies.
 
 Defaults to holding out `nehar_belaid26,perez22`; these relatively small studies retain as
 much training data as possible while spanning a broad validation age range. Override with

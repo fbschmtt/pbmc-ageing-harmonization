@@ -7,6 +7,7 @@ workflow {
     def root = file(params.project_dir)
     def fixture = file("${projectDir}/fixtures/pseudobulk.txt", checkIfExists: true)
     def model = file("${projectDir}/fixtures/model.txt", checkIfExists: true)
+    def deResult = file("${projectDir}/fixtures/de_result", checkIfExists: true)
     def pipeline = file(root.resolve('config/pipeline.json'), checkIfExists: true)
     def inputs = channel.of(
         tuple('blood', fixture),
@@ -27,6 +28,7 @@ workflow {
         channel.value(file(root.resolve('reports/cell_type_report.py'), checkIfExists: true)),
         specs,
         models,
-        channel.of(tuple('blood', [], []), tuple('brain', [], [])),
+        // Exercise both a matched per-type DE row and an unmatched tissue.
+        channel.of(tuple('blood', 'test-type', deResult)),
     )
 }

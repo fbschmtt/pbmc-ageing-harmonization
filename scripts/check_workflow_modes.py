@@ -30,6 +30,10 @@ def prepare_project(project: Path) -> None:
     (project / settings['studies_config']).write_text(json.dumps({
         'studies': {'fixture': {'input': 'input.h5ad', 'tissue': 'blood', 'annotation': {'method': 'existing'}}},
     }))
+    merged = project / 'harmonization' / 'merged'
+    merged.mkdir(parents=True)
+    (merged / 'blood_single_cell_merged.h5ad').write_text('preview placeholder')
+    (merged / 'blood_pseudobulk_merged.h5ad').write_text('preview placeholder')
 
 
 def check_modes(nextflow: str) -> None:
@@ -37,8 +41,6 @@ def check_modes(nextflow: str) -> None:
     directory = Path(tempfile.mkdtemp(prefix='workflow-modes.', dir=ROOT / 'output/tests'))
     project = directory / 'project'
     prepare_project(project)
-    inputs = ['--merged_input', str(project / 'merged.h5ad'),
-              '--pseudobulk_input', str(project / 'pseudobulk.h5ad')]
     cases = [
         ('default', [], {'CORE', 'DIFFERENTIAL_EXPRESSION', 'TOP_GENE_PROFILES', 'CELL_TYPE_ANALYSIS', 'INTEGRATION_BENCHMARK'}, True),
         ('full', ['--mode', 'full', '--run_clocks', 'false'], {'CORE', 'DIFFERENTIAL_EXPRESSION', 'TOP_GENE_PROFILES', 'CELL_TYPE_ANALYSIS', 'INTEGRATION_BENCHMARK'}, True),
@@ -46,9 +48,9 @@ def check_modes(nextflow: str) -> None:
          {'CORE', 'DIFFERENTIAL_EXPRESSION', 'TOP_GENE_PROFILES', 'CELL_TYPE_ANALYSIS', 'AGE_CLOCKS'}, True),
         ('harmonization', ['--mode', 'harmonization', '--run_benchmark', '--run_clocks', '--merge_single_cell', 'false'], {'CORE'}, False),
         ('harmonization-merge', ['--mode', 'harmonization', '--merge_single_cell'], {'CORE'}, True),
-        ('analysis', ['--mode', 'analysis', *inputs],
+        ('analysis', ['--mode', 'analysis'],
          {'DIFFERENTIAL_EXPRESSION', 'TOP_GENE_PROFILES', 'CELL_TYPE_ANALYSIS'}, False),
-        ('analysis-benchmark', ['--mode', 'analysis', *inputs, '--run_benchmark'],
+        ('analysis-benchmark', ['--mode', 'analysis', '--run_benchmark'],
          {'DIFFERENTIAL_EXPRESSION', 'TOP_GENE_PROFILES', 'CELL_TYPE_ANALYSIS', 'INTEGRATION_BENCHMARK'}, False),
     ]
     environment = {**os.environ, 'NXF_OFFLINE': 'true'}
@@ -59,12 +61,12 @@ def check_modes(nextflow: str) -> None:
         command = [*shlex.split(nextflow), '-log', str(case / 'nextflow.log'), 'run', 'main.nf',
                    '-profile', 'standard', '-preview', '-ansi-log', 'false',
                    '-with-dag', str(case / 'graph.dot'), '-work-dir', str(case / 'work'),
-                   '--outdir', str(case / 'published'), '--project_dir', str(project),
+                   '--outdir', str(project), '--project_dir', str(project),
                    '--studies', 'fixture', *arguments]
         result = subprocess.run(command, cwd=ROOT, env=environment, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
         (case / 'console.log').write_text(result.stdout)
-        if list(case.rglob('.command.sh')) or (case / 'published').exists():
+        if list(case.rglob('.command.sh')):
             raise RuntimeError(f'{name}: preview dispatched tasks or published outputs')
         return case, result
 
@@ -85,14 +87,21 @@ def check_modes(nextflow: str) -> None:
         ('zero-profiles', ['--top_age_gene_count', '0'], 'must be a positive integer'),
         ('invalid-profiles', ['--top_age_gene_count', 'typo'], 'must be a positive integer'),
         ('invalid-benchmark', ['--run_benchmark', 'maybe'], '--run_benchmark must be true or false'),
-        ('missing-inputs', ['--mode', 'analysis'], 'requires both --merged_input and --pseudobulk_input'),
-        ('missing-pseudobulk', ['--mode', 'analysis', *inputs[:2]], 'requires both --merged_input and --pseudobulk_input'),
-        ('missing-file', ['--mode', 'analysis', *inputs, '--merged_input', str(project / 'absent.h5ad')], 'No such file or directory'),
     ]:
         _, result = invoke(name, arguments)
         if result.returncode == 0 or message not in result.stdout:
             raise RuntimeError(f'{name}: expected preflight rejection {message!r}\n{result.stdout}')
         print(f'Passed mode preflight rejection: {name}', flush=True)
+    case = directory / 'missing-merges'
+    case.mkdir()
+    command = [*shlex.split(nextflow), '-log', str(case / 'nextflow.log'), 'run', 'main.nf',
+               '-profile', 'standard', '-preview', '-ansi-log', 'false',
+               '-work-dir', str(case / 'work'), '--outdir', str(case / 'empty-output'),
+               '--project_dir', str(project), '--mode', 'analysis']
+    result = subprocess.run(command, cwd=ROOT, env=environment, text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+    if result.returncode == 0 or 'No single_cell_merged.h5ad merges found' not in result.stdout:
+        raise RuntimeError(f'missing-merges: expected merge discovery failure\n{result.stdout}')
     print(f'Workflow mode logs and graphs: {directory}')
 
 

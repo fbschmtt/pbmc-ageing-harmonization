@@ -43,16 +43,12 @@ def main() -> None:
     args = parser.parse_args()
     require_complete(args.outdir)
     pipeline_config = Path(__file__).resolve().parents[1] / 'config' / 'pipeline.json'
-    pipeline = json.loads(pipeline_config.read_text())
-    default_tissue = str(pipeline['default_tissue'])
     benchmark_tissues = selected_benchmark_tissues(args.outdir, pipeline_config)
     if benchmark_tissues:
         benchmark_check = [
             sys.executable, 'scripts/check_integration_benchmark.py',
             '--outdir', str(args.outdir),
         ]
-        for tissue in benchmark_tissues:
-            benchmark_check.extend(['--tissue', tissue])
         subprocess.run(benchmark_check, check=True)
     else:
         print('No selected tissue has an integration benchmark configured.')
@@ -64,13 +60,11 @@ def main() -> None:
     for manifest_path in manifests:
         manifest = json.loads(manifest_path.read_text())
         tissue = str(manifest.get('tissue') or manifest_path.stem.removeprefix('cell_type_manifest_'))
-        check_cell_types(
-            args.outdir,
-            cell_types=args.cell_types if tissue == default_tissue else '',
-            tissue=tissue,
-        )
-    check_reports(args.outdir)
-    check_profile(args.outdir / f'analysis/per_gene/{default_tissue}-cd14-monocyte/synth-age-marker-1',
+        tissue_selection = [slug for slug in args.cell_types.split(',')
+                            if slug.strip().startswith(f'{tissue}-')]
+        check_cell_types(args.outdir, cell_types=','.join(tissue_selection), tissue=tissue)
+    check_reports(args.outdir, tissue='blood')
+    check_profile(args.outdir / 'analysis/per_gene/blood-cd14-monocyte/synth-age-marker-1',
                   'SYNTH_AGE_MARKER_1')
     print('Composed workflow integration checks passed.')
 

@@ -9,9 +9,12 @@ from pbmc_pipeline.trajectory_report import generate_trajectory_report
 
 
 def render(outdir: Path, project_root: Path) -> Path:
+    # This report is the fixed blood synthetic fixture used by run-all-test.
+    tissue = 'blood'
     pipeline_path = project_root / 'config/pipeline.json'
     pipeline = json.loads(pipeline_path.read_text())
-    tissue = str(pipeline.get('default_tissue', 'blood'))
+    if tissue not in pipeline.get('tissues', {}):
+        raise ValueError(f'Unknown tissue {tissue!r}; configured tissues: {sorted(pipeline.get("tissues", {}))}')
     combined_root = 'combined' if tissue == 'blood' else f'{tissue}/combined'
     combined_dir = outdir / 'analysis' / combined_root / 'differential_expression'
     manifest_path = combined_dir / 'differential_expression.json'
@@ -36,7 +39,6 @@ def render(outdir: Path, project_root: Path) -> Path:
         config_path=pipeline_path,
         template_path=project_root / 'reports/trajectory_analysis_report.py',
         project_root=project_root,
-        tissue=tissue,
     )
 
 

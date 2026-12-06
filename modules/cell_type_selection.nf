@@ -17,6 +17,18 @@ def namespaceCellTypeSelection(tissue, selected) {
     return selected.collect { slug -> slug.startsWith(prefix) ? slug : "${prefix}${slug}" }
 }
 
+def selectCellTypesAcrossTissues(entries, selected) {
+    if (!selected) return [entries: entries]
+    def chosen = entries.findAll { entry -> selected.any { requested ->
+        entry[0].toString() == requested || entry[0].toString().endsWith("-${requested}")
+    } }
+    def missing = selected.findAll { requested -> !chosen.any { entry ->
+        entry[0].toString() == requested || entry[0].toString().endsWith("-${requested}")
+    } }
+    if (missing) return [error: "Requested cell types are absent from available inputs: ${missing.sort()}"]
+    [entries: chosen]
+}
+
 // Let channel operators raise errors directly so Nextflow prints the useful message.
 def selectCellTypes(entries, selected, boolean allowEmpty = false) {
     def slugs = entries.collect { entry -> entry[0].toString() }

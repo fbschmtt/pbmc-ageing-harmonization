@@ -49,7 +49,7 @@ verify: lint test-unit workflow-lint docs-check site-test site-test-browser run-
 
 .PHONY: check-workflow-inventory
 
-WORKFLOW_INVENTORY_CHECK = python3 -m scripts.check_workflow_inventory --outdir "$(OUTDIR)" --mode "$(or $(PIPELINE_MODE),full)" --cell-types "$(VERIFY_CELL_TYPES)" --clock-cell-type "$(CELL_TYPE)"
+WORKFLOW_INVENTORY_CHECK = python3 -m scripts.check_workflow_inventory --outdir "$(OUTDIR)" --mode "$(or $(PIPELINE_MODE),full)" --cell-types "$(VERIFY_CELL_TYPES)" --clock-cell-type "$(CELL_TYPE)" --studies "$(STUDIES)"
 check-workflow-inventory: OUTDIR = output/test
 check-workflow-inventory: ## Validate current composed test tasks and every selected gene profile without rerunning science
 	$(WORKFLOW_INVENTORY_CHECK)

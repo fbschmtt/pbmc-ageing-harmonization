@@ -6,7 +6,12 @@ import pandas as pd
 import statsmodels.api as sm
 
 from .config import AgeTrajectorySettings
-from .covariates import categorical_levels, normalize_cmv_status, normalize_smoking_status
+from .covariates import (
+    categorical_levels,
+    normalize_cmv_status,
+    normalize_smoking_status,
+    select_covariates,
+)
 
 _UNKNOWN = {"", "not_provided", "heterogeneous during bulk", "unknown", "nan", "none"}
 _COLUMNS = [
@@ -19,11 +24,16 @@ _COLUMNS = [
 def fit_fraction_age_bins(
     abundance: pd.DataFrame, *, settings: AgeTrajectorySettings,
     min_denominator_cells: int, minimum_samples_per_bin: int,
+    candidate_covariates: list[str],
+    selected_optional_covariates_by_study: dict[str, list[str]],
+    optional_covariate_selection_by_study: dict[str, list[dict]],
+    minimum_covariate_coverage: float,
 ) -> tuple[pd.DataFrame, list[dict]]:
     """Fit separate adult OLS fraction models and align each reference bin to zero.
 
-    A row is one study/sample, including zero counts. Each model uses all
-    covariates with 95% coverage and variation, and complete cases thereafter.
+    A row is one study/sample, including zero counts. Optional covariates reuse
+    the per-study DE decision; core terms use the shared coverage/variation
+    selector, with complete cases thereafter.
     Standard OLS intervals are pointwise, not adjusted across contrasts.
     """
     required = {"study", "sample", "age", "n_cells", "n_cells_in_sample",
@@ -50,7 +60,6 @@ def fit_fraction_age_bins(
     reference = f"{ref_start}-{ref_start + width}"
     df = df.loc[df["age"].ge(ref_start) & df["age"].lt(settings.strict_age_cutoff_exclusive)].copy()
     df["age_start"] = (np.floor(df["age"] / width) * width).astype(int)
-    candidates = ("study_site", "sex", "bmi", "cmv", "smoking_status")
     results: list[dict] = []
     statuses: list[dict] = []
     for denominator, denom_column in (
@@ -66,21 +75,29 @@ def fit_fraction_age_bins(
             if group.empty:
                 statuses.append({**status, "status": "skipped", "reason": "no eligible denominator"})
                 continue
-            selected = []
+            selected_core, core_decisions = select_covariates(
+                group,
+                candidate_covariates,
+                minimum_coverage=minimum_covariate_coverage,
+            )
+            selected_optional = selected_optional_covariates_by_study.get(str(study), [])
+            selected = [*selected_core, *[column for column in selected_optional if column in group]]
             valid_masks = {}
-            for column in candidates:
-                if column not in group:
-                    continue
-                if column == "bmi":
+            for column in selected:
+                if column in {"bmi", "pmi"}:
                     values = pd.to_numeric(group[column], errors="coerce")
                     valid = values.notna() & np.isfinite(values)
+                elif column == "cmv":
+                    values = normalize_cmv_status(group[column])
+                    valid = values.notna() & ~values.isin(_UNKNOWN)
+                elif column == "smoking_status":
+                    values = normalize_smoking_status(group[column])
+                    valid = values.notna()
                 else:
                     values = group[column].astype("string").str.strip().str.lower()
                     valid = values.notna() & ~values.isin(_UNKNOWN)
-                if valid.mean() >= 0.95 and values.loc[valid].nunique() >= 2:
-                    selected.append(column)
-                    valid_masks[column] = valid
-                    group[column] = values
+                valid_masks[column] = valid
+                group[column] = values
             for column in selected:
                 group = group.loc[valid_masks[column]].copy()
             counts = group["age_start"].value_counts().to_dict()
@@ -88,8 +105,15 @@ def fit_fraction_age_bins(
                             if count >= minimum_samples_per_bin)
             support = {f"{int(start)}-{int(start) + width}": int(count)
                        for start, count in sorted(counts.items())}
-            status.update({"bin_counts": support, "covariates": selected,
-                           "minimum_samples_per_bin": minimum_samples_per_bin})
+            status.update({
+                "bin_counts": support,
+                "covariates": selected,
+                "minimum_samples_per_bin": minimum_samples_per_bin,
+                "core_covariate_selection": core_decisions,
+                "optional_covariate_selection": optional_covariate_selection_by_study.get(
+                    str(study), []
+                ),
+            })
             if ref_start not in starts or len(starts) < 2:
                 statuses.append({**status, "status": "skipped", "reason":
                                  "reference bin and at least one other bin must meet minimum support"})
@@ -99,7 +123,7 @@ def fit_fraction_age_bins(
             for start in starts[1:]:
                 pieces.append((group["age_start"] == start).astype(float).rename(f"age_bin_{start}"))
             for column in selected:
-                if column == "bmi":
+                if column in {"bmi", "pmi"}:
                     pieces.append(pd.to_numeric(group[column]).rename(column))
                 else:
                     values = group[column].astype("string")

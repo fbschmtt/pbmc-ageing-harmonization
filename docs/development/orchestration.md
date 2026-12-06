@@ -17,20 +17,21 @@ tasks, task caching, and publication. Python modules own the calculations.
 | `analysis` | `make run-analysis` | DE/diagnostics, top-gene profiles and cell-type analysis/reports from existing merges. |
 | `full` (default) | `make run-all` | Harmonization, downstream analyses and integration benchmarking. |
 
-Analysis mode requires both `--merged_input` and `--pseudobulk_input`.
-Make supplies their usual locations under `OUTDIR`; it checks that they exist
-and does not rebuild core processing. Full mode always creates the single-cell
+Analysis mode discovers the configured single-cell and pseudobulk merge files
+under `OUTDIR`; it does not rebuild core processing. Full mode always creates the single-cell
 merge required by its downstream branches, even when the optional merge is
 disabled in configuration. Harmonization mode retains the existing merge setting.
-Unknown modes and missing analysis inputs fail before task submission.
+For downstream targets, `STUDIES` determines which tissues to discover; there is
+no separate tissue selector. Unknown modes and missing analysis inputs fail
+before task submission.
 
 In full mode, DE receives the pseudobulk merge channel from core and fans out
-by tissue as each merge becomes available. `make run-de` runs the same DE
-workflow against existing merges; `TISSUES=all` selects configured tissues
-with an available merge, while an explicit list such as `TISSUES=brain` must
-have every requested merge. `TISSUE=brain` remains a compatibility alias.
-Make refreshes the combined cross-tissue report after DE when both tissue
-merges are present. That report waits for the selected DE run to finish; model
+by tissue as each merge becomes available. `make run-de` maps `STUDIES` through
+the study registry to determine tissues, then uses matching pseudobulk merges
+available under `OUTDIR`. Tissue identity is checked against configured merge
+prefixes.
+Make refreshes the combined cross-tissue report after DE when at least two
+tissue merges are present. That report waits for the selected DE run to finish; model
 fits across tissues do not depend on one another.
 
 ```mermaid
@@ -61,9 +62,6 @@ Analysis mode skips benchmarking by default; enable it with
 The corresponding Nextflow switches are `--run_benchmark true|false` and
 `--run_clocks true|false`.
 
-`main.nf --mode full` replaces the former `pipeline.nf` entry point;
-`main.nf --mode analysis` replaces `pipeline.nf --analysis_only`.
-
 The standalone `.nf` entry scripts use these same named workflows. They accept
 existing inputs for focused work; targeted report commands never acquire an
 implicit prerequisite on the core workflow. Production runs are resumable;
@@ -89,10 +87,6 @@ valid configuration, invalid analysis/clock settings and malformed core registri
 without fitting or notebook execution. CI's unit and main-workflow stub tests cover
 the validation rules and fatal dependency barrier separately.
 
-The staged configuration path changes with this addition, so the first run after
-migration can recompute tasks whose cache keys include that path. Configuration
-bytes, scientific settings and published result paths are preserved.
-
 ## Dependencies and caching
 
 Composed stages consume producer output channels. Gene ranking uses the current
@@ -108,15 +102,14 @@ fails the gene task rather than silently refitting. Per-type profile context is
 collected independently of cross-type DE reporting, so an aggregation failure
 does not prevent successful types from producing gene profiles.
 
-Clock fitting runs per cell type, followed by independent method/comparison
-reporting and a cross-type aggregation of this run's successful fits. Eligible
-skips remain explicit records. Clock publication is confined to `ageing_clock/`;
-it must not replace a whole cell-type directory shared with other analyses.
+Clock fitting uses the blood pseudobulk when blood and other tissues are both
+available; non-blood inputs are ignored, and a brain-only clock run fails before
+fitting. Fits run per cell type, followed by independent method/comparison
+reporting and cross-type aggregation of successful fits. Eligible skips remain
+explicit records. Clock publication is confined to `ageing_clock/` so it does
+not replace a cell-type directory shared with other analyses.
 
-Moving a process into a named workflow changes its task name and can invalidate
-old cache entries. The public focused entry points remain available, but the
-first run after this orchestration migration may recompute tasks. Keep Nextflow's
-cache and work directories for subsequent resumes. `make test-workflow CHECKS=resume`
+`make test-workflow CHECKS=resume`
 checks that two genes share one preparation task, identical runs reuse all tasks,
 and changing only the report template reruns rendering alone.
 

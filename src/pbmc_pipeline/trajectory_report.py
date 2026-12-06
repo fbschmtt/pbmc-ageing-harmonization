@@ -22,7 +22,6 @@ def generate_trajectory_report(
     config_path: Path,
     template_path: Path,
     project_root: Path,
-    tissue: str = "blood",
 ) -> Path:
     """Cluster shared-bin trajectories, then execute their HTML notebook."""
     differential_expression_dirs = (
@@ -34,6 +33,15 @@ def generate_trajectory_report(
         if not path.exists():
             raise FileNotFoundError(path)
     pipeline = load_analysis_configuration(config_path)
+    split_by_values = {
+        tissue_settings(pipeline, tissue)["cell_type_column"]
+        for tissue in pipeline["tissues"]
+    }
+    if len(split_by_values) != 1:
+        raise ValueError(
+            "Cross-tissue trajectory reports require the same configured cell-type column "
+            f"for every tissue; found {sorted(split_by_values)}"
+        )
     settings = AgeTrajectorySettings.from_mapping(
         pipeline["differential_expression"]["age_trajectory"]
     )
@@ -53,7 +61,7 @@ def generate_trajectory_report(
         settings,
         pseudobulk_path=pseudobulk_path,
         expression_atlas_settings=expression_atlas_settings,
-        split_by=tissue_settings(pipeline, tissue)["cell_type_column"],
+        split_by=next(iter(split_by_values)),
         l2_parent_l1=pipeline["cell_type_analysis"]["l2_parent_l1"],
     )
     return render_notebook(
@@ -71,7 +79,6 @@ def main() -> None:
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--template", type=Path, required=True)
     parser.add_argument("--project-root", type=Path, default=Path.cwd())
-    parser.add_argument("--tissue", default="blood")
     args = parser.parse_args()
     print(generate_trajectory_report(
         differential_expression_dir=[path.resolve() for path in args.differential_expression_dir],
@@ -80,7 +87,6 @@ def main() -> None:
         config_path=args.config.resolve(),
         template_path=args.template.resolve(),
         project_root=args.project_root.resolve(),
-        tissue=args.tissue,
     ))
 
 

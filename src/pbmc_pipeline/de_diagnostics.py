@@ -181,16 +181,33 @@ def _save_enrichment(run, directory: Path, prefix: str, **kwargs) -> dict:
     return status
 
 
-def _prepare_fraction_diagnostics(obs, directory, pipeline, cell_type, parent):
+def _prepare_fraction_diagnostics(obs, directory, pipeline, cell_type, parent, run_metadata):
     settings = AgeTrajectorySettings.from_mapping(
         pipeline["differential_expression"]["age_trajectory"]
     )
     abundance = pipeline["differential_expression"]["abundance"]
     minimum = abundance["min_fraction_denominator_cells"]
+    differential_expression = pipeline["differential_expression"]
+    optional_covariates_by_study = {
+        str(model["study"]): model.get("optional_covariates", [])
+        for model in run_metadata.get("models", [])
+        if model.get("model") == "per_study" and model.get("study") is not None
+    }
+    optional_selection_by_study = {
+        str(model["study"]): model.get("optional_covariate_selection", [])
+        for model in run_metadata.get("models", [])
+        if model.get("model") == "per_study" and model.get("study") is not None
+    }
     estimates, status = fit_fraction_age_bins(
         obs, settings=settings, min_denominator_cells=minimum,
         minimum_samples_per_bin=int(
-            pipeline["differential_expression"]["study_comparison_minimum_samples_per_bin"]
+            differential_expression["study_comparison_minimum_samples_per_bin"]
+        ),
+        candidate_covariates=["study_site", "sex"],
+        selected_optional_covariates_by_study=optional_covariates_by_study,
+        optional_covariate_selection_by_study=optional_selection_by_study,
+        minimum_covariate_coverage=float(
+            differential_expression["optional_covariate_minimum_coverage"]
         ),
     )
     estimates.insert(0, "cell_type", cell_type)
@@ -208,6 +225,11 @@ def _prepare_fraction_diagnostics(obs, directory, pipeline, cell_type, parent):
         fractions, adata, fraction_column=response,
         bootstrap_replicates=model_settings["binomial_bootstrap_replicates"],
         bootstrap_seed=model_settings["binomial_bootstrap_seed"],
+        candidate_covariates=["age", "sex"],
+        selected_optional_covariates_by_study=optional_covariates_by_study,
+        minimum_covariate_coverage=float(
+            differential_expression["optional_covariate_minimum_coverage"]
+        ),
     )
     for table in (coefficients, diagnostics):
         table.insert(0, "cell_type", cell_type)
@@ -344,7 +366,9 @@ def prepare_de_diagnostics(result_dir: Path, output_dir: Path, config_path: Path
     with tempfile.TemporaryDirectory(prefix=".de-diagnostics-", dir=output_dir.parent) as temporary:
         stage = Path(temporary)
         LOGGER.info("Preparing fraction diagnostics for %s", cell_type)
-        _prepare_fraction_diagnostics(obs, stage, pipeline, cell_type, str(parents[0]))
+        _prepare_fraction_diagnostics(
+            obs, stage, pipeline, cell_type, str(parents[0]), metadata,
+        )
         _prepare_merged_age_enrichment(result_dir, stage, metadata, manifest)
         LOGGER.info("Preparing trajectory diagnostics for %s", cell_type)
         fit = _prepare_trajectory_diagnostics(result_dir, stage, metadata, settings, cell_type)
@@ -509,15 +533,19 @@ def wgcna_covariate_associations(result, annotations):
     eigengenes = result.eigengenes.copy()
     metadata = annotations.drop_duplicates("sample_key").copy()
     data = eigengenes.merge(metadata, on="sample_key", how="inner", validate="one_to_one")
+    identifier_columns = {
+        "sample_key", "sample", "subject", "pseudobulk_id", "tissue",
+        "study_celltype", "harmonized_celltype", "residual_cluster", "umap_1", "umap_2",
+        "n_cells", "total_counts", "library_size", "detected_genes",
+    }
+    covariates = [column for column in metadata if column not in identifier_columns]
     continuous = [
-        column for column in ("age", "log10_total_counts", "bmi") if column in data
+        column for column in covariates
+        if pd.api.types.is_numeric_dtype(data[column]) and data[column].nunique(dropna=True) > 1
     ]
     categorical = [
-        column for column in (
-            "sex", "cmv", "smoking_status", "study", "study_site", "technology",
-            "batch_single_cell",
-            "include_intronic",
-        ) if column in data
+        column for column in covariates
+        if not pd.api.types.is_numeric_dtype(data[column]) and data[column].nunique(dropna=True) > 1
     ]
     rows = []
     eigengene_columns = [column for column in eigengenes if column.startswith("ME")]

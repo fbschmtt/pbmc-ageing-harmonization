@@ -1,6 +1,8 @@
 """Metadata mappings for the Catching prefrontal cortex dataset."""
 from __future__ import annotations
 
+import pandas as pd
+
 from .common import canonical
 
 
@@ -16,17 +18,22 @@ def prepare_cells(source, root):
         "cmv": {"constant": "not_provided"},
         "ethnicity": {"source": "Race", "lower": True},
         "ethnicity_fine": {"source": "Ethnicity", "lower": True},
-        "technology": {"constant": "not_provided"},
-        "aligner": {"constant": "not_provided"},
+        # Reported study-level assay; the supplied H5AD contains the RNA modality.
+        "technology": {"constant": "Single-nucleus Multiome (RNA + ATAC)"},
+        "aligner": {"constant": "Cell Ranger ARC 2.0.2"},
         "genome": {"constant": "not_provided"},
         "demultiplexing": {"constant": "not_provided"},
         "frozen": {"constant": "not_provided"},
-        "include_intronic": {"constant": "not_provided"},
+        # inferred: ARC 2.0 default mode counts intronic alignments.
+        "include_intronic": {"constant": "yes"},
         "smoking_status": {"constant": "not_provided"},
         "disease_status": {"constant": "not_provided"},
         "study_site": {"source": "Brain_bank", "prefix": "catching26_"},
         "country": {"constant": "not_provided"},
         "batch_single_cell": {"source": "batch", "prefix": "catching26_"},
     })
-    prepared["catching_ancestry"] = source["Ancestry"].astype("string").fillna("not_provided")
+    prepared["genetic_ancestry"] = source["Ancestry"].astype("string").fillna("not_provided")
+    prepared["pmi"] = pd.to_numeric(source["PMI"], errors="raise").astype("Float64")
+    prepared["cohort"] = source["cohort"].astype("string").fillna("not_provided")
+    # Source PMIs are reported in hours; the canonical field preserves that unit.
     return prepared

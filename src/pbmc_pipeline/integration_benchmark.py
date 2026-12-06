@@ -216,6 +216,7 @@ def _run_harmony_adapter(adata, method: dict, pipeline: dict, root: Path) -> dic
         adata, method["batch_key"], basis="X_pca",
         adjusted_basis=adjusted_basis,
         random_state=pipeline["processing"]["random_seed"],
+        **pipeline["processing"]["harmony"],
     )
     _compute_neighbors_and_umap(
         adata, pipeline, "integration_benchmark", use_rep=adjusted_basis,

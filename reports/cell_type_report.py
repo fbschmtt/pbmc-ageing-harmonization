@@ -71,7 +71,7 @@ summary_metrics = [
 ]
 display(HTML(render_report_header(
     title=cell_type_name,
-    eyebrow=f"{report.get('tissue', 'blood').title()} ageing · per-cell-type report",
+    eyebrow=f"{report.get('tissue', 'unknown').title()} ageing · per-cell-type report",
     subtitle=(
         "Descriptive sample-level and single-cell diagnostics. "
         "Cell-level associations are not independent-sample inference."
@@ -607,6 +607,21 @@ if report["status"] == "complete":
         label_clusters=True, asset_name="umap",
     )
     plot_umap_split_by_study(adata)
+    # total_counts is computed from the RNA count matrix during harmonization;
+    # it is the per-cell nCount_RNA equivalent retained in the harmonized obs.
+    if "total_counts" in adata.obs:
+        adata.obs["log10_nCount_RNA"] = np.log10(
+            np.maximum(adata.obs["total_counts"].astype(float), 1)
+        )
+        plot_umap(
+            adata, color="log10_nCount_RNA",
+            title="Harmony-integrated UMAP: log10(nCount_RNA)",
+        )
+    if "study_site" in adata.obs:
+        plot_umap(
+            adata, color="study_site",
+            title="Harmony-integrated UMAP: study site",
+        )
     colors = ["study", "age"]
     if "aifi_l3_majority" in adata.obs:
         colors.append("aifi_l3_majority")

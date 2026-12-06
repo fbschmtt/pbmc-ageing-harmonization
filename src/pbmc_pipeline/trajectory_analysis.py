@@ -662,7 +662,7 @@ def _read_cell_type_trajectory_results(
     # path instead of treating those stale copies as duplicate analyses.
     candidates_by_type: dict[tuple[str, str], list[tuple[Path, dict]]] = {}
     for metadata_path, metadata in metadata_rows:
-        tissue = str(metadata.get("tissue", "blood"))
+        tissue = str(metadata["tissue"]) if metadata.get("tissue") else ""
         cell_type = str(metadata["cell_type"])
         candidates_by_type.setdefault((tissue, cell_type), []).append((metadata_path, metadata))
     selected_rows = []
@@ -680,7 +680,10 @@ def _read_cell_type_trajectory_results(
             candidates = canonical
         selected_rows.extend(candidates)
     metadata_rows = sorted(selected_rows, key=lambda item: str(item[0]))
-    multiple_tissues = len({str(metadata.get("tissue", "blood")) for _, metadata in metadata_rows}) > 1
+    observed_tissues = {
+        str(metadata["tissue"]) for _, metadata in metadata_rows if metadata.get("tissue")
+    }
+    multiple_tissues = len(observed_tissues) > 1
     for metadata_path, metadata in metadata_rows:
         fit = next(
             (model for model in metadata.get("models", [])
@@ -690,13 +693,17 @@ def _read_cell_type_trajectory_results(
         if fit is None:
             continue
         cell_type = str(metadata["cell_type"])
-        tissue = str(metadata.get("tissue", "blood"))
+        tissue = str(metadata["tissue"]) if metadata.get("tissue") else ""
         source_key = (tissue, cell_type)
         if source_key in seen:
             raise ValueError(f"Duplicate differential-expression input for {tissue}/{cell_type}")
         seen.add(source_key)
         key = f"{tissue}::{cell_type}" if multiple_tissues else cell_type
-        metadata_by_type[key] = {**metadata, "tissue": tissue, "display_cell_type": cell_type}
+        metadata_by_type[key] = {
+            **metadata,
+            **({"tissue": tissue} if tissue else {}),
+            "display_cell_type": cell_type,
+        }
         result_path = metadata_path.parent / "combined" / "age_bin.csv"
         if fit.get("status") == "complete" and result_path.is_file():
             results[key] = pd.read_csv(result_path)
@@ -720,11 +727,15 @@ def build_developmental_adult_effect_comparison(
         for directory in differential_expression_dirs
         for metadata_path in sorted(directory.rglob("run_metadata.json"))
     ]
-    multiple_tissues = len({str(metadata.get("tissue", "blood")) for _, metadata in metadata_rows}) > 1
+    observed_tissues = {
+        str(metadata["tissue"]) for _, metadata in metadata_rows if metadata.get("tissue")
+    }
+    multiple_tissues = len(observed_tissues) > 1
     for metadata_path, metadata in metadata_rows:
         source_cell_type = str(metadata["cell_type"])
-        cell_type = (f"{metadata.get('tissue', 'blood')}::{source_cell_type}"
-                     if multiple_tissues else source_cell_type)
+        tissue = str(metadata["tissue"]) if metadata.get("tissue") else ""
+        cell_type = (f"{tissue}::{source_cell_type}"
+                     if multiple_tissues and tissue else source_cell_type)
         models = metadata.get("models", [])
         developmental = next(
             (model for model in models
@@ -1016,7 +1027,11 @@ def analyze_age_trajectories(
     cross = build_cross_cell_type_trajectories(
         results_by_type, metadata_by_type, settings=settings
     )
-    tissues = {str(metadata.get("tissue", "blood")) for metadata in metadata_by_type.values()}
+    tissues = {
+        str(metadata["tissue"])
+        for metadata in metadata_by_type.values()
+        if metadata.get("tissue")
+    }
     if len(tissues) > 1:
         for pattern in ("*_residual_clusters.csv", "*_residual_pc_scores.csv"):
             for stale_path in output_dir.glob(pattern):

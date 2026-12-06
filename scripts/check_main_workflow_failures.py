@@ -35,12 +35,14 @@ def check_main_failures(nextflow: str) -> None:
     ]:
         case = directory / name
         outdir = case / 'published'
+        merged = outdir / 'harmonization' / 'merged'
+        merged.mkdir(parents=True, exist_ok=True)
+        (merged / 'blood_single_cell_merged.h5ad').write_text('stub input')
+        (merged / 'blood_pseudobulk_merged.h5ad').write_text('stub input')
         command = [*shlex.split(nextflow), 'run', 'main.nf',
                    '-profile', 'standard,cell_type_analysis,differential_expression,integration_benchmark,analysis',
                    '-stub-run', '-ansi-log', 'false', '-work-dir', str(case / 'work'),
                    '--mode', 'analysis', '--project_dir', str(project), '--outdir', str(outdir),
-                   '--merged_input', str(project / 'merged.h5ad'),
-                   '--pseudobulk_input', str(project / 'pseudobulk.h5ad'),
                    '--run_clocks', '--run_benchmark', *arguments]
         description = f'inject {failed_process} exit {exitcode}'
         with expected_failure_test(f'main/{name}', description, case / 'console.log') as output:
@@ -84,7 +86,9 @@ def check_main_failures(nextflow: str) -> None:
                     assert received.read_bytes() == (de_root / 'merged.csv').read_bytes()
                 expected_report = not (slug == 'failed-type' and name in {'de-fit', 'de-report'})
                 assert (de_root / 'report.html').exists() == expected_report
-            profiles = check_gene_profiles(summary['tasks'], outdir, planted_gene=False)
+            profiles = check_gene_profiles(
+                summary['tasks'], outdir, planted_gene=False, tissue='blood'
+            )
             assert profiles == (1 if name == 'de-fit' else 2)
             benchmark_root = outdir / 'harmonization/integration_benchmark/blood'
             benchmark = json.loads((benchmark_root / 'integration_benchmark.json').read_text())

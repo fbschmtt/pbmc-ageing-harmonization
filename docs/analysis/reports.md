@@ -51,8 +51,10 @@ that benchmark and do not provide a full-data embedding if the configured cap
 is exceeded.
 Merged artifacts use `harmonized_celltype` for grouping and splitting across
 tissues. Model-specific predictions, including AIFI L1 and L3, remain available
-as separate observation columns. Run `make run-integration-benchmark TISSUE=blood`
-or `make run-integration-benchmark TISSUE=brain` after the core workflow to create a diagnostic H5AD with UMAPs and CellTypist labels
+as separate observation columns. Run `make run-integration-benchmark` after the
+core workflow to create diagnostic H5ADs for the tissues represented by
+`STUDIES` when their merges and reference models are available, with UMAPs and
+CellTypist labels.
 majority-voted on each method's graph. Per-method checkpoint files retain the
 graphs in Nextflow's work cache for sparse edge-overlap calculations; the final
 H5AD omits the graphs and PCA matrices. Scanorama is temporarily disabled in the active
@@ -119,8 +121,8 @@ remain stable if its text changes.
 
 ## Single cell analysis reports
 
-The optional downstream workflow opens the selected tissue's merged single-cell
-H5AD in read-only backed mode and splits it by `harmonized_celltype`. It
+The optional downstream workflow discovers configured merged single-cell
+H5ADs and opens each in read-only backed mode to split by `harmonized_celltype`. It
 materializes and writes one type at a time, keeping
 the full sparse expression matrix on disk during splitting. AnnData still loads
 the observation metadata into memory, and the largest individual type must fit
@@ -149,7 +151,7 @@ target, for example:
 
 ```bash
 make run-cell-type-analysis CELL_TYPES=cd14-monocyte,naive-cd4-t-cell
-make run-cell-type-analysis TISSUE=brain CELL_TYPES=brain-astro,brain-oligo
+make run-cell-type-analysis CELL_TYPES=brain-astro,brain-oligo
 make run-cell-type-analysis-test CELL_TYPES=cd14-monocyte,naive-cd4-t-cell
 ```
 
@@ -169,22 +171,20 @@ samples below `cell_type_analysis.min_cluster_fraction_denominator_cells`.
 Cluster-fraction plots show a pooled study-unadjusted linear trend and separate
 per-study linear trends when each has at least two distinct ages.
 Tissue-configured parent mappings define the denominator for DE abundance:
-blood uses its AIFI L2-to-L1 mapping and brain uses the Fullard subclass-to-class
-mapping. The blood cell-type report records its configured parent in
-`report.json` and the cell-type manifest; the brain analysis uses its configured
-class mapping for abundance. Split and analysis H5ADs do not carry a derived
-parent column or per-sample abundance totals.
+blood uses its AIFI L2-to-L1 mapping and brain uses its curated display groups
+(excitatory neurons, inhibitory neurons, glia, vascular/support, and Other).
+The blood cell-type report records its configured parent in `report.json` and
+the cell-type manifest. Split and analysis H5ADs do not carry a derived parent
+column or per-sample abundance totals.
 
 ```bash
 make run-cell-type-analysis
 ```
 
-This downstream workflow requires the selected tissue's existing merged
-single-cell H5AD. `TISSUE=blood` is the default; `TISSUE=brain` selects the
-brain merge. Default paths use the tissue-qualified names
+This downstream workflow discovers existing merged single-cell H5ADs for the
+tissues represented by `STUDIES` under `OUTDIR`. Paths use tissue-qualified names
 (`blood_single_cell_merged.h5ad` for blood and `brain_single_cell_merged.h5ad`
-for brain). Make targets can still read a legacy unprefixed blood merge when
-the new file is absent. Override the input with `MERGED_INPUT=/path/to/merge.h5ad`.
+for brain).
 When a per-type analysis or report fails, the merged-input workflow continues
 with other types. The report index lists successful types and names failed
 types; the cell-type manifest records whether each failure occurred during
@@ -270,13 +270,23 @@ PC--age correlations in these reports are explicitly descriptive at the cell
 level; use sample/subject-level pseudobulks or mixed models for inference.
 The local neighbour graph, UMAP, and Leiden clustering use Harmony correction
 by study; native (uncorrected) PCs remain the basis of the current PC--age
-diagnostic. This separation is deliberate but should be revisited before any
+diagnostic. The integrated UMAPs also show study site and log10 RNA library
+size (`total_counts`, the harmonized equivalent of `nCount_RNA`) as descriptive
+diagnostics. This separation is deliberate but should be revisited before any
 inferential downstream use, since integration can also alter age-associated
 structure. Each report now shows one study-coloured UMAP from native PCs before
 the existing Harmony-integrated UMAP plots. V(D)J genes matching
 `processing.exclude_vdj_regex` are excluded from the local HVG/PCA input; the
 report records the count excluded. HVGs use Scanpy's configured mean-dispersion
 selection on normalized, log-transformed expression.
+
+All Harmony calls in core harmonization, per-type analysis, and the optional
+integration benchmark use the shared `processing.harmony` profile in
+`config/pipeline.json`: `epsilon_harmony=0.0001` and
+`max_iter_harmony=20`. The lower convergence tolerance permits additional
+Harmony iterations before stopping, up to the configured cap. Harmony's
+automatic diversity-penalty setting remains in effect. Integration metadata
+records the tolerance and iteration cap used.
 
 Harmonization and per-cell-type analysis use the same PCA preparation function,
 `pbmc_pipeline.embedding.prepare_sparse_pca`; the selected HVG thresholds and

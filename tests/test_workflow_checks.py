@@ -32,26 +32,26 @@ def cell_type_output(tmp_path):
 
 def test_cell_type_check_rejects_ignored_failures_and_stale_success(cell_type_output):
     outdir, manifest_path, _directory = cell_type_output
-    check_reports(outdir, cell_types="test-type")
+    check_reports(outdir, tissue="blood", cell_types="test-type")
     with pytest.raises(ValueError, match="selection differs"):
-        check_reports(outdir, cell_types="missing-type")
+        check_reports(outdir, tissue="blood", cell_types="missing-type")
     with pytest.raises(ValueError, match="stale"):
-        check_reports(outdir, started_after=datetime.now(timezone.utc).timestamp() + 1)
+        check_reports(outdir, tissue="blood", started_after=datetime.now(timezone.utc).timestamp() + 1)
     manifest = json.loads(manifest_path.read_text())
     manifest.update(status="partial", failed_cell_types=[{"slug": "another-type", "failed_stage": "report"}])
     manifest_path.write_text(json.dumps(manifest))
     with pytest.raises(ValueError, match="failed stages"):
-        check_reports(outdir)
+        check_reports(outdir, tissue="blood")
 
 
 def test_cell_type_check_requires_site_assets_and_rejects_changed_reports(cell_type_output):
     outdir, _, directory = cell_type_output
     (directory / "report.html").write_text("stale HTML from another run")
     with pytest.raises(ValueError, match="differs from its manifest"):
-        check_reports(outdir)
+        check_reports(outdir, tissue="blood")
     (directory / "site-assets.json").unlink()
     with pytest.raises(ValueError, match="Missing cell-type deliverable"):
-        check_reports(outdir)
+        check_reports(outdir, tissue="blood")
 
 
 def test_complete_cell_type_requires_the_named_umap_image(cell_type_output):
@@ -61,7 +61,7 @@ def test_complete_cell_type_requires_the_named_umap_image(cell_type_output):
     assets["image"] = None
     assets_path.write_text(json.dumps(assets))
     with pytest.raises(ValueError, match="Missing named UMAP"):
-        check_reports(outdir)
+        check_reports(outdir, tissue="blood")
 
 
 def test_de_publication_requires_all_three_stages_to_coexist(tmp_path):

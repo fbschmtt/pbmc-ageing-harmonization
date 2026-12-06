@@ -1,5 +1,7 @@
 # Analysis settings
 
+[Documentation](../README.md)
+
 Analysis commands validate their consumed settings before reading H5AD inputs or
 fitting models. DE, cell-type analysis, gene profiles, and report preparation use
 the shared `load_analysis_configuration` loader in `pbmc_pipeline.config`.
@@ -12,7 +14,25 @@ configuration loading also checks study references against the registry. Both
 paths reuse the same analysis validators. Validation returns the document
 unchanged, preserving scientific defaults and configuration digests.
 
-[Documentation](../README.md)
+## Tissue-aware covariates
+
+`differential_expression.optional_covariates_by_tissue` in
+`config/pipeline.json` is the single configured source for covariate-focused DE
+targets. Blood uses BMI, CMV, and smoking status; brain uses PMI in hours.
+`optional_covariate_minimum_coverage` sets the shared coverage rule (currently
+0.95). For each
+study, per-type DE assesses optional covariates among eligible adult samples
+with valid study, sample, site, and sex metadata, after configured subject and
+diagnosis exclusions and before cell-type-specific cell-count filters. It
+records coverage, eligible and observed sample counts, and selection reasons
+in per-type `run_metadata.json`. The same selected optional terms enter
+per-study DE and both fraction model families. Fraction models add their own
+core age/sex or site/sex terms and retain their own denominator and sample-
+support filters, followed by complete-case filtering for the selected terms.
+`config/harmonized_obs_schema.json` declares the metadata carried through
+pseudobulk. Residual diagnostic plots and eigengene associations discover
+variable covariates from those sample observations, so the plotted fields track
+the metadata actually present for each tissue.
 
 ## Age-trajectory settings
 
@@ -95,9 +115,9 @@ The cross-type matrix starts with every cell type that has residual artifacts,
 then removes the type with the fewest fitted samples until samples present in
 every remaining type reach the configured fraction of the union sample set, or
 one type remains. Its report names included and removed types, the shared sample
-count, and achieved coverage. It contains a 2 × 2 UMAP grid for model covariates
-and a second grid for BMI and CMV coverage; only the non-model grid is open by
-default. It also plots unique sample counts for each technical batch within
+count, and achieved coverage. It contains a UMAP grid for model covariates and
+a data-driven grid for variable non-model covariates present in the selected
+tissue; only the non-model grid is open by default. It also plots unique sample counts for each technical batch within
 each study site, with full counts in `technical_batch_sample_counts.csv`. A
 collapsed PCA panel shows PC1 versus PC2 by cluster and the residual
 UMAP colored by PC1 and PC2. It shows a clustering summary table and UMAP
@@ -108,16 +128,16 @@ matrices, and sample metadata are materialized for downstream analysis.
 
 Each per-type DE diagnostic task runs residual WGCNA from the fitted age-bin
 residual matrix. It publishes module assignments and eigengenes together with
-soft-threshold, sample-connectivity, eigengene-covariate, hub-gene, CMV and
-smoking checks and preranked GO Biological Process enrichment. GSEA uses the GO Biological Process 2023 library downloaded to
+soft-threshold, sample-connectivity, metadata-covariate, hub-gene, and
+preranked GO Biological Process enrichment. Blood reports include their configured CMV and smoking checks. GSEA uses the GO Biological Process 2023 library downloaded to
 `input_data/go/`
 and its output is controlled by GSEA's native FDR q-value within each module.
 The compact summary collapses a parent term only if a same-direction descendant
 has a leading-edge Jaccard overlap of at least 0.5; it retains a visible
 representative for every collapsed term. The complete GSEA table, specificity
 audit, and a provenance manifest containing resource hashes and parameters are
-published alongside the report. CMV and smoking are checked because the residual model
-already adjusts for age bins, sex, study site, and depth but omits those plausible
+published alongside the report. Recorded covariates are checked because the residual model
+already adjusts for age bins, sex, study site, and depth but omits them as plausible
 sources of remaining biological structure. These exploratory checks ask whether
 signal remains; they do not assume an effect is present or adjust the residuals.
 WGCNA color names are arbitrary module identifiers; grey is reserved for genes
@@ -152,7 +172,7 @@ cell type enter the gene-expression UMAP. Each gene is centered and scaled only
 for its PCA (up to 100 components) and UMAP (50 neighbors); the report shows
 the unscaled mean expression and the per-gene SD used for that scaling, then
 uses the scaled values for configured parent-group summaries (AIFI L1 for
-blood, Fullard class for brain). The report separately contrasts the study-balanced 5′ and 3′
+blood; brain types remain separate in this atlas). The report separately contrasts the study-balanced 5′ and 3′
 matrices (`5′ − 3′`) and the intronic-read and non-intronic matrices
 (`intronic − non-intronic`). Both are calculated once each side has at least
 one depth-qualified study in a cell type. `minimum_studies_per_technology` is

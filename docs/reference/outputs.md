@@ -43,7 +43,7 @@ For `--outdir <outdir>`, the normal outputs are:
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/reference_expression{,_per_study}.csv` and `reference_expression_metadata.json` (reference-bin CPM summaries and their rules)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/developmental/age_support_samples.csv` (all samples retained by the shared juvenile/adult age-slope model; the per-type report filters this to juvenile samples for its age-support plot)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/cell_type_result.json` (per-task fit record collected into the root manifest)
-- `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/{abundance_input.tsv,report.html,fraction_model_diagnostics.tsv}` (pseudobulk abundance input and per-type DE report outputs)
+- `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/{abundance_input.tsv,run_metadata.json,report.html,fraction_model_diagnostics.tsv}` (sample abundance input, fitted-model and shared covariate-selection metadata, and per-type report outputs)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/residual_wgcna/` (residual WGCNA module assignments, eigengenes, soft-threshold and sample-connectivity diagnostics, covariate associations, and hub genes)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/residual_wgcna/{module_gsea.csv,cmv_associated_module_scores.csv,smoking_associated_module_scores.csv}` (preranked GO enrichment and sample scores for the strongest exposure-associated modules)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/residual_wgcna/{module_gsea_specific_summary.csv,module_gsea_specificity_audit.csv,module_gsea_provenance.json}` (specific-term summary, collapse audit, and observed GSEA/GO input provenance)
@@ -64,10 +64,8 @@ For `--outdir <outdir>`, the normal outputs are:
   selected studies are the complete requested set for explicit study lists;
   each shard record includes its tissue for report indexing)
 
-Blood merge artifacts now use the `blood_` prefix, matching brain's
-`brain_` prefix. Make downstream targets, standalone DE, and the direct gene
-profiling CLI can still read an existing unprefixed blood pseudobulk merge when
-the new path is absent; a fresh core run writes the tissue-qualified paths.
+Blood and brain merge artifacts use their tissue-qualified names:
+`blood_pseudobulk_merged.h5ad` and `brain_pseudobulk_merged.h5ad`.
 
 The shared workflow also publishes brain study shards:
 
@@ -157,10 +155,11 @@ Nextflow work cache so aggregation can calculate sparse edge overlap. Its
 `benchmark_*_<reference>_<label>_majority` columns are diagnostic; the retained per-study
 `obs['harmonized_celltype']` is the downstream label. The notebook reports
 graph edge overlap and reference-label concordance. Blood uses AIFI L2 and
-brain uses the Fullard26 subclass model. `make run-all` runs both configured
-tissue benchmarks when both tissues have merged single-cell inputs;
-`make run-integration-benchmark TISSUE=brain` runs the brain benchmark alone
-after the core workflow has produced its configured reference model.
+brain uses the Fullard26 subclass model. `make run-all` runs benchmarks for
+the selected studies' tissues when their single-cell inputs are available;
+`make run-integration-benchmark` discovers benchmark inputs only for tissues
+represented by `STUDIES` and with an available single-cell merge and reference
+model.
 The benchmark emits timestamped stage progress to the task's captured stdout
 and stderr files in its Nextflow `work/` directory. Production and test
 targets use the standard Python image. Use
@@ -170,7 +169,7 @@ additional diagnostics.
 ### Cell-type analysis contract
 
 `make run-cell-type-analysis` consumes the existing single-cell merge for the
-selected `TISSUE` (blood by default, or brain with `TISSUE=brain`); it does not
+available configured tissue merges under `OUTDIR`; it does not
 trigger the core merge.
 The split task reads the merged H5AD in backed read-only mode and materializes
 one selected type at a time before writing its raw-count split. The complete
@@ -206,7 +205,9 @@ with the standard study palette as colour and `technology` as marker shape.
 These are descriptive, uncorrected-PC diagnostics; the Harmony-corrected PC
 representation remains reserved for the local neighbour graph, UMAP, and
 Leiden clustering. Per-type reports show one study-coloured UMAP from native
-PCs before the existing Harmony-integrated UMAP plots.
+PCs before the Harmony-integrated UMAP plots. The integrated views include
+study-site colouring and log10 RNA library size (`total_counts`, the harmonized
+equivalent of `nCount_RNA`) to help inspect residual technical structure.
 
 The 50-cell local-analysis threshold does not guarantee enough cells per study
 for reliable Harmony correction. The fixed 50-neighbour graph is also dense for
@@ -218,10 +219,15 @@ reference models, and each published report. It is written only after validating
 that every report emitted by the split fan-out has its H5AD, HTML, executed
 notebook, and recognized completion status. `analysis_version` pins the
 configuration-defined downstream analysis contract.
-The configured `l2_parent_l1` taxonomy supplies the parent label in
+Per-type integration metadata records the shared Harmony convergence tolerance
+and iteration cap from `processing.harmony`.
+The configured blood `l2_parent_l1` taxonomy supplies the parent label in
 `report.json` and the cell-type manifest; it is not copied into split or
-analysis H5AD observations. Per-sample cell-type and parent denominators are
-built from pseudobulk `n_cells` in the DE workflow.
+analysis H5AD observations. Brain DE fraction denominators use the curated
+display groups (excitatory neurons, inhibitory neurons, glia, vascular/support,
+and Other) configured in `cell_type_analysis.brain_abundance_group`. Per-sample
+cell-type and parent denominators are built from pseudobulk `n_cells` in the DE
+workflow.
 
 Cell-type splitting plus per-type analysis, analysis of an existing split, and
 report rendering are named Nextflow subworkflows. The DE workflow remains an
@@ -232,12 +238,14 @@ per-type pseudobulk inputs).
 Per-type artifact directories and release IDs are namespaced with the tissue
 key, for example `blood-cd14-monocyte` and `brain-astro`. The prefix is derived
 from the tissue key in configuration; harmonized cell-type labels remain
-unchanged. CLI cell-type selections may use the familiar unprefixed slug or
-the tissue-prefixed slug for the configured default tissue.
+unchanged. Tissue-qualified slugs such as `blood-cd14-monocyte` and
+`brain-astro` identify outputs. Downstream Make targets infer tissues from
+`STUDIES`, then discover matching merge artifacts. A cell-type selection can
+be qualified to one tissue or left unqualified to match that type across
+available tissue inputs where it occurs.
 
 A final collector writes the
 `differential_expression.json` manifest that indexes per-study and combined
-covariate results by cell-type slug. It publishes only each type's
 covariate results by cell-type slug. Each cell type also receives a separate
 all-study age-bin trajectory model. It uses configured decade bins, a 20–30
 reference, minimum sample support per bin, and a minimum of seven retained
@@ -260,8 +268,8 @@ under `analysis/per_type/<cell-type-slug>/differential_expression/`. The
 collector writes the blood manifest under
 `analysis/combined/differential_expression/` and each non-blood manifest under
 `analysis/<tissue>/combined/differential_expression/`. `make run-de` refreshes
-the cross-type report at `analysis/combined/trajectory/` when both tissue
-merges are present. The single cell analysis report does
+the cross-type report at `analysis/combined/trajectory/` when at least two
+tissue merges are present. The single cell analysis report does
 not require DE results, while `run-de` renders a separate DE report for each
 cell type from the pseudobulk outputs. When the per-type merged age result is
 available beside the single-cell report, the notebook adds a 3 × 3 UMAP panel
@@ -280,10 +288,16 @@ the age-DE image alongside the sample-level cluster-fraction plot. See the
 the distinction between linear DE results, per-type age-bin previews, and
 clustered UMAP trajectories.
 
-Each study is fitted once with its maximal available design: age and sex plus
-each optional covariate with at least two observed values, plus `study_site`
-when it varies within the study, and `log10(total_counts)` as a technical
-covariate. Its coefficients use one complete-case sample set.
+Each study is fitted once with its coverage-qualified per-type design: age and
+sex plus optional covariates that meet the configured minimum coverage and
+vary, plus `study_site` when it varies within the study, and
+`log10(total_counts)` as a technical covariate. Its coefficients use one
+complete-case sample set. The per-type `run_metadata.json` records coverage,
+eligible sample counts, selection reasons, and shared optional-covariate
+decisions by study. Eligibility is determined before type-specific cell-count
+filtering and after configured subject and positive-diagnosis exclusions. The
+same selected optional terms are used by both per-study fraction model families,
+which apply their own sample-support filters and complete-case selection.
 Combined fits target one covariate at a time and include all complete-case
 samples from studies that recorded it, adjusting for `study_site`, age, sex,
 and log10 total counts. The per-type DE report presents fit status, covariate

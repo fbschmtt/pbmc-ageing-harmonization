@@ -11,12 +11,11 @@ import anndata as ad
 def main() -> None:
     parser = argparse.ArgumentParser(description="Validate integration benchmark test outputs")
     parser.add_argument("--outdir", type=Path, default=Path("output/test"))
-    parser.add_argument("--tissue", action="append", dest="tissues")
     args = parser.parse_args()
     pipeline_path = Path(__file__).resolve().parents[1] / "config" / "pipeline.json"
     pipeline = json.loads(pipeline_path.read_text())
     benchmark_root = args.outdir / "harmonization" / "integration_benchmark"
-    tissues = args.tissues or sorted(
+    tissues = sorted(
         path.name for path in benchmark_root.iterdir()
         if path.is_dir() and (path / "integration_benchmark.json").is_file()
     )

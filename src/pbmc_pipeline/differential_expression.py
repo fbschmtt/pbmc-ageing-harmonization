@@ -28,6 +28,7 @@ from .covariates import (
     categorical_levels,
     normalize_cmv_status,
     normalize_smoking_status,
+    select_covariates,
 )
 from .reference_expression import reference_expression
 from .utils import slugify
@@ -43,7 +44,7 @@ _SYNTHETIC_DATA_WARNING = (
     "SYNTHETIC TEST DATA: pseudobulk counts and sample metadata were generated "
     "deterministically to exercise the DE workflow. These results are not biological evidence."
 )
-_CONTINUOUS_DESIGN_COLUMNS = ("age", "bmi", "log10_total_counts", "juvenile_age")
+_CONTINUOUS_DESIGN_COLUMNS = ("age", "bmi", "pmi", "log10_total_counts", "juvenile_age")
 
 
 class _NonEstimableModel(ValueError):
@@ -86,15 +87,23 @@ def _prepare_metadata(
     configured_diagnosis_columns = list(dict.fromkeys(
         column for columns in diagnosis_fields.values() for column in columns
     ))
+    fixed_columns = {
+        "study", "tissue", "study_site", "sample", "subject", "age", "sex",
+        "n_cells", "total_counts", "library_size", "detected_genes",
+        "study_celltype", "harmonized_celltype",
+    }
     residual_metadata_columns = [
-        column for column in (
-            "bmi", "cmv", "smoking_status", "ethnicity", "technology",
-            "batch_single_cell", *configured_diagnosis_columns,
-        )
-        if column in obs
+        column for column in obs.columns
+        if column not in fixed_columns
+        and not column.startswith(("celltypist_", "harmonized_"))
     ]
+    residual_metadata_columns = list(dict.fromkeys(
+        [*residual_metadata_columns, *configured_diagnosis_columns]
+    ))
+    residual_metadata_columns = [column for column in residual_metadata_columns if column in obs]
     metadata = obs[[
         "study", "study_site", "sample", "age", "sex", "n_cells", "total_counts",
+        *( ["tissue"] if "tissue" in obs else [] ),
         *residual_metadata_columns,
     ]].copy()
     metadata["study"] = metadata["study"].astype("string").str.strip()
@@ -108,6 +117,8 @@ def _prepare_metadata(
     metadata["log10_total_counts"] = np.log10(positive_total_counts)
     if "bmi" in metadata:
         metadata["bmi"] = pd.to_numeric(metadata["bmi"], errors="coerce")
+    if "pmi" in metadata:
+        metadata["pmi"] = pd.to_numeric(metadata["pmi"], errors="coerce")
     if "cmv" in metadata:
         metadata["cmv"] = normalize_cmv_status(metadata["cmv"])
     if "smoking_status" in metadata:
@@ -234,18 +245,82 @@ def _availability_mask(var: pd.DataFrame, studies: list[str], *, context: str) -
 
 def _has_covariate_variation(metadata: pd.DataFrame, covariate: str) -> bool:
     values = metadata[covariate]
-    if covariate in {"age", "bmi", "log10_total_counts", "juvenile_age"}:
+    if covariate in {"age", "bmi", "pmi", "log10_total_counts", "juvenile_age"}:
         values = pd.to_numeric(values, errors="coerce")
     return values.nunique() >= 2
 
 
-def _maximal_per_study_covariates(metadata: pd.DataFrame, optional_covariates: list[str]) -> list[str]:
-    """Select every varying covariate for one study's single DE design."""
-    candidates = ["age", "sex", "log10_total_counts", *optional_covariates]
-    return [
-        covariate for covariate in candidates
+def _maximal_per_study_covariates(
+    metadata: pd.DataFrame,
+    selected_optional_covariates: list[str],
+) -> list[str]:
+    """Build a study's age-model design from its shared covariate decision."""
+    core_covariates = [
+        covariate for covariate in ("age", "sex", "log10_total_counts")
         if covariate in metadata and _has_covariate_variation(metadata, covariate)
     ]
+    return [*core_covariates, *selected_optional_covariates]
+
+
+def _select_study_optional_covariates(
+    sample_metadata: pd.DataFrame,
+    inclusion: dict,
+    optional_covariates: list[str],
+    *,
+    minimum_coverage: float,
+) -> tuple[dict[str, list[str]], dict[str, list[dict]]]:
+    """Resolve one optional-covariate set per study on shared adult samples."""
+    metadata = sample_metadata.copy()
+    metadata["study"] = metadata["study"].astype("string").str.strip()
+    metadata["sample"] = metadata["sample"].astype("string").str.strip()
+    metadata["age"] = pd.to_numeric(metadata["age"], errors="coerce")
+    valid = (
+        metadata["study"].notna()
+        & ~metadata["study"].str.casefold().isin(_UNKNOWN)
+        & metadata["sample"].notna()
+        & ~metadata["sample"].str.casefold().isin(_UNKNOWN)
+        & metadata["age"].notna()
+        & np.isfinite(metadata["age"])
+        & metadata["age"].ge(inclusion["minimum_age_years_inclusive"])
+    )
+    if "study_site" in metadata:
+        site = metadata["study_site"].astype("string").str.strip().str.casefold()
+        valid &= site.notna() & ~site.isin(_UNKNOWN)
+    if "sex" in metadata:
+        sex = metadata["sex"].astype("string").str.strip().str.casefold()
+        valid &= sex.notna() & ~sex.isin(_UNKNOWN)
+    subject_exclusions = inclusion.get("exclude_subject_prefixes_by_study", {})
+    for study, prefixes in subject_exclusions.items():
+        if not prefixes or study not in metadata["study"].astype(str).unique():
+            continue
+        if "subject" not in metadata:
+            raise ValueError(f"{study}: subject metadata is required for configured DE exclusions")
+        subjects = metadata["subject"].astype("string")
+        matching = pd.Series(False, index=metadata.index)
+        for prefix in prefixes:
+            matching |= subjects.str.startswith(prefix, na=False)
+        valid &= ~((metadata["study"] == study) & matching)
+    for study, columns in inclusion.get("exclude_positive_diagnosis_fields_by_study", {}).items():
+        study_mask = metadata["study"] == study
+        for column in columns:
+            if column not in metadata:
+                continue
+            diagnosis = metadata[column].astype("string").str.strip().str.casefold()
+            valid &= ~(study_mask & diagnosis.isin({"yes", "positive", "true", "1"}))
+
+    eligible = metadata.loc[valid]
+    selected_by_study = {}
+    decisions_by_study = {}
+    for study in sorted(metadata["study"].dropna().astype(str).unique()):
+        study_metadata = eligible.loc[eligible["study"].astype(str) == study]
+        selected, decisions = select_covariates(
+            study_metadata,
+            optional_covariates,
+            minimum_coverage=minimum_coverage,
+        )
+        selected_by_study[study] = selected
+        decisions_by_study[study] = decisions
+    return selected_by_study, decisions_by_study
 
 
 def _design_with_covariates(base_design: str, covariates: list[str]) -> str:
@@ -330,13 +405,12 @@ def _fit_covariate_model(
             genes=np.asarray(genes[valid_genes].astype(str), dtype=np.str_),
         )
         residual_metadata_columns = [
-            "study", "sample", "age", "sex", "total_counts", "log10_total_counts",
-            *[
-                covariate for covariate in (
-                    "bmi", "cmv", "smoking_status", "ethnicity", "technology",
-                    "batch_single_cell",
-                ) if covariate in metadata
-            ],
+            "study", "study_site", "sample", "age", "sex", "total_counts", "log10_total_counts",
+            *( ["tissue"] if "tissue" in metadata else [] ),
+            *[column for column in metadata if column not in {
+                "study", "study_site", "sample", "subject", "age", "sex", "n_cells",
+                "total_counts", "library_size", "detected_genes", "log10_total_counts",
+            }],
         ]
         sample_metadata = metadata[residual_metadata_columns].copy()
         sample_metadata.insert(0, "pseudobulk_id", metadata.index.astype(str))
@@ -346,7 +420,7 @@ def _fit_covariate_model(
         )
     coefficient_results = {}
     for covariate in covariates:
-        if covariate in {"age", "bmi", "log10_total_counts", "adult_age", "juvenile_age"}:
+        if covariate in {"age", "bmi", "pmi", "log10_total_counts", "adult_age", "juvenile_age"}:
             if covariate == "adult_age":
                 terms = ["age"]
             elif covariate == "juvenile_age":
@@ -382,10 +456,11 @@ def _fit_covariate_model(
             )
             stats.summary()
             result = stats.results_df.copy()
-            if covariate in {"age", "bmi", "log10_total_counts", "adult_age", "juvenile_age"}:
+            if covariate in {"age", "bmi", "pmi", "log10_total_counts", "adult_age", "juvenile_age"}:
                 contrast_label = {
                     "age": "per year",
                     "bmi": "per BMI unit",
+                    "pmi": "per hour",
                     "log10_total_counts": "per log10(total_counts) unit",
                     "adult_age": "adult age effect per year (age ≥20)",
                     "juvenile_age": "juvenile age effect per year (age <20)",
@@ -471,7 +546,7 @@ def _run_model(
         missing_by_covariate["study_site"] = int((~site_observed).sum())
         valid &= site_observed
     for column in design_covariates:
-        if column in {"age", "bmi", "log10_total_counts", "juvenile_age"}:
+        if column in {"age", "bmi", "pmi", "log10_total_counts", "juvenile_age"}:
             values = pd.to_numeric(metadata[column], errors="coerce")
             observed = values.notna() & np.isfinite(values)
         else:
@@ -703,12 +778,10 @@ def _write_age_model_diagnostics(
     diagnostic_columns = [
         "study", "study_site", "sample", "age", "sex", "n_cells", "total_counts",
         "log10_total_counts",
-        *[
-            covariate for covariate in (
-                "bmi", "cmv", "smoking_status", "ethnicity", "technology",
-                "batch_single_cell",
-            ) if covariate in metadata
-        ],
+        *[column for column in metadata if column not in {
+            "study", "study_site", "sample", "subject", "age", "sex", "n_cells",
+            "total_counts", "library_size", "detected_genes", "log10_total_counts",
+        }],
     ]
     diagnostics = metadata[diagnostic_columns].copy()
     diagnostics.insert(0, "pseudobulk_id", diagnostics.index.astype(str))
@@ -806,6 +879,7 @@ def _cell_type_index(labels: pd.Series) -> list[tuple[str, str]]:
 def _sample_abundance_input(
     obs: pd.DataFrame, parent_map: dict[str, str], cell_type: str,
     label_column: str = "harmonized_celltype",
+    additional_metadata_columns: list[str] | None = None,
 ) -> pd.DataFrame:
     """Create one abundance row per observed sample, including zero-count types."""
     required = {"study", "sample", "age", "n_cells", label_column}
@@ -813,9 +887,13 @@ def _sample_abundance_input(
     if missing:
         raise ValueError(f"Pseudobulk observations lack abundance metadata: {sorted(missing)}")
     columns = required | {
-        column for column in ("study_site", "subject", "sex", "bmi", "cmv", "smoking_status")
+        column for column in ("tissue", "study_site", "subject", "sex", "bmi", "pmi", "cmv",
+                              "smoking_status", "cohort", "genetic_ancestry")
         if column in obs
     }
+    columns.update(
+        column for column in (additional_metadata_columns or []) if column in obs
+    )
     result = obs.loc[:, sorted(columns)].copy()
     l2 = result[label_column].astype(str)
     parents = l2.map(parent_map)
@@ -830,7 +908,9 @@ def _sample_abundance_input(
         raise ValueError(f"Missing parent mapping for: {[cell_type]}")
 
     metadata_columns = [
-        column for column in ("age", "study_site", "subject", "sex", "bmi", "cmv", "smoking_status")
+        column for column in ("tissue", "age", "study_site", "subject", "sex", "bmi", "pmi", "cmv",
+                              "smoking_status", "cohort", "genetic_ancestry",
+                              *(additional_metadata_columns or []))
         if column in result
     ]
     grouped_samples = result.groupby(sample_keys, observed=True)
@@ -924,7 +1004,16 @@ def _run_cell_type_differential_expression(
         raise ValueError(f"{cell_type!r}: expected a single tissue, found {sorted(tissues)}")
     tissue = str(tissues[0]) if len(tissues) else "blood"
     parent_map = _abundance_parent_map(pipeline, tissue, labels, parent_map)
-    abundance_obs = _sample_abundance_input(adata.obs, parent_map, cell_type, label_column)
+    sample_inclusion = spec["sample_inclusion"]
+    diagnosis_columns = list(dict.fromkeys(
+        column for columns in sample_inclusion.get(
+            "exclude_positive_diagnosis_fields_by_study", {}
+        ).values() for column in columns
+    ))
+    abundance_obs = _sample_abundance_input(
+        adata.obs, parent_map, cell_type, label_column,
+        additional_metadata_columns=diagnosis_columns,
+    )
     abundance_obs.to_csv(type_output_dir / "abundance_input.tsv", sep="\t", index=False)
     per_study_expression, balanced_expression = reference_expression(
         type_adata, spec, cell_type=cell_type, test_mode=test_mode
@@ -943,10 +1032,27 @@ def _run_cell_type_differential_expression(
     metadata, exclusions, excluded_samples = _prepare_metadata(
         type_obs, spec["sample_inclusion"], test_mode=test_mode
     )
+    optional_covariates = spec["optional_covariates_by_tissue"][tissue]
+    minimum_covariate_coverage = float(spec["optional_covariate_minimum_coverage"])
+    selected_optional_covariates_by_study, optional_covariate_selection_by_study = (
+        _select_study_optional_covariates(
+            abundance_obs,
+            sample_inclusion,
+            optional_covariates,
+            minimum_coverage=minimum_covariate_coverage,
+        )
+    )
     item = {
         "cell_type": cell_type,
         "slug": slug,
         "tissue": str(type_obs["tissue"].astype(str).iloc[0]) if "tissue" in type_obs else "blood",
+        "optional_covariates": optional_covariates,
+        "optional_covariate_minimum_coverage": minimum_covariate_coverage,
+        "optional_covariate_selection_population": (
+            "adult study samples with valid study, sample, study_site, and sex, "
+            "after configured subject and positive-diagnosis exclusions; before "
+            "cell-type cell-count filtering"
+        ),
         "n_pseudobulks": int(type_adata.n_obs),
         "metadata_exclusions": exclusions,
         "excluded_samples": excluded_samples,
@@ -961,29 +1067,41 @@ def _run_cell_type_differential_expression(
     )
     if diagnostics_path is not None:
         item["age_model_diagnostics"] = str(diagnostics_path.relative_to(output_dir))
-    optional_covariates = spec.get(
-        "optional_covariates", ["bmi", "cmv", "smoking_status"]
-    )
+    missing_configured_covariates = set(optional_covariates) - set(type_obs.columns)
+    if missing_configured_covariates:
+        raise ValueError(
+            f"{tissue!r} optional covariates are absent from pseudobulk metadata: "
+            f"{sorted(missing_configured_covariates)}"
+        )
     for study in sorted(metadata["study"].astype(str).unique()):
         study_metadata = metadata.loc[metadata["study"].astype(str) == study].copy()
-        covariates = _maximal_per_study_covariates(study_metadata, optional_covariates)
-        item["models"].append(
-            _run_model(
-                adata=type_adata,
-                obs=type_obs,
-                metadata=study_metadata,
-                cell_type=cell_type,
-                model_name="per_study",
-                study=study,
-                design=_design_with_covariates(spec["per_study_design"], covariates),
-                covariates=covariates,
-                alpha=spec["alpha"],
-                cpus=cpus,
-                output_dir=output_dir,
-                test_mode=test_mode,
-                synthetic_test_data=synthetic_test_data,
-            )
+        selected_optional = selected_optional_covariates_by_study.get(study, [])
+        covariates = _maximal_per_study_covariates(
+            study_metadata, selected_optional,
         )
+        model = _run_model(
+            adata=type_adata,
+            obs=type_obs,
+            metadata=study_metadata,
+            cell_type=cell_type,
+            model_name="per_study",
+            study=study,
+            design=_design_with_covariates(spec["per_study_design"], covariates),
+            covariates=covariates,
+            alpha=spec["alpha"],
+            cpus=cpus,
+            output_dir=output_dir,
+            test_mode=test_mode,
+            synthetic_test_data=synthetic_test_data,
+        )
+        model["optional_covariates"] = [
+            covariate for covariate in optional_covariates
+            if covariate in covariates
+        ]
+        model["optional_covariate_selection"] = optional_covariate_selection_by_study.get(
+            study, []
+        )
+        item["models"].append(model)
     core_covariates = [
         covariate for covariate in ("age", "sex", "log10_total_counts")
         if _has_covariate_variation(metadata, covariate)
@@ -1135,6 +1253,12 @@ def _run_cell_type_differential_expression(
         "kind": "pseudobulk_differential_expression_cell_type_metadata",
         "cell_type": cell_type,
         "tissue": str(type_obs["tissue"].astype(str).iloc[0]) if "tissue" in type_obs else "blood",
+        "optional_covariates": optional_covariates,
+        "optional_covariate_minimum_coverage": minimum_covariate_coverage,
+        "optional_covariate_selection_population": item[
+            "optional_covariate_selection_population"
+        ],
+        "optional_covariate_selection_by_study": optional_covariate_selection_by_study,
         "analysis_mode": "test_only" if test_mode or synthetic_test_data else "standard",
         "test_mode": test_mode,
         "synthetic_test_data": synthetic_test_data,
@@ -1204,7 +1328,7 @@ def _write_differential_expression_manifest(
         published_records = copy.deepcopy(records)
         for item in published_records:
             slug = item["slug"]
-            tissue = str(item.get("tissue", "blood"))
+            tissue = str(item["tissue"])
             for model in item.get("models", []):
                 for key in ("results_by_covariate",):
                     model[key] = {
@@ -1243,9 +1367,12 @@ def _write_differential_expression_manifest(
             "per_study": "genes available in that study",
             "merged": "intersection of genes available in all studies included in each cell-type fit",
         },
-        "optional_covariates": spec.get(
-            "optional_covariates", ["bmi", "cmv", "smoking_status"]
-        ),
+        "optional_covariates": spec["optional_covariates_by_tissue"][
+            str(item["tissue"])
+        ],
+        "optional_covariate_minimum_coverage": spec[
+            "optional_covariate_minimum_coverage"
+        ],
         "sample_inclusion": spec["sample_inclusion"],
         "sample_inclusion_applied": {
             **spec["sample_inclusion"],
@@ -1254,8 +1381,10 @@ def _write_differential_expression_manifest(
         "models": {
             "per_study": (
                 "One maximal complete-case design per study: study_site when it varies, "
-                "the configured age/sex terms, log10_total_counts, and every configured "
-                "optional covariate with at least two observed values."
+                "the configured age/sex terms, log10_total_counts, and configured optional "
+                "covariates that meet the coverage threshold and vary among eligible adult "
+                "study samples before cell-type filtering. The per-study selection is reused "
+                "by both fraction model families."
             ),
             "merged": spec["merged_design"],
             "combined": (
@@ -1279,7 +1408,7 @@ def _write_differential_expression_manifest(
         "results_by_cell_type": {
             item["slug"]: {
                 "cell_type": item["cell_type"],
-                **({"directory": f"../../per_type/{item.get('tissue', 'blood')}-{item['slug']}/differential_expression"}
+                **({"directory": f"../../per_type/{item['tissue']}-{item['slug']}/differential_expression"}
                    if per_type_output_dir is not None else {}),
                 "analysis_mode": "test_only" if test_mode or synthetic_test_data else "standard",
                 "test_mode": test_mode,
@@ -1354,7 +1483,7 @@ def _write_differential_expression_manifest(
         json.dumps(report, indent=2) + "\n"
     )
     if per_type_output_dir is not None:
-        tissues = {str(item.get("tissue", "blood")) for item in records}
+        tissues = {str(item["tissue"]) for item in records}
         if len(tissues) != 1:
             raise ValueError(f"Expected one tissue in a per-tissue DE run, found {sorted(tissues)}")
         tissue = next(iter(tissues))
@@ -1478,7 +1607,7 @@ def combine_cell_type_differential_expression(
         if slug in seen_slugs:
             raise ValueError(f"Duplicate cell-type result for {slug!r}")
         seen_slugs.add(slug)
-        tissue = str(item.get("tissue", "blood"))
+        tissue = str(item["tissue"])
         item["tissue"] = tissue
         destination = (
             per_type_output_dir / f"{tissue}-{slug}" / "differential_expression"
@@ -1510,7 +1639,7 @@ def main() -> None:
         help="destination for collected per-cell-type DE artifacts when combining task results",
     )
     parser.add_argument("--config", type=Path, required=True)
-    parser.add_argument("--tissue", default="blood")
+    parser.add_argument("--tissue", required=True)
     parser.add_argument("--cpus", type=int, default=1)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(

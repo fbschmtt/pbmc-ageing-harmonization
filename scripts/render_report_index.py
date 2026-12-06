@@ -74,14 +74,13 @@ def render_report_index(
     studies_config = _read_json(studies_config_path)
     pipeline_config = _read_json(Path(__file__).resolve().parents[1] / "config/pipeline.json")
     tissue_keys = sorted(pipeline_config.get("tissues", {}), key=len, reverse=True)
-    default_tissue = str(pipeline_config.get("default_tissue", "blood"))
 
     def tissue_slug(tissue: str, slug: str) -> str:
         prefix = f"{tissue}-"
         return slug if slug.startswith(prefix) else f"{prefix}{slug}"
 
     def tissue_for_slug(slug: str) -> str:
-        return next((tissue for tissue in tissue_keys if slug.startswith(f"{tissue}-")), default_tissue)
+        return next((tissue for tissue in tissue_keys if slug.startswith(f"{tissue}-")), "other")
     tissue_by_study = {
         str(study): str(record.get("tissue"))
         for study, record in studies_config.get("studies", {}).items()

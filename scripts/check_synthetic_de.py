@@ -315,6 +315,7 @@ def check_reports(
     outdir: Path,
     *,
     selected_cell_type: str | None = None,
+    tissue: str,
     config_path: Path = ROOT / "config/pipeline.json",
 ) -> None:
     cell_types, _, _, _, _, _ = _load_fixture(outdir)
@@ -332,9 +333,8 @@ def check_reports(
         cell_types = matching
     pipeline = json.loads(config_path.read_text(encoding="utf-8"))
     age_settings = pipeline["differential_expression"]["age_trajectory"]
-    default_tissue = str(pipeline["default_tissue"])
     for cell_type in cell_types:
-        slug = f"{default_tissue}-{'-'.join(cell_type.lower().split())}"
+        slug = f"{tissue}-{'-'.join(cell_type.lower().split())}"
         residual_report = outdir / "analysis" / "per_type" / slug / "analysis" / "report.html"
         if not residual_report.is_file():
             raise SystemExit(f"Missing single cell analysis report: {residual_report}")
@@ -518,7 +518,8 @@ def main() -> None:
         check_results(args.outdir)
     else:
         check_reports(
-            args.outdir, selected_cell_type=args.cell_type, config_path=args.config
+            args.outdir, selected_cell_type=args.cell_type, tissue="blood",
+            config_path=args.config,
         )
 
 

@@ -429,7 +429,14 @@
         "reference": "brain"
       },
       "provenance": {
-        "celltypes": "obs.class and obs.subclass define the source hierarchy; the trained Fullard subclass reference predicts retained harmonized labels",
+        "celltypes": "obs.subtype is retained as the finest native study_celltype label; obs.class and obs.subclass remain source hierarchy context, and the trained Fullard subclass reference predicts harmonized labels",
+        "technology": "obs.assay reports 10x 3' v3; all 600 cells in the current development downsample (200 from each configured shard) carry this value",
+        "aligner": "Paper methods: STARsolo",
+        "include_intronic": "Personal communication: intronic reads are included",
+        "subtype": "obs.subtype is the finest provided cell-type level and is retained as study_celltype",
+        "disease": "obs.disease is retained as diagnosis_summary; the individual diagnosis fields map to alzheimer_disease_status, lewy_body_dementia_status, frontotemporal_dementia_status, tauopathy_status, vascular_disease_status, atherosclerotic_cardiovascular_disease_status, schizophrenia_status, bipolar_disorder_status, parkinson_disease_status, and tardive_dyskinesia_status",
+        "genetic_ancestry": "obs.genetic_ancestry is retained as the canonical genetic_ancestry field",
+        "pmi": "No PMI field is present in the supplied Fullard H5AD observations",
         "study_site": "obs.Source identifies biobank source",
         "age": "Exact year and month stages are converted to years; open-ended stages remain missing",
         "disease_status": "Individual source diagnosis fields are retained; all input cells are included",
@@ -455,7 +462,14 @@
         "reference": "brain"
       },
       "provenance": {
-        "celltypes": "obs.cell_type retained as native label; Fullard subclass reference predicts harmonized labels",
+        "celltypes": "obs.cell_type retained as the finest provided native label; Fullard subclass reference predicts harmonized labels",
+        "technology": "The study used single-nucleus Multiome (RNA + ATAC); the supplied final_rna_data.h5ad contains the RNA expression modality used by this workflow",
+        "aligner": "Reported processing version: Cell Ranger ARC 2.0.2",
+        "include_intronic": "inferred yes from Cell Ranger ARC 2.0.2 default mode, which includes intronic alignments",
+        "PMI": "obs.PMI retained as canonical pmi in hours, without conversion",
+        "cohort": "obs.cohort retained as the canonical cohort field",
+        "genetic_ancestry": "obs.Ancestry retained as the canonical genetic_ancestry field",
+        "cell_qc": "Source doublet_score, pct_counts_rb, and leiden_2 are not retained in harmonized metadata",
         "study_site": "obs.Brain_bank",
         "batch_single_cell": "obs.batch, with sample-nested fallback for inconsistent assignments",
         "disease_status": "Not inferred per cell; all input cells are retained"

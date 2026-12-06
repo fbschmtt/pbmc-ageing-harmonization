@@ -26,7 +26,7 @@ def write_cell_type_manifest(
     split_manifest_path: Path | None = None,
     analysed_slugs: list[str] | None = None,
     selected_slugs: list[str] | None = None,
-    tissue: str = "blood",
+    tissue: str,
 ) -> dict:
     config = json.loads(config_path.read_text())
     analysis = config["cell_type_analysis"]
@@ -117,7 +117,7 @@ def main() -> None:
     parser.add_argument("--analysed-slug", action="append", default=[])
     parser.add_argument("--selected-slug", action="append", default=[])
     parser.add_argument("--report-dir", type=Path, nargs="*", default=[])
-    parser.add_argument("--tissue", default="blood")
+    parser.add_argument("--tissue", required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     write_cell_type_manifest(

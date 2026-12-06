@@ -72,8 +72,8 @@ for dependency ownership, failure isolation, and test composition.
   Tissue-specific pseudobulk grouping combines `sample` and that canonical
   label; study-qualified row IDs prevent cross-study collisions. The core
   workflow merges and emits pseudobulk inputs keyed by tissue through the same
-  channel path. `default_tissue` selects the tissue used by standalone analysis
-  commands that accept one input; it does not affect core tissue dispatch.
+  channel path. Entry points map `STUDIES` through the study registry, infer
+  the represented tissues, and discover their matching merge artifacts.
 - `src/pbmc_pipeline/harmonize.py`: creates the validated per-study H5AD.
   Its run report records feature-label provenance metrics, including the counts
   of symbol-like labels, Ensembl-like identifiers, missing labels, and duplicate

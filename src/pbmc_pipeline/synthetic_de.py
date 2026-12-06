@@ -57,10 +57,11 @@ def create_synthetic_pseudobulk(
     output_path: Path,
     *,
     trajectory_settings: AgeTrajectorySettings,
+    optional_covariates: list[str],
     seed: int = 413,
     samples_per_study: int | None = None,
     cells_per_pseudobulk: int = 15,
-    tissue: str = "blood",
+    tissue: str,
 ) -> Path:
     """Write a small pseudobulk H5AD with estimable, deliberately synthetic fits.
 
@@ -128,6 +129,10 @@ def create_synthetic_pseudobulk(
     cmv_values = np.resize(np.array(["negative", "positive", "negative", "positive"]), samples_per_study)
     smoking_values = np.resize(
         np.array(["no", "yes", "yes", "no"]), samples_per_study
+    )
+    pmi_values = (
+        rng.permutation(np.linspace(2.0, 48.0, samples_per_study))
+        if "pmi" in optional_covariates else None
     )
 
     base_genes = [f"SYNTH_GENE_{index:03d}" for index in range(80)]
@@ -224,24 +229,25 @@ def create_synthetic_pseudobulk(
                     rng.negative_binomial(size, probability).astype(np.int32)
                     * SYNTHETIC_COUNT_SCALE_FACTOR
                 )
-                rows.append(
-                    {
-                        "study": study,
-                        "technology": SYNTHETIC_STUDY_TECHNOLOGIES[study],
-                        "include_intronic": SYNTHETIC_STUDY_INTRONIC_STATUS[study],
-                        "study_site": study_site,
-                        "sample": sample,
-                        "age": float(age),
-                        "sex": sex,
-                        "bmi": bmi,
-                        "cmv": cmv,
-                        "smoking_status": smoking_status,
-                        "n_cells": int(cells_per_pseudobulk),
-                        "total_counts": int(counts.sum()),
-                        label_column: cell_type,
-                        "tissue": tissue,
-                    }
-                )
+                row = {
+                    "study": study,
+                    "technology": SYNTHETIC_STUDY_TECHNOLOGIES[study],
+                    "include_intronic": SYNTHETIC_STUDY_INTRONIC_STATUS[study],
+                    "study_site": study_site,
+                    "sample": sample,
+                    "age": float(age),
+                    "sex": sex,
+                    "bmi": bmi,
+                    "cmv": cmv,
+                    "smoking_status": smoking_status,
+                    "n_cells": int(cells_per_pseudobulk),
+                    "total_counts": int(counts.sum()),
+                    label_column: cell_type,
+                    "tissue": tissue,
+                }
+                if pmi_values is not None:
+                    row["pmi"] = float(pmi_values[sample_index])
+                rows.append(row)
                 count_rows.append(counts)
 
     obs = pd.DataFrame(rows, index=pd.Index(
@@ -306,7 +312,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=413)
     parser.add_argument("--samples-per-study", type=int)
     parser.add_argument("--cells-per-pseudobulk", type=int, default=15)
-    parser.add_argument("--tissue", choices=("blood", "brain"), default="blood")
+    parser.add_argument("--tissue", choices=("blood", "brain"), required=True)
     args = parser.parse_args()
     pipeline = read_json(args.config)
     trajectory_settings = AgeTrajectorySettings.from_mapping(
@@ -323,6 +329,9 @@ def main() -> None:
     output = create_synthetic_pseudobulk(
         args.output,
         trajectory_settings=trajectory_settings,
+        optional_covariates=pipeline["differential_expression"][
+            "optional_covariates_by_tissue"
+        ][args.tissue],
         seed=args.seed,
         samples_per_study=samples_per_study,
         cells_per_pseudobulk=args.cells_per_pseudobulk,

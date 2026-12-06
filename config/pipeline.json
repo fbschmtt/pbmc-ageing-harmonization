@@ -5,7 +5,6 @@
   "input_sources": "config/input_sources.json",
   "input_root": ".",
   "test_input_root": "test_data",
-  "default_tissue": "blood",
   "output_dir": "output/harmonization/harmonized",
   "report_dir": "output/harmonization/provenance",
   "models": {
@@ -62,6 +61,10 @@
       "n_neighbors": 50,
       "n_pcs": 30
     },
+    "harmony": {
+      "epsilon_harmony": 0.0001,
+      "max_iter_harmony": 20
+    },
     "random_seed": 42,
     "output_compression": "gzip"
   },
@@ -113,7 +116,7 @@
     ]
   },
   "cell_type_analysis": {
-    "analysis_version": 5,
+    "analysis_version": 7,
     "min_cells": 50,
     "min_cluster_fraction_denominator_cells": 10,
     "clustering": {
@@ -184,36 +187,36 @@
       "pDC": "DC"
     },
     "l2_parent_l1_provenance": "inferred manually from AIFI L2 label semantics and checked against the shipped AIFI L1/L2 reference-model label vocabularies; validate against the AIFI atlas paper and reference-model taxonomy before inferential use",
-    "brain_subclass_parent_class": {
-      "Adaptive": "Immune",
-      "Astro": "Astro",
-      "EN_L2_3_IT": "EN",
-      "EN_L3_5_IT_1": "EN",
-      "EN_L3_5_IT_2": "EN",
-      "EN_L3_5_IT_3": "EN",
-      "EN_L5_6_NP": "EN",
-      "EN_L5_ET": "EN",
-      "EN_L6B": "EN",
-      "EN_L6_CT": "EN",
-      "EN_L6_IT_1": "EN",
-      "EN_L6_IT_2": "EN",
-      "Endo": "Endo",
-      "IN_ADARB2": "IN",
-      "IN_LAMP5_LHX6": "IN",
-      "IN_LAMP5_RELN": "IN",
-      "IN_PVALB": "IN",
-      "IN_PVALB_CHC": "IN",
-      "IN_SST": "IN",
-      "IN_VIP": "IN",
-      "Micro": "Immune",
-      "OPC": "OPC",
-      "Oligo": "Oligo",
-      "PC": "Mural",
-      "PVM": "Immune",
-      "SMC": "Mural",
-      "VLMC": "Mural"
+    "brain_abundance_group": {
+      "Adaptive": "Other",
+      "Astro": "Brain — glia",
+      "EN_L2_3_IT": "Brain — neurons — excitatory",
+      "EN_L3_5_IT_1": "Brain — neurons — excitatory",
+      "EN_L3_5_IT_2": "Brain — neurons — excitatory",
+      "EN_L3_5_IT_3": "Brain — neurons — excitatory",
+      "EN_L5_6_NP": "Brain — neurons — excitatory",
+      "EN_L5_ET": "Brain — neurons — excitatory",
+      "EN_L6B": "Brain — neurons — excitatory",
+      "EN_L6_CT": "Brain — neurons — excitatory",
+      "EN_L6_IT_1": "Brain — neurons — excitatory",
+      "EN_L6_IT_2": "Brain — neurons — excitatory",
+      "Endo": "Brain — vascular and support",
+      "IN_ADARB2": "Brain — neurons — inhibitory",
+      "IN_LAMP5_LHX6": "Brain — neurons — inhibitory",
+      "IN_LAMP5_RELN": "Brain — neurons — inhibitory",
+      "IN_PVALB": "Brain — neurons — inhibitory",
+      "IN_PVALB_CHC": "Brain — neurons — inhibitory",
+      "IN_SST": "Brain — neurons — inhibitory",
+      "IN_VIP": "Brain — neurons — inhibitory",
+      "Micro": "Brain — glia",
+      "OPC": "Brain — glia",
+      "Oligo": "Brain — glia",
+      "PC": "Brain — vascular and support",
+      "PVM": "Brain — glia",
+      "SMC": "Brain — vascular and support",
+      "VLMC": "Brain — vascular and support"
     },
-    "brain_subclass_parent_class_provenance": "Recorded from obs.class and obs.subclass in all three configured Fullard26 CELLxGENE shards; the subclass-to-class assignments were consistent across shards."
+    "brain_abundance_group_provenance": "Uses the curated brain display groups in config/frontend.json: excitatory neurons, inhibitory neurons, glia, and vascular/support. Adaptive is assigned to the existing Other fallback; PC is included with vascular/support."
   },
   "differential_expression": {
     "method": "pydeseq2",
@@ -269,11 +272,11 @@
       "umap_min_dist": 0.15,
       "random_state": 413
     },
-    "optional_covariates": [
-      "bmi",
-      "cmv",
-      "smoking_status"
-    ],
+    "optional_covariates_by_tissue": {
+      "blood": ["bmi", "cmv", "smoking_status"],
+      "brain": ["pmi"]
+    },
+    "optional_covariate_minimum_coverage": 0.95,
     "abundance": {
       "min_fraction_denominator_cells": 10,
       "fraction_model": {
@@ -296,16 +299,16 @@
       },
       "exclude_positive_diagnosis_fields_by_study": {
         "fullard26": [
-          "fullard_AD_status",
-          "fullard_DLBD_status",
-          "fullard_FTD_status",
-          "fullard_Tauopathy_status",
-          "fullard_Vascular_status",
-          "fullard_ASCVD_status",
-          "fullard_Schizophrenia",
-          "fullard_Bipolar_Disorder",
-          "fullard_Parkinson_disease",
-          "fullard_Tardive_dyskinesia"
+          "alzheimer_disease_status",
+          "lewy_body_dementia_status",
+          "frontotemporal_dementia_status",
+          "tauopathy_status",
+          "vascular_disease_status",
+          "atherosclerotic_cardiovascular_disease_status",
+          "schizophrenia_status",
+          "bipolar_disorder_status",
+          "parkinson_disease_status",
+          "tardive_dyskinesia_status"
         ]
       }
     }
@@ -324,7 +327,7 @@
       "cell_type_column": "harmonized_celltype",
       "abundance_parent": {
         "mode": "cell_type_hierarchy",
-        "mapping": "brain_subclass_parent_class"
+        "mapping": "brain_abundance_group"
       },
       "pseudobulk_groupby": [
         "sample",

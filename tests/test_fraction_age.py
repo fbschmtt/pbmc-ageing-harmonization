@@ -32,7 +32,11 @@ def test_per_study_age_effects_align_reference_and_preserve_zero_counts() -> Non
     abundance = _input()
     abundance.loc[0, 'n_cells'] = 0
     result, status = fit_fraction_age_bins(abundance, settings=SETTINGS,
-                                          min_denominator_cells=10, minimum_samples_per_bin=5)
+                                          min_denominator_cells=10, minimum_samples_per_bin=5,
+                                          candidate_covariates=["study_site", "sex"],
+                                          selected_optional_covariates_by_study={},
+                                          optional_covariate_selection_by_study={},
+                                          minimum_covariate_coverage=0.95)
     parent = result.loc[result['denominator'] == 'l1_parent']
     assert len(parent) == 6
     assert set(parent.loc[parent['age_bin'] == '20-30', 'estimate']) == {0.0}
@@ -51,7 +55,11 @@ def test_missing_reference_and_unsupported_bins_are_not_fabricated() -> None:
     abundance = abundance.loc[~((abundance['study'] == 'a') & (abundance['age'] == 25))]
     abundance = abundance.loc[~((abundance['study'] == 'b') & (abundance['age'] == 45) & (abundance['sex'] == 'male'))]
     result, status = fit_fraction_age_bins(abundance, settings=replace(SETTINGS),
-                                          min_denominator_cells=10, minimum_samples_per_bin=5)
+                                          min_denominator_cells=10, minimum_samples_per_bin=5,
+                                          candidate_covariates=["study_site", "sex"],
+                                          selected_optional_covariates_by_study={},
+                                          optional_covariate_selection_by_study={},
+                                          minimum_covariate_coverage=0.95)
     assert set(result['study']) == {'b'}
     assert '40-50' not in set(result['age_bin'])
     assert any(item['study'] == 'a' and item['status'] == 'skipped' for item in status)
@@ -60,11 +68,19 @@ def test_missing_reference_and_unsupported_bins_are_not_fabricated() -> None:
 def test_missing_site_is_explicit_and_rank_deficiency_skips() -> None:
     abundance = _input()
     _, missing = fit_fraction_age_bins(abundance.drop(columns='study_site'), settings=SETTINGS,
-                                       min_denominator_cells=10, minimum_samples_per_bin=5)
+                                       min_denominator_cells=10, minimum_samples_per_bin=5,
+                                       candidate_covariates=["study_site", "sex"],
+                                       selected_optional_covariates_by_study={},
+                                       optional_covariate_selection_by_study={},
+                                       minimum_covariate_coverage=0.95)
     assert 'study_site' in missing[0]['reason']
     abundance['sex'] = np.where(abundance['age'] == 25, 'female', 'male')
     result, status = fit_fraction_age_bins(abundance, settings=SETTINGS,
-                                          min_denominator_cells=10, minimum_samples_per_bin=5)
+                                          min_denominator_cells=10, minimum_samples_per_bin=5,
+                                          candidate_covariates=["study_site", "sex"],
+                                          selected_optional_covariates_by_study={},
+                                          optional_covariate_selection_by_study={},
+                                          minimum_covariate_coverage=0.95)
     assert result.empty
     assert all('rank-deficient' in item['reason'] for item in status)
 
@@ -89,6 +105,9 @@ def test_adjusted_reference_averages_model_covariates_across_study_samples() -> 
     abundance = pd.DataFrame(rows)
     results, _ = fit_fraction_age_bins(
         abundance, settings=SETTINGS, min_denominator_cells=10, minimum_samples_per_bin=5,
+        candidate_covariates=["study_site", "sex"],
+        selected_optional_covariates_by_study={"a": ["bmi", "cmv"]},
+        optional_covariate_selection_by_study={}, minimum_covariate_coverage=0.95,
     )
     reference = results.loc[
         (results['denominator'] == 'l1_parent') & (results['age_bin'] == '20-30')

@@ -11,7 +11,7 @@ from pbmc_pipeline.notebook import render_notebook
 
 def generate_cell_type_report(
     *, input_path: Path, analysis_path: Path, output_dir: Path, template_path: Path,
-    config_path: Path, tissue: str = "blood",
+    config_path: Path, tissue: str,
 ) -> Path:
     for path in (input_path, analysis_path, template_path, config_path):
         if not path.exists():
@@ -38,7 +38,7 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--template", type=Path, required=True)
     parser.add_argument("--config", type=Path, required=True)
-    parser.add_argument("--tissue", default="blood")
+    parser.add_argument("--tissue", required=True)
     args = parser.parse_args()
     print(generate_cell_type_report(
         input_path=args.input,

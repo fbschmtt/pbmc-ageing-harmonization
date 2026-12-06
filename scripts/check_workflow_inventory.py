@@ -85,7 +85,7 @@ def _same_file(source: Path, published: Path) -> None:
 
 
 def check_gene_profiles(tasks: list[dict], outdir: Path, *, planted_gene: bool = True,
-                        tissue: str = 'blood') -> int:
+                        tissue: str) -> int:
     requests = {}
     for tissue_slug, task in task_index(tasks, 'SELECT_PROFILE_GENES').items():
         tissue, slug = tissue_slug.split('/', 1)
@@ -138,8 +138,11 @@ def check_gene_profiles(tasks: list[dict], outdir: Path, *, planted_gene: bool =
     return len(requests)
 
 
-def check_cell_type_selections(tasks: list[dict], selected: set[str], *, default_tissue: str) -> None:
-    """Check per-tissue analysis tasks against current manifests and requested default-tissue types."""
+def check_cell_type_selections(
+    tasks: list[dict], selected: set[str], *,
+    expected_tissues: set[str] | None = None,
+) -> None:
+    """Check per-tissue analysis tasks against current manifests and tissue-qualified selections."""
     manifests = [task for task in tasks if task_identity(task)[0] == 'WRITE_CELL_TYPE_MANIFEST']
     if not manifests:
         raise ValueError('No current tissue-specific cell-type manifests were produced')
@@ -158,13 +161,19 @@ def check_cell_type_selections(tasks: list[dict], selected: set[str], *, default
         records = [*manifest.get('cell_types', []), *manifest.get('failed_cell_types', [])]
         expected_by_tissue[tissue] = {str(record['slug']) for record in records}
 
-    if default_tissue not in expected_by_tissue:
-        raise ValueError(f'No current cell-type manifest for default tissue {default_tissue!r}')
-    if selected != expected_by_tissue[default_tissue]:
+    if expected_tissues is not None and set(expected_by_tissue) != expected_tissues:
         raise ValueError(
-            f'{default_tissue} cell-type manifest differs from requested selection: '
-            f'expected={sorted(selected)}, manifest={sorted(expected_by_tissue[default_tissue])}'
+            'Cell-type manifests differ from selected core tissues: '
+            f'expected={sorted(expected_tissues)}, manifests={sorted(expected_by_tissue)}'
         )
+
+    for tissue, manifest_slugs in expected_by_tissue.items():
+        tissue_selected = {slug for slug in selected if slug.startswith(f'{tissue}-')}
+        if selected and tissue_selected != manifest_slugs:
+            raise ValueError(
+                f'{tissue} cell-type manifest differs from requested selection: '
+                f'expected={sorted(tissue_selected)}, manifest={sorted(manifest_slugs)}'
+            )
 
     for process in ('ANALYSE_CELL_TYPE', 'RENDER_CELL_TYPE_REPORT'):
         actual = set(task_index(tasks, process))
@@ -174,7 +183,7 @@ def check_cell_type_selections(tasks: list[dict], selected: set[str], *, default
 
 
 def check_inventory(outdir: Path, *, mode: str, cell_types: str, clock_cell_type: str,
-                    config_path: Path = Path('config/pipeline.json')) -> None:
+                    config_path: Path = Path('config/pipeline.json'), studies: str = 'all') -> None:
     summary = json.loads((outdir / 'workflow_summary.json').read_text())
     tasks = require_branches(summary, mode)
     for task in tasks:
@@ -182,17 +191,63 @@ def check_inventory(outdir: Path, *, mode: str, cell_types: str, clock_cell_type
             raise ValueError(f'Task exit code disagrees with trace: {task["name"]}')
     selected = {value.strip() for value in cell_types.split(',') if value.strip()}
     pipeline = json.loads(config_path.read_text())
-    default_tissue = str(pipeline['default_tissue'])
-    selected_slugs = {value if value.startswith(f'{default_tissue}-') else f'{default_tissue}-{value}'
-                      for value in selected}
-    check_cell_type_selections(tasks, selected_slugs, default_tissue=default_tissue)
-    clock_slug = (clock_cell_type if clock_cell_type.startswith(f'{default_tissue}-')
-                  else f'{default_tissue}-{clock_cell_type}')
-    for process, expected in (('FIT_AGE_CLOCK', {clock_slug}), ('RENDER_AGE_CLOCK', {clock_slug})):
+    configured_tissues = set(pipeline['tissues'])
+    study_registry = json.loads((config_path.parent.parent / pipeline['studies_config']).read_text())
+    configured_studies = study_registry['studies']
+    selected_studies = sorted(configured_studies) if studies == 'all' else [
+        value.strip() for value in studies.split(',') if value.strip()
+    ]
+    unknown_studies = sorted(set(selected_studies) - set(configured_studies))
+    if unknown_studies:
+        raise ValueError(f'Unknown studies in selection: {unknown_studies}')
+    study_tissues = {str(configured_studies[study]['tissue']) for study in selected_studies}
+    unknown_prefixes = {
+        slug for slug in selected
+        if not any(slug.startswith(f'{tissue}-') for tissue in configured_tissues)
+    }
+    if unknown_prefixes:
+        raise ValueError(f'Cell-type selections require configured tissue prefixes: {sorted(unknown_prefixes)}')
+    expected_tissues = None
+    core_tissues = None
+    if mode == 'full':
+        run_manifest = json.loads((outdir / 'run_manifest.json').read_text())
+        core_tissues = {
+            str(record['tissue']) for record in run_manifest.get('study_shards', [])
+            if record.get('tissue') is not None
+        }
+    selected_tissues = {
+        tissue for tissue in configured_tissues
+        if any(slug.startswith(f'{tissue}-') for slug in selected)
+    }
+    if mode == 'analysis':
+        merged_root = outdir / 'harmonization' / 'merged'
+        inferred = set()
+        for tissue, specification in pipeline['tissues'].items():
+            prefix = specification.get('merge_artifact_prefix', f'{tissue}_')
+            if ((merged_root / f'{prefix}single_cell_merged.h5ad').is_file()
+                    and (merged_root / f'{prefix}pseudobulk_merged.h5ad').is_file()):
+                inferred.add(tissue)
+        expected_tissues = inferred & study_tissues
+    elif selected:
+        expected_tissues = selected_tissues if core_tissues is None else selected_tissues & core_tissues
+    elif core_tissues is not None:
+        expected_tissues = core_tissues
+    else:
+        expected_tissues = configured_tissues
+    check_cell_type_selections(
+        tasks, selected,
+        expected_tissues=expected_tissues,
+    )
+    if 'blood' not in configured_tissues:
+        raise ValueError('Age-clock inventory requires configured blood tissue')
+    clock_slug = (clock_cell_type if clock_cell_type.startswith('blood-')
+                  else f'blood-{clock_cell_type}')
+    clock_slugs = {clock_slug}
+    for process, expected in (('FIT_AGE_CLOCK', clock_slugs), ('RENDER_AGE_CLOCK', clock_slugs)):
         actual = set(task_index(tasks, process))
         if not expected or actual != expected:
             raise ValueError(f'{process} selection differs: expected={sorted(expected)}, actual={sorted(actual)}')
-    count = check_gene_profiles(tasks, outdir, tissue=default_tissue)
+    count = check_gene_profiles(tasks, outdir, tissue='blood')
     # Benchmark task count is configuration-dependent; never pin the whole graph's task total.
     counts = Counter(task_identity(task)[0] for task in tasks)
     print(f'Current workflow inventory passed ({mode}): {len(tasks)} successful tasks, '
@@ -206,9 +261,11 @@ def main() -> None:
     parser.add_argument('--cell-types', required=True)
     parser.add_argument('--clock-cell-type', default='cd14-monocyte')
     parser.add_argument('--config', type=Path, default=Path('config/pipeline.json'))
+    parser.add_argument('--studies', default='all')
     args = parser.parse_args()
     check_inventory(args.outdir, mode=args.mode, cell_types=args.cell_types,
-                    clock_cell_type=args.clock_cell_type, config_path=args.config)
+                    clock_cell_type=args.clock_cell_type,
+                    config_path=args.config, studies=args.studies)
 
 
 if __name__ == '__main__':

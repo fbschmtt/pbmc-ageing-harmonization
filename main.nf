@@ -9,15 +9,13 @@ include { INTEGRATION_BENCHMARK } from './workflows/integration_benchmark'
 include { TOP_GENE_PROFILES } from './workflows/gene_profiles'
 include { AGE_CLOCKS } from './workflows/age_clocks'
 include { GENERATE_SYNTHETIC_PSEUDOBULK } from './modules/synthetic_inputs'
-include { parseCellTypeSelection; tissueSlugPrefix; namespaceCellTypeSelection } from './modules/cell_type_selection'
+include { parseCellTypeSelection; tissueSlugPrefix } from './modules/cell_type_selection'
+include { discoverTissueMerges; tissuesForStudies } from './modules/tissue_inputs'
 
 workflow {
     def mode = params.mode.toString()
     if (!(mode in ['harmonization', 'analysis', 'full'])) {
         error "Unknown --mode '${mode}'. Choose harmonization, analysis, or full."
-    }
-    if (mode == 'analysis' && (!params.merged_input || !params.pseudobulk_input)) {
-        error "Analysis mode requires both --merged_input and --pseudobulk_input."
     }
     if (mode != 'harmonization') {
         def problem = profileCountError(params.top_age_gene_count)
@@ -49,10 +47,11 @@ workflow {
     def pseudobulks = null
     def reference_models = channel.empty()
     if (mode == 'analysis') {
-        def analysis_tissue = params.tissue ?: settings.default_tissue ?: 'blood'
-        single_cell = channel.value(tuple(analysis_tissue, file(params.merged_input, checkIfExists: true)))
-        pseudobulks = channel.value(tuple(analysis_tissue,
-            file(params.pseudobulk_input, checkIfExists: true)))
+        def selected_tissues = tissuesForStudies(root, settings, params.studies)
+        def single_records = discoverTissueMerges(root, params.outdir, settings, 'single_cell_merged.h5ad', selected_tissues)
+        def pseudo_records = discoverTissueMerges(root, params.outdir, settings, 'pseudobulk_merged.h5ad', selected_tissues)
+        single_cell = channel.fromList(single_records)
+        pseudobulks = channel.fromList(pseudo_records)
     } else {
         CORE(root, mode == 'full' || switches.merge_single_cell, config)
         single_cell = CORE.out.single_cell
@@ -60,9 +59,6 @@ workflow {
         reference_models = CORE.out.reference
     }
     if (mode != 'harmonization') {
-        def default_tissue = params.tissue ?: settings.default_tissue ?: 'blood'
-        def default_analysis_input = pseudobulks.filter { tissue, _path -> tissue == default_tissue }
-            .map { _tissue, path -> path }
         def de_inputs = pseudobulks
         if (switches.synthetic_analysis) {
             def synthetic_tissue_inputs = channel.fromList(
@@ -70,9 +66,6 @@ workflow {
             ).combine(config)
             GENERATE_SYNTHETIC_PSEUDOBULK(synthetic_tissue_inputs)
             de_inputs = GENERATE_SYNTHETIC_PSEUDOBULK.out.pseudobulk
-            default_analysis_input = de_inputs
-                .filter { tissue, _path -> tissue == default_tissue }
-                .map { _tissue, path -> path }
         }
         DIFFERENTIAL_EXPRESSION(
             de_inputs, config,
@@ -86,18 +79,23 @@ workflow {
             params.top_age_gene_count as int, root,
         )
         def requested_cell_types = parseCellTypeSelection(params.cell_types)
-        def tissue_specs = channel.fromList(settings.tissues.collect { tissue, specification ->
+        def configured_tissues = settings.tissues.keySet().collect { tissue -> tissue.toString() }
+        def tissue_spec_records = settings.tissues.collect { tissue, specification ->
             def slug_prefix = tissueSlugPrefix(tissue)
-            def tissue_selection = tissue == default_tissue
-                ? namespaceCellTypeSelection(tissue, requested_cell_types)
-                : []
+            def tissue_selection = requested_cell_types.findAll { slug ->
+                slug.startsWith(slug_prefix) || !configured_tissues.any { other -> slug.startsWith("${other}-") }
+            }.collect { slug -> slug.startsWith(slug_prefix) ? slug : "${slug_prefix}${slug}" }
             tuple(
                 tissue,
                 specification.cell_type_column,
                 slug_prefix,
                 tissue_selection,
             )
-        })
+        }
+        if (requested_cell_types) {
+            tissue_spec_records = tissue_spec_records.findAll { record -> record[3] }
+        }
+        def tissue_specs = channel.fromList(tissue_spec_records)
         def cell_type_models = channel.empty()
         settings.annotation_references.each { reference_name, reference ->
             def tissue = reference.tissue ?: reference_name
@@ -122,10 +120,13 @@ workflow {
             channel.value(file(root.resolve('reports/cell_type_report.py'), checkIfExists: true)),
             tissue_specs,
             cell_type_models,
-            DIFFERENTIAL_EXPRESSION.out.models_by_tissue,
+            DIFFERENTIAL_EXPRESSION.out.models,
         )
         if (switches.run_clocks) {
-            AGE_CLOCKS(default_analysis_input, config, params.clock_cell_type ?: '', root)
+            // Age clocks are blood-only; AGE_CLOCKS selects blood from the
+            // available pseudobulk inputs and ignores other tissues.
+            def clock_inputs = switches.synthetic_analysis ? de_inputs : pseudobulks
+            AGE_CLOCKS(clock_inputs, config, params.clock_cell_type ?: '', root)
         }
         if (switches.run_benchmark) {
             def benchmark_settings = settings.integration_benchmark.tissues

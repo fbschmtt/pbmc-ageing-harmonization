@@ -1,14 +1,14 @@
 process LIST_CLOCK_CELL_TYPES {
     container params.python_image
     input:
-    path pseudobulk_input
+    tuple val(tissue), path(pseudobulk_input)
     path pipeline_config
     val selection
     path index_script
 
     output:
-    path 'cell_types.tsv', emit: types
-    path 'expected.json', emit: expected
+    tuple val(tissue), path('cell_types.tsv'), emit: types
+    tuple val(tissue), path('expected.json'), emit: expected
 
     script:
     """
@@ -40,10 +40,8 @@ process FIT_AGE_CLOCK {
         pattern: '*.status.json'
 
     input:
-    path pseudobulk_input
+    tuple val(tissue), path(pseudobulk_input), val(slug), val(cell_type), val(input_identity)
     path pipeline_config
-    tuple val(slug), val(cell_type)
-    val input_identity
     path clock_script
 
     output:

@@ -44,6 +44,7 @@ def test_age_trajectory_report_and_clustering_choices_are_explicit_and_validated
     assert pipeline["differential_expression"][
         "study_comparison_minimum_samples_per_bin"
     ] == 5
+    assert pipeline["differential_expression"]["optional_covariate_minimum_coverage"] == 0.95
     assert pipeline["differential_expression"]["expression_atlas"]["minimum_study_cell_type_total_counts"] == 1_000_000
     wgcna = pipeline["cell_type_analysis"]["residual_wgcna"]
     assert ResidualWGCNASettings.from_mapping(wgcna).to_mapping() == wgcna
@@ -62,6 +63,13 @@ def test_age_trajectory_report_and_clustering_choices_are_explicit_and_validated
     ] = 1
     with pytest.raises(ConfigurationError, match="study_comparison_minimum_samples_per_bin"):
         validate_configuration(invalid_study_comparison, studies, schema, input_sources)
+
+    invalid_covariate_coverage = copy.deepcopy(pipeline)
+    invalid_covariate_coverage["differential_expression"][
+        "optional_covariate_minimum_coverage"
+    ] = 1.1
+    with pytest.raises(ConfigurationError, match="optional_covariate_minimum_coverage"):
+        validate_configuration(invalid_covariate_coverage, studies, schema, input_sources)
 
     incomplete = age_trajectory.copy()
     incomplete.pop("umap_min_dist")
@@ -237,7 +245,8 @@ def test_invalid_analysis_configuration_fails_before_reading_data(tmp_path, monk
             arguments = [command]
             if command == "cell_type":
                 arguments += ["analyse"]
-            arguments += ["--input", str(missing), "--config", str(config), "--output-dir", str(output)]
+            arguments += ["--input", str(missing), "--config", str(config), "--output-dir", str(output),
+                          "--tissue", "blood"]
             monkeypatch.setattr("sys.argv", arguments)
             {"cell_type": cell_type.main, "differential_expression": differential_expression.main}[command]()
     assert not output.exists()

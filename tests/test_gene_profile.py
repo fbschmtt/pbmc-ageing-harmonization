@@ -25,10 +25,32 @@ from scripts.profile_gene import (
     _fit_study_age_bin_trajectories,
     _fit_study_slope_profile,
     _prepare_model_for_cache,
+    main,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
 PIPELINE_PATH = ROOT / "config" / "pipeline.json"
+
+
+def test_render_only_does_not_require_pseudobulk_input(tmp_path, monkeypatch, capsys) -> None:
+    calls = []
+    monkeypatch.setattr(
+        "scripts.profile_gene.generate_gene_profile_report",
+        lambda **kwargs: calls.append(kwargs) or tmp_path / "report.html",
+    )
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "profile_gene.py", "--cell-type", "Astro", "--render-only",
+            "--output-dir", str(tmp_path), "--template", str(tmp_path / "template.py"),
+        ],
+    )
+
+    main()
+
+    assert len(calls) == 1
+    assert calls[0]["profile_dir"] == tmp_path
+    assert capsys.readouterr().out.strip() == str(tmp_path / "report.html")
 
 
 def test_study_slope_coefficient_annotations_match_reported_contrasts() -> None:

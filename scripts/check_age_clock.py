@@ -30,18 +30,13 @@ METHOD_OUTPUTS = (
 )
 
 
-def check_age_clock(
-    outdir: Path, cell_type: str, methods: tuple[str, ...] = METHODS, *, tissue: str | None = None,
-) -> None:
+def _check_age_clock_slug(outdir: Path, slug: str, methods: tuple[str, ...]) -> None:
     unknown_methods = sorted(set(methods) - set(METHODS))
     if not methods or unknown_methods:
         raise SystemExit(
             f"Age-clock methods must be selected from {METHODS}; "
             f"received {methods} (unknown={unknown_methods})"
         )
-    config = json.loads((Path(__file__).resolve().parents[1] / "config/pipeline.json").read_text())
-    tissue = tissue or str(config.get("default_tissue", "blood"))
-    slug = cell_type if cell_type.startswith(f"{tissue}-") else f"{tissue}-{slugify(cell_type)}"
     clock_root = outdir / "analysis" / "per_type" / slug / "ageing_clock"
     required = [
         clock_root / "age_clock.json",
@@ -91,14 +86,29 @@ def check_age_clock(
         report_html = (method_root / "report.html").read_text(errors="replace")
         if "Convergence diagnostics" not in report_html:
             raise SystemExit(f"{method_root / 'report.html'} lacks convergence diagnostics")
-    print(f"Age-clock output files are present for {cell_type} ({len(required)} files)")
+    print(f"Age-clock output files are present for {slug} ({len(required)} files)")
+
+
+def check_age_clock(outdir: Path, cell_type: str, methods: tuple[str, ...] = METHODS) -> None:
+    requested = slugify(cell_type)
+    per_type = outdir / "analysis" / "per_type"
+    if (per_type / requested / "ageing_clock").is_dir():
+        slugs = [requested]
+    else:
+        slugs = sorted(
+            path.name for path in per_type.glob(f"*-{requested}")
+            if (path / "ageing_clock").is_dir()
+        )
+    if not slugs:
+        raise ValueError(f"No age-clock output matches {cell_type!r} under {per_type}")
+    for slug in slugs:
+        _check_age_clock_slug(outdir, slug, methods)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--outdir", type=Path, default=Path("output/test"))
     parser.add_argument("--cell-type", default="cd14-monocyte")
-    parser.add_argument("--tissue")
     parser.add_argument(
         "--methods", default=",".join(METHODS),
         help="Comma-separated clock IDs to check (default: all six methods)",
@@ -107,7 +117,6 @@ def main() -> None:
     check_age_clock(
         args.outdir, args.cell_type,
         tuple(name.strip() for name in args.methods.split(",") if name.strip()),
-        tissue=args.tissue,
     )
 
 

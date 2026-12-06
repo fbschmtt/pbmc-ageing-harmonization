@@ -374,7 +374,7 @@ abundance_path = de_dir / "abundance_input.tsv"
 if not abundance_path.is_file():
     raise FileNotFoundError(f"{abundance_path}: rerun the per-type DE task to create abundance inputs")
 adata = SimpleNamespace(obs=pd.read_csv(abundance_path, sep="	"))
-tissue = str(de_run_metadata.get("tissue", "blood"))
+tissue = str(de_run_metadata["tissue"])
 tissue_plural = "brain cells" if tissue == "brain" else "PBMCs"
 parent_column = "cell_type_parent" if "cell_type_parent" in adata.obs else "aifi_l1_parent_for_l2"
 parent_values = adata.obs[parent_column].unique()
@@ -744,16 +744,13 @@ def plot_residual_wgcna(result, cmv_results, smoking_results):
     display(Markdown("#### Module structure"))
     display(Markdown(
         "Module color names are WGCNA identifiers, not biological labels, and can change when "
-        "the network is refit. Grey marks genes that were not assigned to a module. "
-        "The `n_cmv_yes/no` and `n_smoking_yes/no` fields "
-        "count samples with observed yes/no status used in each eigengene association. They "
-        "repeat across modules because eigengenes use the same samples."
+        "the network is refit. Grey marks genes that were not assigned to a module."
     ))
-    summary_columns = [
+    summary_columns = (["module", "n_genes"] if tissue == "brain" else [
         "module", "n_genes", "n_cmv_associated_genes", "cmv_eigengene_correlation",
         "cmv_eigengene_fdr", "n_smoking_associated_genes",
         "smoking_eigengene_correlation", "smoking_eigengene_fdr",
-    ]
+    ])
     summary_display = summary[[column for column in summary_columns if column in summary]].rename(
         columns={
             "module": "Module", "n_genes": "Genes",
@@ -768,6 +765,21 @@ def plot_residual_wgcna(result, cmv_results, smoking_results):
     display_collapsible_table(
         summary_display, "Show residual WGCNA module summary", max_height=480,
     )
+    if tissue == "brain":
+        associations = read_table(
+            diagnostics_dir / "residual_wgcna/module_covariate_associations.csv",
+            optional=True,
+        )
+        display(Markdown(
+            "Brain residual modules are summarized against recorded metadata covariates. "
+            "Blood-only CMV and smoking contrasts are not run for this tissue."
+        ))
+        if not associations.empty:
+            display_collapsible_table(
+                associations.sort_values("pvalue"),
+                "Show brain residual module associations", max_height=520,
+            )
+        return
     display_modules = wgcna_modules_for_display(summary)
     shown = summary.loc[summary["module"].isin(display_modules)].sort_values(
         "n_genes", ascending=True
@@ -1120,11 +1132,7 @@ def plot_residual_cluster_markers(annotations, settings):
 
 def plot_residual_sample_umaps(table, *, minimum_umap_samples):
     """Show residual clusters and sample metadata over the residual UMAP."""
-    diagnostic_columns = [
-        "sample_key", "umap_1", "umap_2", "residual_cluster", "bmi", "cmv",
-        "smoking_status", "ethnicity", "technology", "batch_single_cell", "sex",
-        "age", "log10_total_counts", "study",
-    ]
+    model_covariates = ["age", "sex", "log10_total_counts", "study_site"]
     report_log(
         f"residual_umap_input_start type={type(table).__name__} "
         f"shape={getattr(table, 'shape', 'unknown')} "
@@ -1153,7 +1161,9 @@ def plot_residual_sample_umaps(table, *, minimum_umap_samples):
         f"residual_umap_leiden_diagnostics selected_resolution={selected_resolutions} "
         f"tested_label_counts={leiden_counts}"
     )
-    for column in diagnostic_columns:
+    for column in dict.fromkeys([
+        "sample_key", "umap_1", "umap_2", "residual_cluster", *model_covariates,
+    ]):
         if column in table:
             report_log(f"residual_umap_input_column {_report_column_diagnostics(table, column)}")
     if "sample_key" in table:
@@ -1334,13 +1344,17 @@ def plot_residual_sample_umaps(table, *, minimum_umap_samples):
                         axis.collections[-1], ax=axis, orientation="horizontal",
                         pad=0.08, fraction=0.05, aspect=32,
                     )
-                    colorbar.set_label(covariate.replace("_", " "), fontsize=7)
+                    colorbar.set_label(
+                        "PMI (hours)" if covariate == "pmi" else covariate.replace("_", " "),
+                        fontsize=7,
+                    )
                     colorbar.ax.tick_params(labelsize=6)
                     report_log(
                         f"residual_umap_colorbar_end covariate={covariate} status=ok "
                         f"elapsed_seconds={time.monotonic() - colorbar_started:.1f}"
                     )
-            axis.set_title(f"{covariate.replace('_', ' ')} · {present}/{len(coordinates)} present")
+            covariate_label = "PMI (hours)" if covariate == "pmi" else covariate.replace("_", " ")
+            axis.set_title(f"{covariate_label} · {present}/{len(coordinates)} present")
             axis.set_xlabel("UMAP 1")
             axis.set_ylabel("UMAP 2")
             report_log(
@@ -1365,12 +1379,33 @@ def plot_residual_sample_umaps(table, *, minimum_umap_samples):
             f"elapsed_seconds={time.monotonic() - grid_started:.1f}"
         )
 
-    optional_covariates = [
-        covariate for covariate in (
-            "bmi", "cmv", "smoking_status", "ethnicity", "technology",
-            "batch_single_cell"
-        ) if covariate in coordinates
-    ]
+    excluded = {
+        "sample_key", "umap_1", "umap_2", "residual_cluster", "pseudobulk_id",
+        "sample", "subject", "tissue", "age", "sex", "n_cells", "total_counts",
+        "library_size", "detected_genes", "log10_total_counts",
+        "study_celltype", "harmonized_celltype",
+    }
+    excluded.update(model_covariates)
+    optional_covariates = []
+    unavailable = {"", "not_provided", "unknown", "nan", "none", "heterogeneous during bulk"}
+    for column in coordinates.columns:
+        if column in excluded or column.startswith(("celltypist_", "harmonized_")):
+            continue
+        values = coordinates[column].dropna()
+        if values.empty:
+            continue
+        if pd.api.types.is_numeric_dtype(values):
+            if pd.to_numeric(values, errors="coerce").nunique() > 1:
+                optional_covariates.append(column)
+        else:
+            normalized = values.astype("string").str.strip().str.casefold()
+            observed = normalized.loc[~normalized.isin(unavailable)]
+            if observed.nunique() > 1:
+                optional_covariates.append(column)
+    categorical_covariates = {
+        covariate for covariate in optional_covariates
+        if not pd.api.types.is_numeric_dtype(coordinates[covariate])
+    }
     report_log(
         f"residual_umap_cluster_label_start rows={len(coordinates)} "
         f"null={int(coordinates['residual_cluster'].isna().sum())} "
@@ -1395,17 +1430,14 @@ def plot_residual_sample_umaps(table, *, minimum_umap_samples):
         plot_covariate_grid(
             ["residual_cluster", *optional_covariates],
             "Residual clusters and non-model covariates over residual UMAP",
-            categorical_covariates={
-                "residual_cluster", "cmv", "smoking_status", "ethnicity", "technology",
-                "batch_single_cell"
-            },
+            categorical_covariates={"residual_cluster", *categorical_covariates},
             figsize=(18, 10.2),
             open_by_default=True,
         )
     plot_covariate_grid(
-        ["sex", "age", "log10_total_counts", "study"],
+        [covariate for covariate in model_covariates if covariate in coordinates],
         "Model covariates over residual UMAP",
-        categorical_covariates={"sex", "study"},
+        categorical_covariates={"sex", "study_site"},
         figsize=(18, 10.2),
     )
 
@@ -1641,7 +1673,7 @@ def plot_parent_fraction_coefficients(
     if coefficients.empty:
         display(Markdown("_No estimable adult-only study models for this fraction._"))
         return
-    covariate_order = [name for name in ["age", "sex", "bmi", "cmv", "smoking_status"]
+    covariate_order = [name for name in ["age", "sex", "bmi", "pmi", "cmv", "smoking_status"]
                        if name in coefficients["covariate"].unique()]
     studies = sorted(coefficients["study"].unique())
     residual_label = "residual_sd"
@@ -1657,6 +1689,8 @@ def plot_parent_fraction_coefficients(
                 )
             elif covariate == "age":
                 label = "AGE (per decade)"
+            elif covariate == "pmi":
+                label = "PMI (per hour)"
             else:
                 label = "BMI (per BMI unit)"
             coefficient_rows.append((covariate, contrast, label))
@@ -1815,15 +1849,15 @@ display(Markdown(
 # %% [markdown]
 # Each study has a separate ordinary least-squares model with one row per
 # eligible sample aged **20 years or older**. The response is this cell type's
-# fraction of its configured parent compartment. Age and BMI are numeric;
-# sex, CMV, and smoking status are categorical treatment-coded terms. A
-# covariate is included
-# when it is present and observed in at least 95% of adult samples in that
-# study. Models use complete cases for the included covariates, and categorical
-# contrasts use female as the sex reference and the no CMV and no smoking-status
-# categories as references (negative CMV labels are normalized to no). Age coefficients and
-# intervals are
-# scaled to a 10-year change. The bottom row compares each model's
+# fraction of its configured parent compartment. Age and PMI are numeric;
+# sex, CMV, and smoking status are categorical treatment-coded terms. Optional
+# covariates use the same per-study selection decisions as per-study age DE,
+# based on coverage among eligible adult study samples before type-specific
+# filtering. Each fraction fit then applies its own denominator and support
+# filters and uses complete cases. Categorical contrasts use female as the sex
+# reference and no as the CMV and smoking references (negative CMV labels are
+# normalized to no). Age effects are per decade; PMI effects are per hour. The
+# bottom row compares each model's
 # residual SD with a conditional parametric bootstrap of binomial cell-sampling
 # noise. For donor *i*, the reported OLS model supplies its fitted fraction
 # \(p_i\), clipped to [0, 1], and its observed parent-compartment cell count is \(n_i\).
@@ -1851,8 +1885,11 @@ display(Markdown(
     "### Study-specific adjusted fraction changes across age bins\n"
     f"Each point is a within-study age-bin contrast relative to {trajectory_settings.reference_bin_start_age}–"
     f"{trajectory_settings.reference_bin_start_age + trajectory_settings.bin_width_years}, aligned to zero. "
-    "Models use adult samples passing each denominator cutoff, with study site, sex, BMI, CMV, "
-    "and smoking included when available in at least 95% and varying, followed by complete-case filtering. "
+    "Models use adult samples passing each denominator cutoff, with study site, sex, and the "
+    f"optional covariates selected by per-study age DE ({', '.join(pipeline['differential_expression']['optional_covariates_by_tissue'][tissue]) or 'none'}). "
+    "The shared selection uses the configured coverage threshold among eligible adult study "
+    "samples before type-specific cell-count filtering; these models then apply their own "
+    "support filters and complete-case selection. "
     "Only supported bins are fitted. Intervals are pointwise 95% OLS confidence intervals; "
     "tests are not adjusted across bins. Effects are percentage-point changes in a relative fraction. "
     "No pseudobulk expression-depth covariate is used because zero-cell types have no such depth."
@@ -2271,9 +2308,10 @@ if de_dir:
             "age": 0,
             "sex": 1,
             "bmi": 2,
-            "cmv": 3,
-            "smoking_status": 4,
-            "log10_total_counts": 5,
+            "pmi": 3,
+            "cmv": 4,
+            "smoking_status": 5,
+            "log10_total_counts": 6,
         }
         ordered_combined_covariates = sorted(
             combined_results_by_covariate.items(),
@@ -2284,6 +2322,7 @@ if de_dir:
                 "age": "Age",
                 "sex": "Sex",
                 "bmi": "BMI",
+                "pmi": "PMI (hours)",
                 "cmv": "CMV",
                 "smoking_status": "Smoking status",
                 "log10_total_counts": "log10(total_counts)",
@@ -2589,7 +2628,7 @@ if de_dir:
                             fit_design,
                             f"{de_alpha:g}",
                             int((volcano["padj"] < de_alpha).sum()),
-                            study_summary or "unavailable in this legacy result set",
+                            study_summary or "unavailable for this fit",
                             ", ".join(site for site in study_sites if site) or "—",
                             sum(sample_counts.values()) if sample_counts else "unavailable",
                             fit_record.get(
@@ -2661,13 +2700,13 @@ if de_dir:
                 "<a id=\"per-study-covariate-models\"></a>\n### Per-Study Covariate Models"
             ))
             display(Markdown(
-                "Each study is fitted once with its maximal available design. Every coefficient for "
-                "that study comes from the same complete-case sample set and formula."
+                "Each study is fitted once with its coverage-qualified design. Every coefficient "
+                "for that study comes from the same complete-case sample set and formula."
             ))
             per_study_summary = pd.DataFrame(per_study_covariate_summary)
             per_study_summary["_covariate_order"] = per_study_summary["covariate"].map({
-                "age": 0, "sex": 1, "bmi": 2, "cmv": 3,
-                "smoking_status": 4, "log10_total_counts": 5,
+                "age": 0, "sex": 1, "bmi": 2, "pmi": 3, "cmv": 4,
+                "smoking_status": 5, "log10_total_counts": 6,
             }).fillna(99)
             per_study_summary = (
                 per_study_summary
@@ -2680,12 +2719,40 @@ if de_dir:
                 per_study_summary,
                 "Show per-study fits, sorted by study then coefficient",
             )
+            covariate_decisions = [
+                {
+                    "study": str(model["study"]),
+                    **decision,
+                }
+                for model in de_run_metadata.get("models", [])
+                if model.get("model") == "per_study" and model.get("study") is not None
+                for decision in model.get("optional_covariate_selection", [])
+            ]
+            if covariate_decisions:
+                decision_table = pd.DataFrame(covariate_decisions).rename(columns={
+                    "covariate": "Optional covariate",
+                    "n_eligible_samples": "Eligible samples",
+                    "n_observed": "Observed samples",
+                    "coverage": "Coverage",
+                    "n_unique_observed": "Observed values",
+                    "selected": "Included in age model",
+                    "reason": "Decision",
+                })
+                decision_table["Coverage"] = decision_table["Coverage"].map(
+                    lambda value: f"{value:.1%}" if pd.notna(value) else "—"
+                )
+                display_collapsible_table(
+                    decision_table,
+                    "Show optional-covariate coverage decisions",
+                )
 
         display(Markdown(
-            "Per-study fits use one maximal available design and also adjust for site when "
-            "multiple sites contribute. Missing values exclude a sample only from models whose "
-            "design includes that variable. Categorical effects use female as the sex reference, "
-            "no CMV (negative where that is the source label), and no smoking status as references."
+            "Per-study fits use the coverage-qualified optional terms recorded in the shared "
+            "study-level decision, with site adjustment when multiple sites contribute. "
+            "Missing values exclude a sample only from models whose design includes that "
+            "variable. Brain PMI coefficients are per hour. Categorical effects use female "
+            "as the sex reference; blood CMV and smoking use their respective negative/no "
+            "reference categories."
         ))
         if summary_rows:
             display_collapsible_table(
@@ -2754,8 +2821,8 @@ if de_dir:
                 "This table shows how much restricting a cross-study comparison to genes tested "
                 "by every available study would remove from each study's significant-gene list. "
                 "It is a gene-universe sensitivity check, not a replication result. Each row uses "
-                "the displayed single-study design and complete-case sample count; age, sex, BMI, "
-                "CMV, and smoking-status coefficients from the same study therefore come from that one maximal model."
+                "the displayed single-study design and complete-case sample count; all coefficients "
+                "come from that study's coverage-qualified model and its configured optional covariates."
             ))
             display_collapsible_table(intersection_diagnostics.assign(
                 **{"outside intersection (%)": intersection_diagnostics[
@@ -3461,19 +3528,24 @@ if de_dir:
             ))
             display(Markdown("### Residual WGCNA modules"))
             residual_wgcna = read_wgcna(diagnostics_dir / "residual_wgcna")
-            display(Markdown(
-                "PyWGCNA fits a signed correlation network to the age-bin-model Pearson "
-                "residuals, after retaining the configured most variable genes. The residual "
-                "model already accounts for age bins, sex, study site, and pseudobulk depth. "
-                "CMV and smoking are omitted from that model, so these checks focus on two "
-                "plausible sources of remaining biological structure in its residual modules. "
-                "When its merged model is available, the module gene-overlap check uses "
-                "FDR-significant genes from that model and the selected network genes as background; the "
-                "eigengene check is a point-biserial association with observed yes/no status. "
-                "The selected exposures are examined because they were not adjusted out of the "
-                "residual model, not because residual effects are assumed to be present. These "
-                "are exploratory, unadjusted checks."
-            ))
+            if tissue == "brain":
+                residual_wgcna_description = (
+                    "PyWGCNA fits a signed correlation network to age-bin-model Pearson "
+                    "residuals after retaining the configured most variable genes. The model "
+                    "accounts for age bins, sex, study site, and pseudobulk depth. Module "
+                    "eigengenes are associated with variable metadata available in the brain "
+                    "sample observations; these are exploratory, unadjusted checks."
+                )
+            else:
+                residual_wgcna_description = (
+                    "PyWGCNA fits a signed correlation network to age-bin-model Pearson "
+                    "residuals after retaining the configured most variable genes. The model "
+                    "accounts for age bins, sex, study site, and pseudobulk depth. Blood CMV "
+                    "and smoking checks use post-fit eigengene associations and, when available, "
+                    "FDR-significant genes from the corresponding merged DE model. These are "
+                    "exploratory, unadjusted checks."
+                )
+            display(Markdown(residual_wgcna_description))
             display(Markdown(
                 f"The network used **{residual_wgcna.metadata['n_samples']:,} samples** and "
                 f"**{residual_wgcna.metadata['n_genes_selected']:,} genes**. "
