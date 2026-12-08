@@ -23,12 +23,6 @@ process LIST_PSEUDOBULK_CELL_TYPES {
 process RUN_CELL_TYPE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION {
     errorStrategy 'ignore'
     tag { cell_type }
-    publishDir "${params.outdir}/analysis/per_type", mode: 'copy', overwrite: true,
-        saveAs: { filename ->
-            filename == "cell_type_result/${slug}"
-                ? "${tissue}-${slug}/differential_expression"
-                : null
-        }
 
     input:
     tuple val(group_key), val(tissue),
@@ -105,7 +99,7 @@ process WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST {
 
 process PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS {
     errorStrategy 'ignore'
-    tag 'publish collected cell-type DE artifacts'
+    tag { "publish ${tissue}/${slug} DE artifacts" }
     publishDir "${params.outdir}/analysis/per_type", mode: 'copy', overwrite: true,
         saveAs: { filename ->
             filename.startsWith('published/')
@@ -114,27 +108,25 @@ process PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS {
         }
 
     input:
-    tuple val(tissue), path(per_type, stageAs: 'per_type')
+    tuple val(tissue), val(slug), path(result_dir, stageAs: 'result'),
+        path(diagnostic_files, stageAs: 'diagnostics/*'), path(report_files, stageAs: 'reports/*')
 
     output:
-    tuple val(tissue), path('published/**'), emit: assets
+    tuple val(tissue), val(slug), path("published/${tissue}-${slug}/differential_expression"), emit: assets
 
     script:
+    def published_dir = "published/${tissue}-${slug}/differential_expression"
     """
-    mkdir -p published
-    cp -a per_type/. published/
+    mkdir -p ${published_dir}
+    cp -a result/. ${published_dir}/
+    cp -a diagnostics/. ${published_dir}/
+    cp -a reports/. ${published_dir}/
     """
 }
 
 process ANALYSE_CELL_TYPE_DE_DIAGNOSTICS {
     errorStrategy 'ignore'
     tag { slug }
-    publishDir "${params.outdir}/analysis/per_type", mode: 'copy', overwrite: true,
-        saveAs: { filename ->
-            filename.startsWith('diagnostics/')
-                ? "${tissue}-${slug}/differential_expression/${filename.substring('diagnostics/'.length())}"
-                : null
-        }
 
     input:
     tuple val(tissue), val(slug), path(result_dir, stageAs: 'result')
@@ -165,12 +157,6 @@ process ANALYSE_CELL_TYPE_DE_DIAGNOSTICS {
 process RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS {
     errorStrategy 'ignore'
     tag { slug }
-    publishDir "${params.outdir}/analysis/per_type", mode: 'copy', overwrite: true,
-        saveAs: { filename ->
-            filename.startsWith("${slug}/differential_expression/")
-                ? "${tissue}-${slug}/differential_expression/${filename.substring((slug + '/differential_expression/').length())}"
-                : null
-        }
 
     input:
     tuple val(tissue), val(slug), path(result_dir, stageAs: 'result'), path(diagnostic_files, stageAs: 'diagnostics/*')

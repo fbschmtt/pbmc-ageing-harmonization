@@ -60,9 +60,6 @@ workflow DIFFERENTIAL_EXPRESSION {
     WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST(
         manifest_inputs,
     )
-    PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS(
-        WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST.out.per_type,
-    )
     def report_results = RUN_CELL_TYPE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION.out.results
         .map { _group_key, tissue, slug, result_dir -> tuple(tissue, slug, result_dir) }
     ANALYSE_CELL_TYPE_DE_DIAGNOSTICS(
@@ -70,10 +67,16 @@ workflow DIFFERENTIAL_EXPRESSION {
         pipeline_config,
         go_enrichment_data,
     )
+    def report_inputs = report_results.join(
+        ANALYSE_CELL_TYPE_DE_DIAGNOSTICS.out.diagnostics, by: [0, 1],
+    )
     RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS(
-        report_results.join(ANALYSE_CELL_TYPE_DE_DIAGNOSTICS.out.diagnostics, by: [0, 1]),
+        report_inputs,
         pipeline_config,
         de_report_template,
+    )
+    PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS(
+        report_inputs.join(RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS.out.reports, by: [0, 1]),
     )
 
     emit:

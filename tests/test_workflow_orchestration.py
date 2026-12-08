@@ -165,13 +165,25 @@ def test_age_clock_fit_publishes_the_directory_output_under_its_cell_type_slug()
     assert '"${slug}/ageing_clock"' in source
 
 
-def test_de_collector_publishes_shared_per_type_assets_file_by_file():
+def test_de_assets_have_one_cell_type_publisher_after_all_artifacts_finish():
     source = (ROOT / 'modules/differential_expression.nf').read_text()
-    collector = source.split('process WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST', 1)[1]
+    for process_name in (
+        'RUN_CELL_TYPE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION',
+        'ANALYSE_CELL_TYPE_DE_DIAGNOSTICS',
+        'RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS',
+    ):
+        body = source.split(f'process {process_name} {{', 1)[1].split('\nprocess ', 1)[0]
+        assert 'publishDir' not in body
     publisher = source.split('process PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS', 1)[1]
-    assert "if (filename == 'analysis/per_type')\n                return null" in collector
-    assert "tuple val(tissue), path('published/**'), emit: assets" in publisher
-    assert "filename.substring('published/'.length())" in publisher
+    assert 'path(result_dir, stageAs: \'result\')' in publisher
+    assert "path(diagnostic_files, stageAs: 'diagnostics/*'), path(report_files, stageAs: 'reports/*')" in publisher
+    assert 'cp -a result/. ${published_dir}/' in publisher
+    assert 'cp -a diagnostics/. ${published_dir}/' in publisher
+    assert 'cp -a reports/. ${published_dir}/' in publisher
+    workflow = (ROOT / 'workflows/differential_expression.nf').read_text()
+    assert workflow.index('RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS(') < workflow.index(
+        'PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS('
+    )
 
 
 def test_verify_does_not_launch_the_separate_workflow_contract_suite():

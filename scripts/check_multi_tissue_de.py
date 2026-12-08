@@ -25,6 +25,13 @@ def check_outputs(outdir: Path) -> None:
         result = outdir / f'analysis/per_type/{tissue}-test-type/differential_expression/run_metadata.json'
         if not result.is_file():
             raise ValueError(f'Missing {tissue} per-type DE result: {result}')
+        result_dir = result.parent
+        for name in (
+            'merged.csv', 'diagnostics.json', 'residual_wgcna/metadata.json',
+            'report.html', 'executed.ipynb', 'report_render.log',
+        ):
+            if not (result_dir / name).is_file():
+                raise ValueError(f'Missing {tissue} per-type DE artifact: {result_dir / name}')
     print('Multi-tissue DE check passed: both tissue manifests and namespaced per-type results were published.')
 
 
