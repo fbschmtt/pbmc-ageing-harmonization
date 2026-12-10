@@ -26,8 +26,8 @@ def check_selections(nextflow: str) -> None:
     analyses = str(directory / "analyses/*/analysis")
     cases = [
         ("empty", ["--cell_types", " , "], "must contain at least one"),
-        ("unknown", ["--cell_type_input", splits, "--cell_types", "typo"], "absent from the input: blood-typo. Available:"),
-        ("mixed", ["--cell_type_input", splits, "--cell_types", "cd14-monocyte,typo"], "absent from the input: blood-typo. Available:"),
+        ("unknown", ["--cell_type_input", splits, "--cell_types", "typo"], "absent from available inputs: [typo]"),
+        ("mixed", ["--cell_type_input", splits, "--cell_types", "cd14-monocyte,typo"], "absent from available inputs: [typo]"),
         ("duplicate", ["--cell_type_input", str(duplicate.parent / "*.h5ad")], "Duplicate cell-type inputs"),
         ("missing-analysis", ["--cell_type_input", splits, "--cell_type_analysis_input", analyses], "Missing analyses: [blood-naive-cd4-t-cell]"),
         ("missing-split", ["--cell_type_input", str(directory / "inputs/blood-naive-cd4-t-cell/split.h5ad"), "--cell_type_analysis_input", analyses], "missing splits: [blood-cd14-monocyte]"),

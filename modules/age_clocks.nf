@@ -27,7 +27,6 @@ process FIT_AGE_CLOCK {
     container params.python_image
     tag { slug }
     errorStrategy 'ignore'
-    maxForks 1
     publishDir { params.age_clock_output ?: "${params.outdir}/analysis/per_type" }, mode: 'copy', overwrite: true,
         saveAs: { filename ->
             // Nextflow passes directory outputs by their basename here.

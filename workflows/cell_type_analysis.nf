@@ -30,9 +30,9 @@ workflow CELL_TYPE_ANALYSIS {
         .map { tissue, slug, primitive, split_by, config -> tuple(tissue, slug, primitive, split_by, config) }
     ANALYSE_CELL_TYPE(analysis_inputs)
     def current_de = de_results.map { tissue, slug, result_dir ->
-        // Per-type DE outputs keep the source cell-type slug; tissue is already
-        // a separate join key, so adding a tissue prefix here prevents matches.
-        tuple(tissue.toString(), slug.toString(), result_dir.resolve('merged.csv'))
+        // DE keeps the source slug, while split cell types include the tissue
+        // prefix. Match the report request's namespaced slug at this boundary.
+        tuple(tissue.toString(), "${tissue}-${slug}", result_dir.resolve('merged.csv'))
     }
     def report_requests = selected_entries.join(ANALYSE_CELL_TYPE.out.analysis, by: [0, 1])
         .map { tissue, slug, primitive, split_by, analysis_dir ->

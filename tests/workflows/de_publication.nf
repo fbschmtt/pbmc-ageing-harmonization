@@ -25,6 +25,9 @@ workflow {
     def report_inputs = results.join(ANALYSE_CELL_TYPE_DE_DIAGNOSTICS.out.diagnostics, by: [0, 1])
     RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS(report_inputs, pipeline_config, template)
     PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS(
-        report_inputs.join(RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS.out.reports, by: [0, 1]),
+        report_inputs.join(RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS.out.reports, by: [0, 1])
+            .map { tissue, slug, result_dir, diagnostics, reports ->
+                tuple(tissue, slug, result_dir, diagnostics, true, reports)
+            },
     )
 }

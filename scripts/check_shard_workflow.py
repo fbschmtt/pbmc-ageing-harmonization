@@ -29,7 +29,8 @@ def main() -> None:
             (case_dir / shard).mkdir()
             sample = 'same' if case == 'sample-overlap' else f'sample_{shard}'
             cell = 'same' if case == 'cell-overlap' else f'cell_{shard}'
-            pd.DataFrame({'cell_id': [cell], 'sample': [sample], 'study': ['fixture']}).to_csv(
+            pd.DataFrame({'cell_id': [cell], 'sample': [sample], 'subject': [f'subject_{shard}'],
+                          'study': ['fixture']}).to_csv(
                 case_dir / f'{shard}.csv', index=False)
             gene = 'different' if case == 'gene-mismatch' and shard == 'b' else 'gene'
             ad.AnnData(X=np.ones((1, 1)), var=pd.DataFrame({'symbol': [gene]}, index=['g'])).write_h5ad(

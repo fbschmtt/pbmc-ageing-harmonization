@@ -45,11 +45,29 @@ flowchart LR
     Core --> Benchmark[Integration benchmark in full mode]
 ```
 
-Full mode includes integration benchmarking by default. Its methods retain
-`maxForks = 1`, so only one benchmark method runs at a time; other analysis
-branches can still run concurrently. This does not impose a RAM limit or
-reserve the whole host for benchmarking. For constrained production runs,
-explicitly skip it and run the focused benchmark later:
+Per-process concurrency caps are centralized in `nextflow.config`. `maxForks`
+limits simultaneous tasks of that process; it does not reserve CPUs or impose
+a pipeline-wide limit. Current caps are:
+
+| Process | Maximum concurrent tasks |
+|---|---:|
+| `RUN_CELL_TYPE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION` | 30 |
+| `PREPARE_GENE_PROFILE_MODEL` | 10 |
+| `FIT_GENE_PROFILE` | 30 |
+| `FIT_AGE_CLOCK` | 1 |
+| `RUN_INTEGRATION_METHOD` | 1 |
+
+Independent processes may overlap, subject to executor capacity. In particular,
+the DE and gene-fit limits do not constrain their combined concurrency. CPU
+requests are separate: the `differential_expression` profile requests one CPU
+for each DE fit and passes that value to PyDESeq2. Processes without an explicit
+CPU request use the resolved Nextflow/executor defaults.
+
+Full mode includes integration benchmarking by default. Its methods run one at
+a time under the per-process cap; other analysis branches can still run
+concurrently. This does not impose a RAM limit or reserve the whole host for
+benchmarking. For constrained production runs, explicitly skip it and run the
+focused benchmark later:
 
 ```bash
 make run-all RUN_BENCHMARK=false
@@ -95,10 +113,14 @@ files. Published output directories are not used to discover intermediate inputs
 inside the composed graph. Standalone commands intentionally accept existing
 published artifacts.
 
-Gene profiles prepare one immutable PyDESeq2 model per cell type, then calculate
-and render individual genes in separate tasks. A prepared model must match the
-configuration, counts, samples, genes, design, and software version; a mismatch
-fails the gene task rather than silently refitting. Per-type profile context is
+Gene profiles prepare one immutable PyDESeq2 model per selected cell type, then
+calculate and render individual genes in separate tasks. A prepared model must
+match the configuration, counts, samples, genes, design, and software version;
+a mismatch fails the gene task rather than silently refitting. Profile context
+waits for all DE fit tasks dispatched for that tissue to finish, then is
+collected per tissue; a completed tissue can proceed while another tissue's DE
+fits continue. If an ignored DE fit fails, its incomplete tissue group is
+released when the DE result channel closes. Per-type profile context is
 collected independently of cross-type DE reporting, so an aggregation failure
 does not prevent successful types from producing gene profiles.
 
@@ -232,8 +254,10 @@ builds remain separate explicit operations.
 
 Clock fitting uses one Nextflow task per cell type and `maxForks = 1`: fits do
 not overlap, although their execution order is not guaranteed. Methods within a
-fit use the configured internal worker count; report tasks and unrelated branches
-may overlap fitting. This does not reserve the entire machine for clocks.
+fit use `clock_n_jobs` internal workers (20 by default). This is separate from
+the task's Nextflow CPU request; the clock process does not currently request
+the same number of CPUs explicitly. Report tasks and unrelated branches may
+overlap fitting, and the fit cap does not reserve the whole machine for clocks.
 
 Production Make targets pass `-resume`; test runs are fresh. Matching successful
 fit/render tasks are reused when their inputs, scripts, image and workflow identity

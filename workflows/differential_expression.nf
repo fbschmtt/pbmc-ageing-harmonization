@@ -43,7 +43,9 @@ workflow DIFFERENTIAL_EXPRESSION {
         fit_inputs,
     )
     def grouped_results = RUN_CELL_TYPE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION.out.results
-        .groupTuple(by: 0)
+        // Complete tissue groups can feed downstream profiles independently;
+        // flush partial groups at channel close when an ignored DE fit failed.
+        .groupTuple(by: 0, remainder: true)
         .map { group_key, tissues, slugs, result_dirs ->
             def tissue = group_key.getGroupTarget()
             if (tissues.any { result_tissue -> result_tissue != tissue }) {
@@ -75,9 +77,15 @@ workflow DIFFERENTIAL_EXPRESSION {
         pipeline_config,
         de_report_template,
     )
-    PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS(
-        report_inputs.join(RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS.out.reports, by: [0, 1]),
-    )
+    def publication_inputs = report_inputs.join(
+        RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS.out.reports,
+        by: [0, 1], remainder: true,
+    ).filter { row -> row[0] != null && row[2] != null }
+        .map { tissue, slug, result_dir, diagnostics, reports ->
+            def has_report = reports != null
+            tuple(tissue, slug, result_dir, diagnostics, has_report, has_report ? reports : diagnostics)
+        }
+    PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS(publication_inputs)
 
     emit:
     models = report_results

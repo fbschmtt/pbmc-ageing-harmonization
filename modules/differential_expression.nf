@@ -109,7 +109,8 @@ process PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS {
 
     input:
     tuple val(tissue), val(slug), path(result_dir, stageAs: 'result'),
-        path(diagnostic_files, stageAs: 'diagnostics/*'), path(report_files, stageAs: 'reports/*')
+        path(diagnostic_files, stageAs: 'diagnostics/*'), val(has_report),
+        path(report_files, stageAs: 'reports/*')
 
     output:
     tuple val(tissue), val(slug), path("published/${tissue}-${slug}/differential_expression"), emit: assets
@@ -120,7 +121,9 @@ process PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS {
     mkdir -p ${published_dir}
     cp -a result/. ${published_dir}/
     cp -a diagnostics/. ${published_dir}/
-    cp -a reports/. ${published_dir}/
+    if [ "${has_report}" = "true" ]; then
+      cp -a reports/. ${published_dir}/
+    fi
     """
 }
 

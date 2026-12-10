@@ -26,7 +26,6 @@ process PREPARE_GENE_PROFILE_MODEL {
     container params.python_image
     tag { "${tissue}/${slug}" }
     errorStrategy 'ignore'
-    maxForks 2
 
     input:
     tuple val(tissue), val(slug), path(pseudobulk_input), val(cell_type)
@@ -53,7 +52,6 @@ process FIT_GENE_PROFILE {
     container params.python_image
     tag { "${tissue}/${slug}/${gene_slug}" }
     errorStrategy 'ignore'
-    maxForks 2
     publishDir { params.gene_profile_output ?: "${params.outdir}/analysis/per_gene" }, mode: 'copy', overwrite: true,
         saveAs: { filename ->
             if (!filename.startsWith('profiles/')) return null

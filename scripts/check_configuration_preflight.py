@@ -31,8 +31,14 @@ def check_preflight(nextflow: str) -> None:
             arguments = ['--preflight_config', str(config)]
         else:
             entry = 'main.nf'
-            arguments = ['--mode', 'analysis', '--project_dir', str(project),
-                         '--merged_input', str(project / 'merged.h5ad'), '--pseudobulk_input', str(project / 'pseudobulk.h5ad')]
+            arguments = ['--mode', 'analysis', '--project_dir', str(project)]
+            if case in {'invalid-analysis', 'invalid-clock'}:
+                # Analysis-mode input discovery is synchronous during graph
+                # construction, so provide inert merge paths to reach config preflight.
+                merged = outdir / 'harmonization' / 'merged'
+                merged.mkdir(parents=True, exist_ok=True)
+                (merged / 'blood_single_cell_merged.h5ad').write_text('preflight-only placeholder')
+                (merged / 'blood_pseudobulk_merged.h5ad').write_text('preflight-only placeholder')
             if case == 'invalid-analysis':
                 document = json.loads(original)
                 document['differential_expression']['alpha'] = 0

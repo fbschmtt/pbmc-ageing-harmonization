@@ -1,6 +1,5 @@
 process RUN_INTEGRATION_METHOD {
     tag { "${tissue} integration method ${method_name}" }
-    maxForks 1
     errorStrategy 'ignore'
     publishDir "${params.outdir}/harmonization/integration_benchmark", mode: 'copy', overwrite: true,
         saveAs: { name -> name.endsWith('.json') ? name : null }

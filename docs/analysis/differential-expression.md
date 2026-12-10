@@ -168,9 +168,12 @@ The site term is dropped when only one site remains. A final collector writes
 the result directories and manifest.
 Per-type DE reports show model status and result tables, with up to 25 rows per
 fit sorted by adjusted p-value. The gene-universe table above is the canonical
-definition of which genes enter each fit. The parallel type-fitting task is
-configured for one CPU, which is passed directly to PyDESeq2; all other CPU,
-time, and memory requests use the executor defaults.
+definition of which genes enter each fit. The Nextflow process allows up to 30
+cell-type fits concurrently across the selected tissues. The
+`differential_expression` profile requests one CPU per fit and passes that
+allocation to PyDESeq2. This is separate from the task concurrency cap. No
+memory or time request is declared for the fit, so executor/default settings
+apply unless another Nextflow configuration overrides them.
 In addition to the continuous-age fit, each cell type gets an exploratory,
 site- and covariate-adjusted age-trajectory model. Per-type DE reports show
 model status and result tables for available per-study and combined fits.

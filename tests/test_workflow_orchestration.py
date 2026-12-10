@@ -159,6 +159,14 @@ def test_analysis_modules_declare_the_python_container_on_their_processes():
             assert f'process {process_name} {{' in source
 
 
+def test_gene_profile_context_is_released_per_tissue_and_flushes_partial_de_groups():
+    differential_expression = (ROOT / 'workflows/differential_expression.nf').read_text()
+    gene_profiles = (ROOT / 'workflows/gene_profiles.nf').read_text()
+    assert '.groupTuple(by: 0, remainder: true)' in differential_expression
+    assert 'grouped_de_results.map { tissue, _slugs, directories ->' in gene_profiles
+    assert 'tuple(tissue, directories)' in gene_profiles
+
+
 def test_age_clock_fit_publishes_the_directory_output_under_its_cell_type_slug():
     source = (ROOT / 'modules/age_clocks.nf').read_text()
     assert "filename.toString().tokenize('/').last() == 'ageing_clock'" in source
@@ -176,14 +184,17 @@ def test_de_assets_have_one_cell_type_publisher_after_all_artifacts_finish():
         assert 'publishDir' not in body
     publisher = source.split('process PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS', 1)[1]
     assert 'path(result_dir, stageAs: \'result\')' in publisher
-    assert "path(diagnostic_files, stageAs: 'diagnostics/*'), path(report_files, stageAs: 'reports/*')" in publisher
+    assert "path(diagnostic_files, stageAs: 'diagnostics/*'), val(has_report)" in publisher
+    assert "path(report_files, stageAs: 'reports/*')" in publisher
     assert 'cp -a result/. ${published_dir}/' in publisher
     assert 'cp -a diagnostics/. ${published_dir}/' in publisher
+    assert 'if [ "${has_report}" = "true" ]; then' in publisher
     assert 'cp -a reports/. ${published_dir}/' in publisher
     workflow = (ROOT / 'workflows/differential_expression.nf').read_text()
     assert workflow.index('RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS(') < workflow.index(
         'PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS('
     )
+    assert 'by: [0, 1], remainder: true' in workflow
 
 
 def test_verify_does_not_launch_the_separate_workflow_contract_suite():
