@@ -112,3 +112,6 @@
   border-radius: 50%;
   vertical-align: middle;
 }
+.choice-color-square {
+  border-radius: 2px;
+}

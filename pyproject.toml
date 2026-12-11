@@ -44,6 +44,7 @@ pbmc-differential-expression-report = "pbmc_pipeline.differential_expression_rep
 pbmc-age-clock = "pbmc_pipeline.age_clock:main"
 pbmc-age-clock-report = "pbmc_pipeline.age_clock_report:main"
 pbmc-trajectory-report = "pbmc_pipeline.trajectory_report:main"
+pbmc-trajectory-reports = "pbmc_pipeline.trajectory_report:reports_main"
 pbmc-integration-benchmark = "pbmc_pipeline.integration_benchmark:main"
 pbmc-integration-benchmark-report = "pbmc_pipeline.integration_benchmark_qc:main"
 pbmc-manifest = "pbmc_pipeline.manifest:main"

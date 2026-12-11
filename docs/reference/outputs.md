@@ -38,6 +38,7 @@ For `--outdir <outdir>`, the normal outputs are:
 - `<outdir>/analysis/combined/differential_expression/*.csv` (blood combined DE results and manifest)
 - `<outdir>/analysis/<tissue>/combined/differential_expression/*.csv` (combined DE results and manifest for non-blood tissues)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/...csv` (per-study and per-type combined covariate results)
+- `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/combined/cook_replacement_counts.csv` (per-gene sample counts flagged by Cook's distance and actually replaced in the merged adult model)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/combined/age_bin_pearson_residuals.npz` and `age_bin_pearson_residuals_samples.csv` (sample × gene residuals and sample metadata from the age-bin model)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/age_model_diagnostics.csv` (sample support and raw-count inputs for the shared age-model diagnostic figure)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/reference_expression{,_per_study}.csv` and `reference_expression_metadata.json` (reference-bin CPM summaries and their rules)
@@ -50,15 +51,20 @@ For `--outdir <outdir>`, the normal outputs are:
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/go_enrichment/{merged_age_gsea.csv,merged_age_gsea_specific_summary.csv,merged_age_gsea_specificity_audit.csv,merged_age_gsea_provenance.json}` (merged-age GO enrichment, leading-edge summary, collapse audit, and observed input provenance)
 - `<outdir>/analysis/combined/differential_expression/differential_expression.json` (blood DE status and cell-type result index)
 - `<outdir>/analysis/<tissue>/combined/differential_expression/differential_expression.json` (non-blood DE status and cell-type result index)
-- `<outdir>/analysis/combined/trajectory/{report.html,executed.ipynb}` (combined trajectory report)
-- `<outdir>/analysis/combined/trajectory/*.csv` (shared-bin cross-type clusters and means, gene-level DE recurrence, and cross-type pattern concordance)
+- `<outdir>/analysis/<tissue>/combined/trajectory/{report.html,executed.ipynb}` (within-tissue trajectory and matched-sample residual-clustering report)
+- `<outdir>/analysis/<tissue>/combined/trajectory/*.csv` (within-tissue shared-bin clusters and means, recurrence, and residual-clustering artifacts)
+- `<outdir>/analysis/combined/trajectory/{report.html,executed.ipynb}` (global cross-tissue trajectory report)
+- `<outdir>/analysis/combined/trajectory/*.csv` (shared-bin cross-tissue clusters and means, gene-level DE recurrence, and cross-type pattern concordance)
+- `<outdir>/analysis/trajectory_report_manifest.json` (per-tissue and global report completion status, including partial runs)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/developmental/age_25_vs_5.csv` (per-gene direct Wald contrast for model-predicted age 25 vs age 5, with DESeq2 adjusted p-values; the contrast holds other covariates fixed and uses the fitted group-specific linear age trends)
-- `<outdir>/analysis/combined/trajectory/developmental_adult_age_effects.csv` (per-cell-type paired raw continuous-age slopes, mean normalized expression, and adjusted p-values for juvenile and adult contrasts from one shared all-age model; the combined report plots genes retained by both contrasts' independent expression filters)
-- `<outdir>/analysis/combined/trajectory/developmental_adult_age_effect_support.csv` (sample and gene support for that comparison)
-- `<outdir>/analysis/combined/trajectory/expression_atlas_*.csv` (study-balanced common-gene expression matrix, gene UMAP, depth support, and independent 3′/5′ and intronic-read sensitivity summaries)
-- `<outdir>/analysis/combined/trajectory/*_residual_{clusters,pc_scores}.csv` (per-cell-type sample cluster assignments and PCA scores)
-- `<outdir>/analysis/combined/trajectory/cross_cell_type_pearson_residuals.npz` and residual metadata/cluster CSVs (wide matrix, Leiden-primary assignments, K-means/HDBSCAN alternatives, marker contrasts, and cell-type feature composition for shared samples across full-trajectory-supported cell types)
-- `<outdir>/analysis/per_gene/<tissue>-<cell-type-slug>/<gene-slug>/` (focused gene-profile HTML and executed notebook, `report_render.log` for notebook-render diagnostics, model coefficient and residual tables, mean–dispersion diagnostics, normalized sample counts, compressed VST matrix, and same-tissue age-bin trajectory/support tables when DE results are available)
+- `<outdir>/analysis/<tissue>/combined/trajectory/developmental_adult_age_effects.csv` (within-tissue paired raw continuous-age slopes, mean normalized expression, and adjusted p-values for juvenile and adult contrasts)
+- `<outdir>/analysis/<tissue>/combined/trajectory/developmental_adult_age_effect_support.csv` (sample and gene support for that comparison)
+- `<outdir>/analysis/<tissue>/combined/trajectory/expression_atlas_*.csv` (tissue-level study-balanced common-gene expression matrix, gene UMAP, depth support, and technology/intronic sensitivity summaries)
+- `<outdir>/analysis/combined/trajectory/developmental_adult_age_effects.csv` and `developmental_adult_age_effect_support.csv` (global tissue-qualified cell-type results and support when multiple tissue merges are available)
+- `<outdir>/analysis/combined/trajectory/expression_atlas_*.csv` (global study-balanced common-gene expression matrix, gene UMAP, depth support, and technology/intronic sensitivity summaries)
+- `<outdir>/analysis/<tissue>/combined/trajectory/*_residual_{clusters,pc_scores}.csv` (per-cell-type sample cluster assignments and PCA scores)
+- `<outdir>/analysis/<tissue>/combined/trajectory/cross_cell_type_pearson_residuals.npz` and residual metadata/cluster CSVs (wide matrix, Leiden-primary assignments, K-means/HDBSCAN alternatives, marker contrasts, and cell-type feature composition for shared within-tissue samples)
+- `<outdir>/analysis/per_gene/<tissue>-<cell-type-slug>/<gene-slug>/` (focused gene-profile HTML and executed notebook, `report_render.log` for notebook-render diagnostics, model coefficient and residual tables, sample-level `gene_cook_diagnostics.csv`, mean–dispersion diagnostics, normalized sample counts, compressed VST matrix, and same-tissue age-bin trajectory/support tables when DE results are available)
 - `<outdir>/run_manifest.json` (requested, selected, and skipped studies;
   hashes of selected source inputs, metadata dependencies, and annotation models;
   selected studies are the complete requested set for explicit study lists;
@@ -84,9 +90,10 @@ Brain pseudobulks remain separate from blood pseudobulks. Brain and blood
 per-type DE outputs share `analysis/per_type/`, with tissue-qualified IDs to
 keep identically named cell types distinct. Blood's combined DE manifest is
 under `analysis/combined/differential_expression/`; other tissues use
-`analysis/<tissue>/combined/differential_expression/`. The
-combined cross-type comparison is written to `analysis/combined/trajectory/`;
-it can show each tissue's tests in one view without pooling samples or FDR values. The shared site export
+`analysis/<tissue>/combined/differential_expression/`. Within-tissue trajectory
+reports are written to `analysis/<tissue>/combined/trajectory/`, and the global
+cross-type comparison is written to `analysis/combined/trajectory/`; it can show
+each tissue's tests in one view without pooling samples or FDR values. The shared site export
 preserves tissue in its records. Fullard diagnosis fields remain in harmonized
 cell metadata; all input cells are retained through harmonization. Explicitly
 positive diagnosis samples are excluded later by the brain DE sample filter,
@@ -268,8 +275,8 @@ under `analysis/per_type/<cell-type-slug>/differential_expression/`. The
 collector writes the blood manifest under
 `analysis/combined/differential_expression/` and each non-blood manifest under
 `analysis/<tissue>/combined/differential_expression/`. `make run-de` refreshes
-the cross-type report at `analysis/combined/trajectory/` when at least two
-tissue merges are present. The single cell analysis report does
+the report for each available tissue and a global report when multiple tissue
+merges are present. The single cell analysis report does
 not require DE results, while `run-de` renders a separate DE report for each
 cell type from the pseudobulk outputs. When the per-type merged age result is
 available beside the single-cell report, the notebook adds a 3 × 3 UMAP panel

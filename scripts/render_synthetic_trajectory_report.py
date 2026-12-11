@@ -39,6 +39,7 @@ def render(outdir: Path, project_root: Path) -> Path:
         config_path=pipeline_path,
         template_path=project_root / 'reports/trajectory_analysis_report.py',
         project_root=project_root,
+        tissue=tissue,
     )
 
 

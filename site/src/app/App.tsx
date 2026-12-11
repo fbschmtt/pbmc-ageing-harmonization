@@ -192,10 +192,6 @@ export function App() {
           preferredGene={session.selectedGene}
           onSelectGene={(gene) => dispatch({ type: 'selectGene', gene })}
           onOpenGene={openGene}
-          onOpenCellType={(gene, cellType) => {
-            dispatch({ type: 'selectGene', gene, cellType })
-            navigate('differential')
-          }}
           onOpenTrajectories={() => navigate('trajectories')}
         />
       )}

@@ -49,18 +49,24 @@ studies, and sample counts so the actual support can be checked.
 | Gene profiles | The PyDESeq2 age model uses the combined primary design. The exploratory age-bin model uses the same core adjustments; the per-study-slope and mixed models adjust for sex and library depth. These profile models do not add the tissue-specific optional covariates. |
 | Expression atlas and residual WGCNA | Atlas technology contrasts are descriptive, not covariate-adjusted DE. WGCNA's metadata associations are post-fit associations with module eigengenes, not covariate adjustment in the gene-level fit. |
 
-The across-type comparison reads the per-type age-bin fits from the shared
-`analysis/per_type` output, including both blood and brain when both have been
-run. It reports each type's own omnibus FDR and largest age-bin effect; it does
-not pool tests across tissues. Tissue-qualified identifiers keep same-named
-types distinct. Trajectory shape clustering uses the age bins shared by the
-eligible types, and cross-type residual clustering is omitted when inputs span
-tissues because those cohorts do not have matched samples.
+Trajectory summaries are produced at two scopes. Each tissue gets its own
+report under `analysis/<tissue>/combined/trajectory/`; these reports summarize
+that tissue's per-type age-bin fits and cluster Pearson residuals only across
+matched samples from that tissue. A global report under
+`analysis/combined/trajectory/` compares tissue-qualified cell types across
+blood and brain. It reports each type's own omnibus FDR and largest age-bin
+effect without pooling tests across tissues. Global trajectory shape
+clustering uses bins shared by eligible types, while residual clustering is
+omitted because blood and brain do not have matched samples.
 
-When both tissue pseudobulk merges are available, the combined report also
-builds the expression atlas and gene-availability accounting across all blood
-and brain source studies. It uses each input's native cell-type label column
-and qualifies cell-type names by tissue in the combined summaries.
+When both tissue pseudobulk merges are available, the global report also builds
+the expression atlas and gene-availability accounting across all blood and
+brain source studies. It uses each input's native cell-type label column and
+qualifies cell-type names by tissue in the combined summaries. The Make target
+`run-trajectory-reports` renders one report for each available tissue and adds
+the global report when multiple tissue merges are available, then refreshes the
+workspace report index. `run-cross-tissue-comparison` remains an alias. `run-de` invokes report
+generation after fitting when at least one tissue merge is available.
 
 For a future covariate-focused analysis with a within-study support rule, define
 the minimum sample and group counts explicitly before fitting. The current
@@ -177,8 +183,13 @@ apply unless another Nextflow configuration overrides them.
 In addition to the continuous-age fit, each cell type gets an exploratory,
 site- and covariate-adjusted age-trajectory model. Per-type DE reports show
 model status and result tables for available per-study and combined fits.
-`make run-de` refreshes the combined cross-cell-type analysis report after DE
-when both blood and brain pseudobulk merges are present. The report
+Each per-type report also shows the distribution of per-gene Cook's count
+replacements from its merged adult model. The selected model's fitted means for
+residual diagnostics are reconstructed from its final coefficients and size
+factors, matching the Wald-test calculation after Cook's refitting.
+`make run-de` refreshes per-tissue reports after DE when a tissue merge is
+available and the global cross-tissue report when both blood and brain merges
+are present. The global report
 summarizes shared age trajectories, cross-type recurrence, and Pearson-residual
 structure, and includes a descriptive, study-balanced expression atlas with
 gene availability, count-loss diagnostics, expression maps, and technical-
@@ -211,6 +222,11 @@ In blood, the strongest CMV- and smoking-associated modules are also plotted on
 the residual UMAP and by observed yes/no/not-provided status. Brain reports use
 the variable metadata covariates present in the brain harmonized observations;
 they do not fit CMV or smoking models.
+Brain reports show eligible module–covariate effect sizes and the top 20 hub
+genes per module. Hub-gene rankings are calculated from module assignments and
+eigengenes independently of covariate associations, so their availability does
+not depend on CMV being recorded. The complete ranked hub-gene table remains in
+`residual_wgcna/hub_genes.csv`.
 Binary covariate heatmap values are
 signed point-biserial correlations; multi-level categorical values are η², the
 fraction of eigengene variance explained by category membership. These are

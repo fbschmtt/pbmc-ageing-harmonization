@@ -48,6 +48,26 @@ input {
 button {
   cursor: pointer;
 }
+:where(button) {
+  border: 1px solid var(--atlas-border);
+  border-radius: var(--atlas-radius-control);
+  padding: 8px 12px;
+  background: var(--atlas-surface);
+  color: var(--atlas-teal);
+  font-weight: 600;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+:where(button:hover:not(:disabled)) {
+  border-color: var(--atlas-teal-light);
+  background: var(--interaction-hover);
+}
+:where(button:disabled) {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
 :where(a, button, summary, input, select):focus-visible {
   outline: 2px solid var(--interaction-focus);
   outline-offset: 3px;

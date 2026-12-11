@@ -50,3 +50,25 @@ it('rejects missing gene details even when the chunk is valid and correctly hash
   })
   await expect(verifyRelease(directory)).rejects.toThrow('Cross-type summary disagrees')
 })
+it('checks oldest-bin effects against sharded age-preview gene chunks', async () => {
+  const directory = await fixture()
+  const de = JSON.parse(await readFile(join(directory, 'de-index.json'), 'utf8'))
+  const cell = de.cellTypes.find((item) => item.label === 'CD14 monocyte')
+  const preview = JSON.parse(await readFile(join(directory, cell.trajectoryAsset), 'utf8'))
+  const previewChunk = preview.geneBuckets[geneBucket('GENE1')]
+  await amend(directory, previewChunk, (chunk) => {
+    chunk.genes.GENE1.push({ bin: '80-90', effect: 0.6 })
+  })
+  await amend(directory, `cross-type-genes/${geneBucket('GENE1')}.json`, (chunk) => {
+    chunk.genes.GENE1.records.find((record) => record.cellType === cell.label).oldestCommonEffect = 0.6
+  })
+  await amend(directory, 'cross-type-index.json', (index) => {
+    Object.assign(index.genes.find((row) => row.gene === 'GENE1'), {
+      oldestEffectTypes: 1,
+      oldestPositive: 1,
+      oldestBloodPositive: 1,
+      maxAbsoluteOldestEffect: 0.6,
+    })
+  })
+  await expect(verifyRelease(directory)).resolves.toMatchObject({ schemaVersion: 1 })
+})

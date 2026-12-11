@@ -466,6 +466,8 @@ def _read_cell_type_residuals(
     differential_expression_dir: Path,
     settings: AgeTrajectorySettings,
     output_dir: Path,
+    *,
+    tissue: str | None = None,
 ) -> tuple[dict[str, pd.DataFrame], dict[str, pd.DataFrame], dict[str, dict]]:
     for pattern in ("*_residual_clusters.csv", "*_residual_pc_scores.csv"):
         for stale_path in output_dir.glob(pattern):
@@ -484,6 +486,8 @@ def _read_cell_type_residuals(
     support_by_type: dict[str, dict] = {}
     for metadata_path in sorted(differential_expression_dir.rglob("run_metadata.json")):
         metadata = json.loads(metadata_path.read_text())
+        if tissue is not None and metadata.get("tissue") != tissue:
+            continue
         fit = next((model for model in metadata.get("models", [])
                     if model.get("purpose") == "age_trajectory"), None)
         if (
@@ -647,6 +651,8 @@ def _read_cell_type_residuals(
 
 def _read_cell_type_trajectory_results(
     differential_expression_dirs: list[Path],
+    *,
+    tissue: str | None = None,
 ) -> tuple[dict[str, pd.DataFrame], dict[str, dict]]:
     results: dict[str, pd.DataFrame] = {}
     metadata_by_type: dict[str, dict] = {}
@@ -655,6 +661,8 @@ def _read_cell_type_trajectory_results(
     for differential_expression_dir in differential_expression_dirs:
         for metadata_path in sorted(differential_expression_dir.rglob("run_metadata.json")):
             metadata = json.loads(metadata_path.read_text())
+            if tissue is not None and metadata.get("tissue") != tissue:
+                continue
             if any(model.get("purpose") == "age_trajectory" for model in metadata.get("models", [])):
                 metadata_rows.append((metadata_path, metadata))
     # Tissue-prefixed per-type directories are the current output contract. Old
@@ -712,6 +720,8 @@ def _read_cell_type_trajectory_results(
 
 def build_developmental_adult_effect_comparison(
     differential_expression_dirs: Path | list[Path],
+    *,
+    tissue: str | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Join juvenile and adult slopes from the shared all-age model."""
     comparisons = []
@@ -727,6 +737,11 @@ def build_developmental_adult_effect_comparison(
         for directory in differential_expression_dirs
         for metadata_path in sorted(directory.rglob("run_metadata.json"))
     ]
+    if tissue is not None:
+        metadata_rows = [
+            (path, metadata) for path, metadata in metadata_rows
+            if metadata.get("tissue") == tissue
+        ]
     observed_tissues = {
         str(metadata["tissue"]) for _, metadata in metadata_rows if metadata.get("tissue")
     }
@@ -977,6 +992,7 @@ def analyze_age_trajectories(
     expression_atlas_settings: ExpressionAtlasSettings | None = None,
     split_by: str = "harmonized_celltype",
     l2_parent_l1: Mapping[str, str] | None = None,
+    tissue: str | None = None,
 ) -> dict:
     """Write shared-bin cross-type clusters, recurrence, and support summaries."""
     differential_expression_dirs = (
@@ -996,10 +1012,14 @@ def analyze_age_trajectories(
     ):
         (output_dir / obsolete_name).unlink(missing_ok=True)
     results_by_type, metadata_by_type = _read_cell_type_trajectory_results(
-        differential_expression_dirs
+        differential_expression_dirs, tissue=tissue
     )
+    if tissue is not None and not metadata_by_type:
+        raise ValueError(f"No age-trajectory results found for tissue {tissue!r}")
     developmental_adult_effects, developmental_adult_support = (
-        build_developmental_adult_effect_comparison(differential_expression_dirs)
+        build_developmental_adult_effect_comparison(
+            differential_expression_dirs, tissue=tissue
+        )
     )
     cell_type_support = []
     for cell_type, metadata in metadata_by_type.items():
@@ -1051,7 +1071,7 @@ def analyze_age_trajectories(
         }
     else:
         _, _, residual_support = _read_cell_type_residuals(
-            differential_expression_dirs[0], settings, output_dir,
+            differential_expression_dirs[0], settings, output_dir, tissue=tissue,
         )
     if pseudobulk_path is not None and expression_atlas_settings is not None:
         expression_atlas = analyze_expression_atlas(
@@ -1131,6 +1151,7 @@ def analyze_age_trajectories(
         table.to_csv(output_dir / name, index=False)
     analysis_metadata = {
         **settings.to_mapping(),
+        "tissue_scope": tissue or (next(iter(tissues)) if len(tissues) == 1 else "cross_tissue"),
         "minimum_retained_bins": settings.minimum_bins,
         "common_bins": common_bins,
         "cell_types_in_cross_cell_type_analysis": cross["supported_cell_types"],

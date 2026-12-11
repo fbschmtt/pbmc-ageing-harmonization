@@ -92,6 +92,13 @@ export async function makeFixture(root) {
           ]),
           results_by_covariate: { age: 'merged.csv' },
         },
+        {
+          purpose: 'age_trajectory',
+          status: 'complete',
+          design: '~ age_bin + sex',
+          reference_bin: '20-30',
+          results_by_covariate: { age_bin: 'age_bin.csv' },
+        },
         { model: 'developmental', status: 'complete', design: '~ age + juvenile_age', n_samples: 8,
           results_by_covariate: { juvenile_age: 'study.csv', age_25_vs_5: 'study.csv', adult_age: 'study.csv' } },
         ...[
@@ -112,6 +119,10 @@ export async function makeFixture(root) {
   await write(
     join(dir, 'merged.csv'),
     'gene,log2FoldChange,padj,pvalue,lfcSE,baseMean,contrast\nGENE1,0.12,0.001,0.0001,0.02,10,per year\nGENE2,-0.35,0.02,0.01,0.04,20,per year\nGENE3,0.23,0.5,0.4,0.05,7,per year\n',
+  )
+  await write(
+    join(dir, 'age_bin.csv'),
+    'gene,age_bin,log2FoldChange\nGENE1,20-30,0\nGENE1,30-40,0.2\nGENE1,40-50,0.45\nGENE2,20-30,0\nGENE2,30-40,-0.3\n',
   )
   await write(
     join(dir, 'reference_expression.csv'),

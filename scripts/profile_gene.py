@@ -26,6 +26,10 @@ from pbmc_pipeline.differential_expression import (
     _prepare_metadata,
 )
 from pbmc_pipeline.gene_profile_report import generate_gene_profile_report
+from pbmc_pipeline.pydeseq2_diagnostics import (
+    cook_gene_sample_diagnostics,
+    fitted_means_from_final_coefficients,
+)
 from pbmc_pipeline.utils import slugify
 
 
@@ -517,6 +521,23 @@ def _prepare_model_for_cache(dds) -> None:
     dds.uns.clear()
 
 
+def _resolve_cell_type_label(requested: str, available_types: list[str]) -> str:
+    """Resolve an H5AD label from its plain or tissue-qualified slug."""
+    if requested in available_types:
+        return requested
+
+    requested_slug = slugify(requested)
+    matches = [label for label in available_types if slugify(label) == requested_slug]
+    if not matches:
+        matches = [
+            label for label in available_types
+            if requested_slug.endswith(f"-{slugify(label)}")
+        ]
+    if len(matches) == 1:
+        return matches[0]
+    return requested
+
+
 def _prepare_profile_inputs(*, input_path: Path, config_path: Path, cell_type: str, gene: str | None = None):
     """Prepare the unchanged merged design once for fitting or a focused profile."""
     from formulaic_contrasts import FormulaicContrasts
@@ -524,10 +545,7 @@ def _prepare_profile_inputs(*, input_path: Path, config_path: Path, cell_type: s
     pipeline = load_analysis_configuration(config_path)
     adata, spec, labels = _load_pseudobulk(input_path, pipeline)
     available_types = sorted(labels.astype(str).unique())
-    if cell_type not in available_types:
-        matches = [label for label in available_types if slugify(label) == slugify(cell_type)]
-        if len(matches) == 1:
-            cell_type = matches[0]
+    cell_type = _resolve_cell_type_label(cell_type, available_types)
     if cell_type not in available_types:
         raise ValueError(f"Cell type {cell_type!r} is not present in {input_path}")
     if gene is not None and gene not in adata.var_names:
@@ -1374,7 +1392,9 @@ def _fit_profile(
 
     # Capture final-model diagnostics before adding the VST layer for downstream use.
     variance = dds.var.copy()
-    fitted_means = np.asarray(dds.obsm["_mu_LFC"], dtype=float)
+    # Reconstruct fitted means from the final coefficients, as the Wald test
+    # does. The cached _mu_LFC can still contain pre-Cook-refit means.
+    fitted_means = fitted_means_from_final_coefficients(dds)
     gene_dispersion = float(variance.loc[gene, "dispersions"])
     gene_mean = fitted_means[:, gene_position]
     gene_variance = gene_mean + gene_dispersion * np.square(gene_mean)
@@ -1474,12 +1494,14 @@ def _fit_profile(
     gene_samples["naive_residual"] = np.asarray(naive_fit.resid, dtype=float)
     gene_samples["study_slope_residual"] = study_slope.residuals
     gene_samples["mixed_model_residual"] = mixed_model_residuals
+    cook_samples = cook_gene_sample_diagnostics(dds, gene)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     cross_cell_type_trajectories, cross_cell_type_trajectory_support = (
         _collect_cross_cell_type_trajectories(differential_expression_dir, gene)
     )
     gene_samples.to_csv(output_dir / "gene_sample_counts.csv", index=False)
+    cook_samples.to_csv(output_dir / "gene_cook_diagnostics.csv", index=False)
     gene_result.to_csv(output_dir / "gene_age_result.csv", index=False)
     infant_adult_comparison = (
         pd.DataFrame([exploratory_age_comparison])
@@ -1591,6 +1613,12 @@ def _fit_profile(
         "n_studies": len(studies),
         "studies": studies,
         "n_genes_fit": len(fit_genes),
+        "cook_diagnostics": {
+            "n_outlier_samples": int(cook_samples["cook_outlier"].sum()),
+            "n_replaced_samples": int(cook_samples["count_replaced"].sum()),
+            "cutoff": float(cook_samples["cooks_cutoff"].iloc[0]),
+            "gene_refitted": bool(cook_samples["gene_refitted"].iloc[0]),
+        },
         "model_fit_cache": {
             "key": model_cache_key,
             "reused": model_cache_reused,
@@ -1602,7 +1630,8 @@ def _fit_profile(
         },
         "exploratory_infant_adult_comparison": exploratory_age_comparison,
         "outputs": [
-            "gene_sample_counts.csv", "gene_age_result.csv", "mean_variance.csv",
+            "gene_sample_counts.csv", "gene_cook_diagnostics.csv",
+            "gene_age_result.csv", "mean_variance.csv",
             "exploratory_infant_adult_comparison.csv",
             "model_fit_diagnostics.csv",
             "naive_linear_model_result.csv", "naive_age_bin_samples.csv",

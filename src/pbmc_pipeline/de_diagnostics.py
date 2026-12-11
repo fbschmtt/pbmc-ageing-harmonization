@@ -102,7 +102,10 @@ def _source_hashes(result_dir: Path, metadata: dict) -> dict[str, str]:
     for model in metadata.get("models", []):
         if model.get("status") == "complete":
             names.update(model.get("results_by_covariate", {}).values())
-            for key in ("pearson_residuals", "pearson_residual_sample_metadata"):
+            for key in (
+                "pearson_residuals", "pearson_residual_sample_metadata",
+                "cook_replacement_counts",
+            ):
                 if model.get(key):
                     names.add(model[key])
     for name in ("combined/cmv.csv", "combined/smoking_status.csv", "combined/age_bin.csv"):
@@ -278,16 +281,19 @@ def _prepare_wgcna_diagnostics(result, residuals, annotations, directory):
     if result.metadata["status"] != "complete":
         return
     _save_table(wgcna_sample_connectivity(residuals, annotations), directory, "sample_connectivity.csv")
+    # Hub genes depend on the fitted modules and eigengenes, not on module
+    # summaries or any covariate being present (including CMV).
+    if not result.module_assignments.empty and not result.eigengenes.empty:
+        membership = wgcna_module_membership(result, residuals)
+        hubs = membership.assign(
+            absolute_module_membership=membership["module_membership"].abs(),
+        ).sort_values(["module", "absolute_module_membership"], ascending=[True, False])
+        hubs["module_rank"] = hubs.groupby("module", observed=True).cumcount() + 1
+        _save_table(hubs, directory, "hub_genes.csv")
     if result.module_summary.empty:
         return
     associations = wgcna_covariate_associations(result, annotations)
     _save_table(associations, directory, "module_covariate_associations.csv")
-    membership = wgcna_module_membership(result, residuals)
-    hubs = membership.assign(
-        absolute_module_membership=membership["module_membership"].abs(),
-    ).sort_values(["module", "absolute_module_membership"], ascending=[True, False])
-    hubs["module_rank"] = hubs.groupby("module", observed=True).cumcount() + 1
-    _save_table(hubs, directory, "hub_genes.csv")
     for covariate, label, status_field in (
         ("cmv", "CMV", "cmv_status"), ("smoking_status", "smoking", "smoking_status"),
     ):

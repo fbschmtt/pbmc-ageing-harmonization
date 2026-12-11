@@ -740,6 +740,16 @@ def plot_residual_wgcna(result, cmv_results, smoking_results):
     summary = result.module_summary.copy()
     if summary.empty:
         display(Markdown("_PyWGCNA did not retain any non-grey modules._"))
+        if tissue == "brain":
+            hub_genes = read_table(
+                diagnostics_dir / "residual_wgcna/hub_genes.csv", optional=True,
+            )
+            if not hub_genes.empty:
+                display(Markdown("#### Hub genes by module"))
+                display_collapsible_table(
+                    hub_genes.loc[hub_genes["module_rank"] <= 20],
+                    "Show top 20 hub genes per brain module", max_height=560,
+                )
         return
     display(Markdown("#### Module structure"))
     display(Markdown(
@@ -772,12 +782,57 @@ def plot_residual_wgcna(result, cmv_results, smoking_results):
         )
         display(Markdown(
             "Brain residual modules are summarized against recorded metadata covariates. "
-            "Blood-only CMV and smoking contrasts are not run for this tissue."
+            "CMV appears here when recorded in the brain sample metadata; blood-only DE "
+            "contrasts are not run for this tissue."
         ))
         if not associations.empty:
+            display(Markdown(
+                "Continuous covariates use Spearman correlation. Binary covariates use "
+                "point-biserial correlation; multi-level covariates use one-way ANOVA η². "
+                "These are unadjusted, descriptive associations, with FDR controlled across "
+                "module–covariate tests."
+            ))
+            continuous = associations.loc[
+                associations["association"] == "Spearman correlation"
+            ]
+            categorical = associations.loc[
+                associations["association"] != "Spearman correlation"
+            ]
+            figure, axes = plt.subplots(1, 2, figsize=(15, max(4, 0.42 * len(summary) + 2)))
+            for axis, subset, title, cmap, center in (
+                (axes[0], continuous, "Continuous covariates", "vlag", 0),
+                (axes[1], categorical, "Categorical covariates", "YlGnBu", None),
+            ):
+                if subset.empty:
+                    axis.text(0.5, 0.5, "No eligible covariates", ha="center", va="center")
+                    axis.set_axis_off()
+                    continue
+                matrix = subset.pivot(index="module", columns="covariate", values="effect_size")
+                sns.heatmap(
+                    matrix, cmap=cmap, center=center, annot=True, fmt=".2f",
+                    linewidths=0.5, cbar_kws={"label": "Effect size"}, ax=axis,
+                )
+                axis.set_title(title)
+                axis.set_xlabel("")
+                axis.set_ylabel("Module")
+            figure.tight_layout()
+            display_collapsible_figure(
+                figure, "Show brain module–covariate effect sizes", open_by_default=True,
+            )
             display_collapsible_table(
                 associations.sort_values("pvalue"),
                 "Show brain residual module associations", max_height=520,
+            )
+        display(Markdown("#### Hub genes by module"))
+        hub_genes = read_table(
+            diagnostics_dir / "residual_wgcna/hub_genes.csv", optional=True,
+        )
+        if hub_genes.empty:
+            display(Markdown("_No hub-gene assignments are available for this network._"))
+        else:
+            display_collapsible_table(
+                hub_genes.loc[hub_genes["module_rank"] <= 20],
+                "Show top 20 hub genes per brain module", max_height=560,
             )
         return
     display_modules = wgcna_modules_for_display(summary)
@@ -2120,6 +2175,53 @@ if de_dir:
             if not age_per_study.empty else []
         )
         has_age_per_study = bool(age_study_results)
+        merged_fit = next(
+            (model for model in de_run_metadata.get("models", [])
+             if model.get("model") == "merged" and model.get("status") == "complete"),
+            {},
+        )
+        cook_counts_path = merged_fit.get("cook_replacement_counts")
+        cook_counts = (
+            read_table(de_dir / cook_counts_path, optional=True)
+            if cook_counts_path else None
+        )
+        if cook_counts is not None and not cook_counts.empty:
+            display(Markdown(
+                "### Cook’s Outlier Replacements in the Combined Adult Model\n\n"
+                "For each gene, the histogram counts how many sample-level Cook’s outliers "
+                "were actually replaced in the merged adult PyDESeq2 fit. Samples below "
+                "the replicate threshold can be flagged as outliers without being replaced."
+            ))
+            n_outlier_genes = int(
+                pd.to_numeric(cook_counts["n_cook_outlier_samples"], errors="coerce")
+                .fillna(0).gt(0).sum()
+            )
+            n_replaced_genes = int(
+                pd.to_numeric(cook_counts["n_cook_replaced"], errors="coerce")
+                .fillna(0).gt(0).sum()
+            )
+            n_replaced_counts = int(
+                pd.to_numeric(cook_counts["n_cook_replaced"], errors="coerce")
+                .fillna(0).sum()
+            )
+            display(Markdown(
+                f"**{n_outlier_genes:,} genes** had at least one Cook’s outlier; "
+                f"**{n_replaced_genes:,} genes** had at least one count replaced "
+                f"(**{n_replaced_counts:,} sample–gene counts** total)."
+            ))
+            cook_distribution = (
+                pd.to_numeric(cook_counts["n_cook_replaced"], errors="coerce")
+                .fillna(0).astype(int).value_counts().sort_index()
+            )
+            figure, axis = plt.subplots(figsize=(8, 3.8))
+            axis.bar(cook_distribution.index, cook_distribution.values, color="#0072b2")
+            axis.set_xlabel("Number of sample counts replaced for a gene")
+            axis.set_ylabel("Number of genes")
+            axis.set_title("Cook’s replacement count per gene")
+            axis.set_xticks(cook_distribution.index)
+            axis.grid(True, axis="y", alpha=0.2)
+            figure.tight_layout()
+            plt.show()
         if has_age_per_study:
             gene_universes = [set(result["gene"].astype(str)) for result in age_study_results]
             common_per_study_genes = set.intersection(*gene_universes)

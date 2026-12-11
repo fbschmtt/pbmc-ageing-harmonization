@@ -479,7 +479,7 @@ def test_completed_fit_with_fewer_than_seven_bins_is_omitted_from_report_data(
 ) -> None:
     monkeypatch.setattr(
         "pbmc_pipeline.trajectory_analysis._read_cell_type_residuals",
-        lambda *args: ({}, {}, {"cluster_methods": [{"noise_fraction": float("nan")}]}),
+        lambda *args, **kwargs: ({}, {}, {"cluster_methods": [{"noise_fraction": float("nan")}]}),
     )
     de_dir = tmp_path / "differential_expression"
     cell_type_dir = de_dir / "rare-type"

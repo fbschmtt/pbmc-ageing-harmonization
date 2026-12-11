@@ -4,12 +4,20 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shlex
 import subprocess
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+STRICT_CONFIG = ROOT / 'tests' / 'strict_config_validation.config'
+
+
+def require_no_warnings(name: str, output: str) -> None:
+    warnings = [line for line in output.splitlines() if re.search(r'\bWARN(?:ING)?\b', line, re.IGNORECASE)]
+    if warnings:
+        raise RuntimeError(f'{name}: Nextflow emitted warnings:\n' + '\n'.join(warnings))
 
 
 def prepare_project(project: Path) -> None:
@@ -58,7 +66,8 @@ def check_modes(nextflow: str) -> None:
     def invoke(name, arguments):
         case = directory / name
         case.mkdir()
-        command = [*shlex.split(nextflow), '-log', str(case / 'nextflow.log'), 'run', 'main.nf',
+        command = [*shlex.split(nextflow), '-c', str(STRICT_CONFIG), '-log', str(case / 'nextflow.log'),
+                   'run', 'main.nf',
                    '-profile', 'standard', '-preview', '-ansi-log', 'false',
                    '-with-dag', str(case / 'graph.dot'), '-work-dir', str(case / 'work'),
                    '--outdir', str(project), '--project_dir', str(project),
@@ -66,6 +75,7 @@ def check_modes(nextflow: str) -> None:
         result = subprocess.run(command, cwd=ROOT, env=environment, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
         (case / 'console.log').write_text(result.stdout)
+        require_no_warnings(name, result.stdout)
         if list(case.rglob('.command.sh')):
             raise RuntimeError(f'{name}: preview dispatched tasks or published outputs')
         return case, result
@@ -94,12 +104,14 @@ def check_modes(nextflow: str) -> None:
         print(f'Passed mode preflight rejection: {name}', flush=True)
     case = directory / 'missing-merges'
     case.mkdir()
-    command = [*shlex.split(nextflow), '-log', str(case / 'nextflow.log'), 'run', 'main.nf',
+    command = [*shlex.split(nextflow), '-c', str(STRICT_CONFIG), '-log', str(case / 'nextflow.log'),
+               'run', 'main.nf',
                '-profile', 'standard', '-preview', '-ansi-log', 'false',
                '-work-dir', str(case / 'work'), '--outdir', str(case / 'empty-output'),
                '--project_dir', str(project), '--mode', 'analysis']
     result = subprocess.run(command, cwd=ROOT, env=environment, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+    require_no_warnings('missing-merges', result.stdout)
     if result.returncode == 0 or 'No single_cell_merged.h5ad merges found' not in result.stdout:
         raise RuntimeError(f'missing-merges: expected merge discovery failure\n{result.stdout}')
     print(f'Workflow mode logs and graphs: {directory}')

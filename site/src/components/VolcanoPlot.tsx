@@ -1,7 +1,8 @@
 import { formatAxisValue, positiveAxis, symmetricAxis } from '../theme/axisScale'
 import './volcanoPlot.css'
 
-type Appearance = { fill: string; stroke?: string; strokeWidth?: number; radius?: number; opacity?: number }
+type Appearance = { fill: string; stroke?: string; strokeWidth?: number; radius?: number; opacity?: number; shape?: 'circle' | 'square' }
+type MarkerPosition = { x: number; y: number; radius: number }
 type Props<T> = {
   records: T[]
   selected: T | null
@@ -20,6 +21,45 @@ type Props<T> = {
 }
 
 const negLog10 = (value: number) => -Math.log10(Math.max(value, Number.MIN_VALUE))
+
+export function overlappingPointIndices(index: number, points: MarkerPosition[]): number[] {
+  const point = points[index]
+  if (!point) return []
+  return points.flatMap((other, otherIndex) =>
+    Math.abs(point.x - other.x) < point.radius + other.radius &&
+    Math.abs(point.y - other.y) < point.radius + other.radius
+      ? [otherIndex]
+      : [],
+  )
+}
+
+export function nextPointToSelect(clickedIndex: number, selectedIndex: number, overlaps: number[]): number {
+  if (overlaps.length <= 1 || !overlaps.includes(selectedIndex) || clickedIndex !== selectedIndex)
+    return clickedIndex
+  const currentPosition = overlaps.indexOf(selectedIndex)
+  return overlaps[(currentPosition + 1) % overlaps.length]
+}
+
+export function nearestPointIndex(
+  x: number,
+  y: number,
+  points: MarkerPosition[],
+  maxDistance: number,
+  scaleX = 1,
+  scaleY = scaleX,
+): number {
+  let nearest = -1
+  let nearestDistance = maxDistance
+  points.forEach((point, index) => {
+    const distance = Math.hypot((point.x - x) * scaleX, (point.y - y) * scaleY)
+    if (distance <= nearestDistance) {
+      nearest = index
+      nearestDistance = distance
+    }
+  })
+  return nearest
+}
+
 const width = 800,
   left = 72,
   right = 772,
@@ -53,6 +93,17 @@ export function VolcanoPlot<T>({
   const x = (value: number) => left + ((value + xAxis.extent) / (2 * xAxis.extent)) * (right - left)
   const y = (value: number) => bottom - (value / yAxis.maximum) * (bottom - top)
   const selectedIndex = selected === null ? -1 : records.indexOf(selected)
+  const appearances = records.map((record, index) => appearance(record, index === selectedIndex))
+  const markerPositions = records.map((record, index) => ({
+    x: x(effect(record)),
+    y: y(negLog10(adjustedP(record))),
+    radius: appearances[index].radius ?? 5,
+  }))
+  const selectedOverlaps = selectedIndex >= 0 ? overlappingPointIndices(selectedIndex, markerPositions) : []
+  const selectPoint = (index: number) => {
+    const overlaps = overlappingPointIndices(index, markerPositions)
+    onSelect(records[nextPointToSelect(index, selectedIndex, overlaps)])
+  }
   const ordered = records.map((record, index) => ({ record, index })).sort(
     (a, b) =>
       Number(a.index === selectedIndex) - Number(b.index === selectedIndex) ||
@@ -60,7 +111,31 @@ export function VolcanoPlot<T>({
   )
   return (
     <figure className={`volcano-plot ${aspectRatio === 'square' ? 'volcano-plot-square' : ''} ${className}`}>
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={ariaLabel}>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label={ariaLabel}
+        onClick={(event) => {
+          if (event.target instanceof Element && event.target.closest('.volcano-point')) return
+          const svg = event.currentTarget
+          const transform = svg.getScreenCTM()?.inverse()
+          if (!transform) return
+          const cursor = svg.createSVGPoint()
+          cursor.x = event.clientX
+          cursor.y = event.clientY
+          const position = cursor.matrixTransform(transform)
+          const bounds = svg.getBoundingClientRect()
+          const nearest = nearestPointIndex(
+            position.x,
+            position.y,
+            markerPositions,
+            18,
+            bounds.width / width,
+            bounds.height / height,
+          )
+          if (nearest >= 0) selectPoint(nearest)
+        }}
+      >
         {yAxis.ticks.map((tick) => (
           <g key={tick}>
             <line x1={left} y1={y(tick)} x2={right} y2={y(tick)} className="volcano-grid" />
@@ -98,8 +173,11 @@ export function VolcanoPlot<T>({
         {ordered.map(({ record, index }) => {
           const isSelected = index === selectedIndex
           const isHighlighted = Boolean(highlighted?.(record))
-          const style = appearance(record, isSelected)
+          const style = appearances[index]
           const cx = x(effect(record)), cy = y(negLog10(adjustedP(record))), radius = style.radius ?? 5
+          const pointTitle = isSelected && selectedOverlaps.length > 1
+            ? `${title(record)}\n${selectedOverlaps.length} points overlap here; click again to cycle through them.`
+            : title(record)
           return (
             <g key={`${id(record)}-${index}`}>
               {isHighlighted && (
@@ -114,20 +192,42 @@ export function VolcanoPlot<T>({
                   aria-hidden="true"
                 />
               )}
-              <circle
-                cx={cx}
-                cy={cy}
-                r={radius}
-                fill={style.fill}
-                stroke={style.stroke ?? 'none'}
-                strokeWidth={style.strokeWidth ?? 0}
-                opacity={style.opacity ?? 1}
-                data-highlighted={isHighlighted ? 'true' : undefined}
-                data-selected={isSelected ? 'true' : undefined}
-                onClick={() => onSelect(record)}
-              >
-                <title>{title(record)}</title>
-              </circle>
+              {style.shape === 'square' ? (
+                <rect
+                  className="volcano-point"
+                  x={cx - radius}
+                  y={cy - radius}
+                  width={radius * 2}
+                  height={radius * 2}
+                  fill={style.fill}
+                  stroke={style.stroke ?? 'none'}
+                  strokeWidth={style.strokeWidth ?? 0}
+                  opacity={style.opacity ?? 1}
+                  data-shape="square"
+                  data-highlighted={isHighlighted ? 'true' : undefined}
+                  data-selected={isSelected ? 'true' : undefined}
+                  onClick={() => selectPoint(index)}
+                >
+                  <title>{pointTitle}</title>
+                </rect>
+              ) : (
+                <circle
+                  className="volcano-point"
+                  cx={cx}
+                  cy={cy}
+                  r={radius}
+                  fill={style.fill}
+                  stroke={style.stroke ?? 'none'}
+                  strokeWidth={style.strokeWidth ?? 0}
+                  opacity={style.opacity ?? 1}
+                  data-shape="circle"
+                  data-highlighted={isHighlighted ? 'true' : undefined}
+                  data-selected={isSelected ? 'true' : undefined}
+                  onClick={() => selectPoint(index)}
+                >
+                  <title>{pointTitle}</title>
+                </circle>
+              )}
             </g>
           )
         })}

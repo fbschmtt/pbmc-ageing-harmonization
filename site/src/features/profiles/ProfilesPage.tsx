@@ -9,6 +9,7 @@ import { cellTypeSelectionKey } from '../../data/cellTypeSelection'
 import { groupCellTypes } from '../../data/cellTypeHierarchy'
 import { formatNumber } from '../../theme/format'
 import { ProfileScatter, type CombinedAgePoint } from './ProfileScatter'
+import { RawAgeTrajectories } from '../crossType/RawAgeTrajectories'
 import { GeneAgePreview } from '../differential/GeneAgePreview'
 import './profiles.css'
 import '../../components/geneTypePairCard.css'
@@ -141,7 +142,8 @@ export function ProfilesPage({
         }
         legend={
           <>
-            <span>Point color: tissue and cell type</span>
+            <span>Point color: cell type group and type</span>
+            <span>Point shape: ○ PBMC · □ brain</span>
             <span>Selected point is outlined</span>
           </>
         }
@@ -174,17 +176,22 @@ export function ProfilesPage({
             <p role="alert">Combined age-model results could not be loaded.</p>
           ) : !catalogue || (gene && loaded?.gene !== gene) ? (
             <p role="status">Loading combined age-model results…</p>
-          ) : !records.length ? (
-            <p>No finite combined age-model estimates are available for this gene.</p>
           ) : (
-            <ProfileScatter
-              records={sortedRecords}
-              selected={selected}
-              onSelect={(row) => {
-                onSelectGene(row.gene, row.cellType)
-                onStateChange({ ...state, gene: row.gene, cellType: row.cellType, selectedId: row.id })
-              }}
-            />
+            <div className="profiles-gene-visuals">
+              {records.length ? (
+                <ProfileScatter
+                  records={sortedRecords}
+                  selected={selected}
+                  onSelect={(row) => {
+                    onSelectGene(row.gene, row.cellType)
+                    onStateChange({ ...state, gene: row.gene, cellType: row.cellType, selectedId: row.id })
+                  }}
+                />
+              ) : (
+                <p>No finite combined age-model estimates are available for this gene.</p>
+              )}
+              <RawAgeTrajectories cells={cells} gene={gene} />
+            </div>
           )
         }
         detail={

@@ -218,6 +218,7 @@ export async function verifyRelease(directory) {
   const cellTypeIdentities = new Set(
     de.cellTypes.map((cell) => `${cell.tissue === 'brain' ? 'brain' : 'blood'}::${cell.label}`),
   )
+  const cellsById = new Map(de.cellTypes.map((cell) => [cell.id, cell]))
   for (const cell of de.cellTypes) {
     if (ids.has(cell.id)) throw new Error('Duplicate cell type ID')
     ids.add(cell.id)
@@ -295,10 +296,53 @@ export async function verifyRelease(directory) {
   const crossType = parsed.get('cross-type-index.json')
   if (crossType) {
     const referenced = new Set(Object.values(crossType.geneBuckets))
+    const oldestEffectChunks = new Map()
+    const oldestEffectFor = async (preview, gene, oldestBin) => {
+      const target = preview?.geneBuckets?.[geneBucket(gene)]
+      if (!target) return null
+      let effects = oldestEffectChunks.get(target)
+      if (!effects) {
+        const chunk = JSON.parse(await readFile(resolve(root, target), 'utf8'))
+        effects = new Map(
+          Object.entries(chunk.genes || {}).map(([symbol, bins]) => [
+            symbol,
+            bins.find((item) => item.bin === oldestBin)?.effect ?? null,
+          ]),
+        )
+        oldestEffectChunks.set(target, effects)
+      }
+      return effects.get(gene) ?? null
+    }
     for (const target of referenced)
       if (!parsed.has(target)) throw new Error(`Missing cross-type gene chunk: ${target}`)
     for (const row of crossType.genes) {
       const detail = parsed.get(crossType.geneBuckets[geneBucket(row.gene)])?.genes[row.gene]
+      const ageEffects = detail?.records.filter((record) => record.oldestCommonEffect !== null) || []
+      const positive = ageEffects.filter((record) => record.oldestCommonEffect > 0)
+      const negative = ageEffects.filter((record) => record.oldestCommonEffect < 0)
+      const oldestBin = crossType.commonBins.at(-1)
+      const oldestEffectsValid = detail
+        ? (await Promise.all(detail.records.map(async (record) => {
+            const cell = cellsById.get(crossType.cellTypeIds[record.cellType])
+            const preview = cell?.trajectoryAsset ? parsed.get(cell.trajectoryAsset) : null
+            const expected =
+              preview && preview.referenceBin === crossType.referenceBin && oldestBin
+                ? await oldestEffectFor(preview, row.gene, oldestBin)
+                : null
+            return record.oldestCommonEffect === expected
+          }))).every(Boolean)
+        : false
+      const positiveIn = (tissue) => positive.filter((record) => {
+        const cell = cellsById.get(crossType.cellTypeIds[record.cellType])
+        return (cell?.tissue === 'brain' ? 'brain' : 'blood') === tissue
+      }).length
+      const negativeIn = (tissue) => negative.filter((record) => {
+        const cell = cellsById.get(crossType.cellTypeIds[record.cellType])
+        return (cell?.tissue === 'brain' ? 'brain' : 'blood') === tissue
+      }).length
+      const maxAbsoluteOldestEffect = ageEffects.length
+        ? Math.max(...ageEffects.map((record) => Math.abs(record.oldestCommonEffect)))
+        : null
       if (
         !detail ||
         detail.records.some(
@@ -308,6 +352,15 @@ export async function verifyRelease(directory) {
         ) ||
         row.tested !== detail.records.filter((record) => record.tested).length ||
         row.significant !== detail.records.filter((record) => record.significant).length ||
+        !oldestEffectsValid ||
+        row.oldestEffectTypes !== ageEffects.length ||
+        row.oldestPositive !== positive.length ||
+        row.oldestNegative !== negative.length ||
+        row.oldestBloodPositive !== positiveIn('blood') ||
+        row.oldestBloodNegative !== negativeIn('blood') ||
+        row.oldestBrainPositive !== positiveIn('brain') ||
+        row.oldestBrainNegative !== negativeIn('brain') ||
+        row.maxAbsoluteOldestEffect !== maxAbsoluteOldestEffect ||
         detail.records.some(
           (record) =>
             record.significant !== (record.padj !== null && record.padj < crossType.deFdr) ||

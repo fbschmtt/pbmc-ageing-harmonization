@@ -11,7 +11,8 @@
     12px var(--atlas-font-sans);
   fill: var(--atlas-muted);
 }
-.volcano-plot circle {
+.volcano-plot circle,
+.volcano-plot rect {
   cursor: pointer;
 }
 .volcano-grid {

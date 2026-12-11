@@ -437,8 +437,8 @@
         "disease": "obs.disease is retained as diagnosis_summary; the individual diagnosis fields map to alzheimer_disease_status, lewy_body_dementia_status, frontotemporal_dementia_status, tauopathy_status, vascular_disease_status, atherosclerotic_cardiovascular_disease_status, schizophrenia_status, bipolar_disorder_status, parkinson_disease_status, and tardive_dyskinesia_status",
         "genetic_ancestry": "obs.genetic_ancestry is retained as the canonical genetic_ancestry field",
         "pmi": "No PMI field is present in the supplied Fullard H5AD observations",
-        "study_site": "obs.Source identifies biobank source",
-        "age": "Exact year and month stages are converted to years; open-ended stages remain missing",
+        "study_site": "obs.Source codes H/R/M identify the NIMH Human Brain Collection Core (HBCC), Rush Alzheimer's Disease Center (RADC), and Mount Sinai NIH Brain Bank and Tissue Repository (MSSM), respectively; output values use the fullard26_ prefix",
+        "age": "Exact year and month stages are converted to years; the open-ended '80 year-old and over stage' is assigned an inferred age proxy of 85 years",
         "disease_status": "Individual source diagnosis fields are retained; all input cells are included",
         "batch_single_cell": "No reliable per-cell pool assignment; use sample-specific fallback"
       }
@@ -467,10 +467,9 @@
         "aligner": "Reported processing version: Cell Ranger ARC 2.0.2",
         "include_intronic": "inferred yes from Cell Ranger ARC 2.0.2 default mode, which includes intronic alignments",
         "PMI": "obs.PMI retained as canonical pmi in hours, without conversion",
-        "cohort": "obs.cohort retained as the canonical cohort field",
         "genetic_ancestry": "obs.Ancestry retained as the canonical genetic_ancestry field",
         "cell_qc": "Source doublet_score, pct_counts_rb, and leiden_2 are not retained in harmonized metadata",
-        "study_site": "obs.Brain_bank",
+        "study_site": "obs.cohort and obs.Brain_bank are combined as catching26_<cohort>_<brain_bank>; this distinguishes HBCC and the NABEC brain banks (SH, UKY, UMARY). The source cohort is not retained as a separate field.",
         "batch_single_cell": "obs.batch, with sample-nested fallback for inconsistent assignments",
         "disease_status": "Not inferred per cell; all input cells are retained"
       }

@@ -34,7 +34,7 @@ flowchart TD
     pb --> mergedpb["Separate blood and brain pseudobulk merges"]
     mergedpb --> mergeqc["Merged QC report"]
     mergedpb --> de["Per-study and merged DE models"]
-    de --> dereports["Per-type DE and combined trajectory reports"]
+    de --> dereports["Per-type DE, within-tissue and global trajectory reports"]
     de --> profiles["Focused gene profiles"]
     mergedpb --> profiles
     mergedpb --> clocks["Optional age clocks"]

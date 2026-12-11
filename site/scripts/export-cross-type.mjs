@@ -36,6 +36,20 @@ export async function exportCrossType(input, output, cellTypes) {
       return [cell.label, `${tissue}::${cell.label}`]
     }),
   )
+  const previewByCellType = new Map()
+  const tissueByCellType = new Map()
+  for (const cell of cellTypes) {
+    const tissue = cell.tissue === 'brain' ? 'brain' : 'blood'
+    const typedLabel = `${tissue}::${cell.label}`
+    tissueByCellType.set(typedLabel, tissue)
+    tissueByCellType.set(cell.label, tissue)
+    if (!cell.trajectoryAsset) continue
+    const preview = JSON.parse(await readFile(join(target, cell.trajectoryAsset), 'utf8'))
+    if (!preview || preview.referenceBin == null || !preview.genes)
+      throw new Error(`Invalid age-bin preview for ${cell.id}`)
+    previewByCellType.set(typedLabel, preview)
+    previewByCellType.set(cell.label, preview)
+  }
   const genes = await table(directory, 'gene_recurrence.csv', [
     'gene',
     'n_cell_types_tested',
@@ -59,6 +73,7 @@ export async function exportCrossType(input, output, cellTypes) {
   ])
   const bins = metadata.common_bins
   if (!Array.isArray(bins)) throw new Error('Cross-type metadata lacks common_bins')
+  const oldestCommonBin = bins.at(-1) || null
   const clusters = await table(directory, 'cross_cell_type_cluster_means.csv', [
     'trajectory_cluster',
     'n_trajectories',
@@ -85,6 +100,12 @@ export async function exportCrossType(input, output, cellTypes) {
       clusterSignificant: boolean(row.trajectory_cluster_significant),
       effect: number(row.largest_absolute_log2_fold_change),
       ageBin: row.largest_effect_age_bin || null,
+      oldestCommonEffect: (() => {
+        const preview = previewByCellType.get(row.cell_type)
+        if (!preview || preview.referenceBin !== `${metadata.reference_bin_start_age}-${metadata.reference_bin_start_age + metadata.bin_width_years}` || !oldestCommonBin)
+          return null
+        return preview.genes[row.gene]?.find((item) => item.bin === oldestCommonBin)?.effect ?? null
+      })(),
     })
   }
   for (const row of patterns) {
@@ -107,9 +128,33 @@ export async function exportCrossType(input, output, cellTypes) {
         significant !== data.filter((record) => record.significant).length
       )
         throw new Error(`Cross-type recurrence disagrees with gene/type results: ${row.gene}`)
-      return { gene: row.gene, tested, significant }
+      const ageEffects = details.get(row.gene).records.filter((record) => record.oldestCommonEffect !== null)
+      const positive = ageEffects.filter((record) => record.oldestCommonEffect > 0)
+      const negative = ageEffects.filter((record) => record.oldestCommonEffect < 0)
+      const positiveIn = (tissue) => positive.filter((record) => tissueByCellType.get(record.cellType) === tissue).length
+      const negativeIn = (tissue) => negative.filter((record) => tissueByCellType.get(record.cellType) === tissue).length
+      return {
+        gene: row.gene,
+        tested,
+        significant,
+        oldestEffectTypes: ageEffects.length,
+        oldestPositive: positive.length,
+        oldestNegative: negative.length,
+        oldestBloodPositive: positiveIn('blood'),
+        oldestBloodNegative: negativeIn('blood'),
+        oldestBrainPositive: positiveIn('brain'),
+        oldestBrainNegative: negativeIn('brain'),
+        maxAbsoluteOldestEffect: ageEffects.length
+          ? Math.max(...ageEffects.map((record) => Math.abs(record.oldestCommonEffect)))
+          : null,
+      }
     })
-    .sort((a, b) => b.significant - a.significant || b.tested - a.tested || a.gene.localeCompare(b.gene))
+    .sort((a, b) =>
+      b.significant - a.significant ||
+      b.oldestEffectTypes - a.oldestEffectTypes ||
+      (b.maxAbsoluteOldestEffect ?? -1) - (a.maxAbsoluteOldestEffect ?? -1) ||
+      a.gene.localeCompare(b.gene),
+    )
   const buckets = new Map(),
     geneBuckets = {}
   for (const [gene, detail] of details) {

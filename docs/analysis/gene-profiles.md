@@ -15,7 +15,8 @@ make profile-gene CELL_TYPE=cd14-monocyte GENE=IL7R
 The executed notebook and HTML report give each model its own top-level
 heading. The PyDESeq2 section includes the gene's position in the fitted
 mean–dispersion plot, its age coefficient and adjusted p-value, sample-level
-size-factor normalized counts, and Pearson residuals against age and
+size-factor normalized counts, sample-level Cook's distances and any count
+replacements for the selected gene, and Pearson residuals against age and
 `log10(total_counts)`, each faceted by study and colored by study site. The
 mean–dispersion plot marks the selected gene's gene-wise dispersion before
 shrinkage alongside the final dispersion used in the model. Correlated-gene

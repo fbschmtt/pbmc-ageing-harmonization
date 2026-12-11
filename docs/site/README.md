@@ -22,9 +22,14 @@ change. New labels not yet listed remain under “Other.”
 
 The per-gene volcano and pathway heatmap use combined linear age effects per
 decade. The per-gene volcano plots the matching combined-model adjusted
-p-values on its y axis, colors points by cell type, and uses the same square
+p-values on its y axis, colors cell types using shades from their configured
+hierarchy group color, and marks PBMC points with circles and brain points with
+squares. The same tissue markers appear on per-cell-type volcano plots; the
+trajectory UMAP keeps its own visual encoding. This view uses the same square
 plot sizing as the per-cell-type volcano. Exact-gene lookups include
 non-significant results; the pathway heatmap does not run an enrichment test.
+The pathway matrix fits the available page width, groups columns by tissue and
+cell class, and shows the gene, cell type and effect when a cell is hovered.
 These views do not require clustered trajectory results. Full trajectory profiles are stored
 once for the UMAP; the separate per-type age-bin preview remains available.
 Standalone figures are exported as PNG files, deduplicated for single-cell
@@ -51,26 +56,29 @@ clock outputs must be exported before they appear in the site.
 ### Compare age associations across cell types
 
 Open **Differential expression → Across cell types** to browse genes ranked by
-how many cell types have a significant omnibus age-bin test. The denominator is
-the number of finite tests for that gene; untested results remain distinct from
-nonsignificant results. Selecting a gene shows each type's FDR, its largest signed
-age-bin effect and the age bin for that contrast, with links to the ordinary gene
-and cell-type views. When both tissue fits are available, blood and brain types
-appear in one comparison, with tissue shown beside each result. The combined
-report counts each tissue-specific test independently; it does not pool samples
-or FDR values across tissues. These effects are relative to the displayed
-reference bin, not linear-age effects per decade. `make run-de` refreshes the
-comparison after fitting DE; `make run-cross-tissue-comparison` can rebuild it
-from both tissue merges. See the [DE workflow guide](../analysis/differential-expression.md)
-for tissue selection.
+how many cell types have a significant omnibus age-bin test. The table includes
+all genes represented in those tests; its search, sort and page controls use a
+compact index loaded with the page. Detailed per-gene records remain sharded
+and load only when needed by related views. Columns summarize tested and
+significant types, the maximum absolute effect in the oldest shared age bin,
+and positive or negative estimates across all, blood and brain types. Direction
+counts compare that same age-bin contrast with the reference bin; they are
+descriptive and do not measure replication across studies.
 
-Trajectory agreement and mean shared patterns come from the existing combined
-report tables. Agreement uses the stricter clustering threshold and eligible
-shared-bin profiles. Standardized shapes emphasize pattern, not effect size; pattern charts share a
-vertical scale so lower-amplitude means are not stretched to fill their panels.
-Recurrence across cell types is distinct from replication across studies;
-the existing DE views retain their per-study support counts. This page does not
-add WGCNA or new scientific fits.
+Selecting a gene opens its regular gene view. Its age-bin chart is loaded from
+the existing per-type preview chunks on demand; the across-cell-types table
+does not download every gene trajectory up front. These effects are relative to
+the displayed reference bin, not linear-age effects per decade. `make run-de`
+refreshes per-tissue reports when a merge is available and the global comparison
+when multiple tissue merges are available. See the
+[DE workflow guide](../analysis/differential-expression.md) for tissue
+selection.
+
+Trajectory agreement and mean shared patterns remain in the combined report
+artifacts; this discovery page does not display them. Recurrence across cell
+types is distinct from replication across studies, and the existing DE views
+retain their per-study support counts. This page adds no WGCNA or scientific
+fits.
 
 Refresh the export with `make site-export` to include the new assets from existing
 combined results. Older releases without those optional summaries show an

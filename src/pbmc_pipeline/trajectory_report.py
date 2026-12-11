@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 from .config import (
@@ -22,6 +23,7 @@ def generate_trajectory_report(
     config_path: Path,
     template_path: Path,
     project_root: Path,
+    tissue: str | None = None,
 ) -> Path:
     """Cluster shared-bin trajectories, then execute their HTML notebook."""
     differential_expression_dirs = (
@@ -33,15 +35,21 @@ def generate_trajectory_report(
         if not path.exists():
             raise FileNotFoundError(path)
     pipeline = load_analysis_configuration(config_path)
-    split_by_values = {
-        tissue_settings(pipeline, tissue)["cell_type_column"]
-        for tissue in pipeline["tissues"]
-    }
-    if len(split_by_values) != 1:
-        raise ValueError(
-            "Cross-tissue trajectory reports require the same configured cell-type column "
-            f"for every tissue; found {sorted(split_by_values)}"
-        )
+    if tissue is not None and tissue not in pipeline["tissues"]:
+        raise ValueError(f"Unknown tissue {tissue!r}; configured tissues: {sorted(pipeline['tissues'])}")
+    if tissue is None:
+        split_by_values = {
+            tissue_settings(pipeline, tissue)["cell_type_column"]
+            for tissue in pipeline["tissues"]
+        }
+        if len(split_by_values) != 1:
+            raise ValueError(
+                "Cross-tissue trajectory reports require the same configured cell-type column "
+                f"for every tissue; found {sorted(split_by_values)}"
+            )
+        split_by = next(iter(split_by_values))
+    else:
+        split_by = tissue_settings(pipeline, tissue)["cell_type_column"]
     settings = AgeTrajectorySettings.from_mapping(
         pipeline["differential_expression"]["age_trajectory"]
     )
@@ -55,20 +63,93 @@ def generate_trajectory_report(
         if not path.exists():
             raise FileNotFoundError(path)
     output_dir.mkdir(parents=True, exist_ok=True)
-    analyze_age_trajectories(
+    analysis_metadata = analyze_age_trajectories(
         differential_expression_dir,
         output_dir,
         settings,
         pseudobulk_path=pseudobulk_path,
         expression_atlas_settings=expression_atlas_settings,
-        split_by=next(iter(split_by_values)),
+        split_by=split_by,
         l2_parent_l1=pipeline["cell_type_analysis"]["l2_parent_l1"],
+        tissue=tissue,
     )
+    scope = analysis_metadata.get("tissue_scope", tissue or "cross_tissue")
+    title = f"{scope.title()} age-DE results" if scope != "cross_tissue" else "Cross-tissue age-DE results"
     return render_notebook(
         template_path=template_path, output_dir=output_dir, project_root=project_root,
-        environment={"TRAJECTORY_ANALYSIS_DIR": str(output_dir.resolve())},
-        title="Merged age-DE results | human tissue ageing",
+        environment={
+            "TRAJECTORY_ANALYSIS_DIR": str(output_dir.resolve()),
+            "TRAJECTORY_REPORT_TITLE": title,
+        },
+        title=f"{title} | human tissue ageing",
     )
+
+
+def generate_trajectory_reports(
+    *,
+    differential_expression_dirs: list[Path],
+    pseudobulk_paths: list[Path],
+    output_root: Path,
+    config_path: Path,
+    template_path: Path,
+    project_root: Path,
+) -> Path:
+    """Render per-tissue reports and a global report, retaining partial results."""
+    pipeline = load_analysis_configuration(config_path)
+    pseudobulk_by_tissue = {}
+    for path in pseudobulk_paths:
+        tissue = next(
+            (key for key in pipeline["tissues"]
+             if path.name == f"{key}_pseudobulk_merged.h5ad"),
+            None,
+        )
+        if tissue is None:
+            raise ValueError(f"Cannot determine tissue from pseudobulk input {path}")
+        if tissue in pseudobulk_by_tissue:
+            raise ValueError(f"Duplicate pseudobulk input for tissue {tissue!r}")
+        pseudobulk_by_tissue[tissue] = path
+    if not pseudobulk_by_tissue:
+        raise ValueError("At least one tissue pseudobulk input is required")
+
+    runs = [
+        (tissue, [pseudobulk], output_root / tissue / "combined" / "trajectory")
+        for tissue, pseudobulk in sorted(pseudobulk_by_tissue.items())
+    ]
+    if len(pseudobulk_by_tissue) > 1:
+        runs.append((None, list(pseudobulk_by_tissue.values()), output_root / "combined" / "trajectory"))
+    results = []
+    for tissue, pseudobulks, report_dir in runs:
+        scope = tissue or "cross_tissue"
+        record = {
+            "scope": scope,
+            "output": report_dir.relative_to(output_root.parent).as_posix(),
+        }
+        try:
+            report_path = generate_trajectory_report(
+                differential_expression_dir=differential_expression_dirs,
+                output_dir=report_dir,
+                pseudobulk_path=pseudobulks,
+                config_path=config_path,
+                template_path=template_path,
+                project_root=project_root,
+                tissue=tissue,
+            )
+            record.update({"status": "complete", "report": report_path.name})
+        except Exception as exc:  # noqa: BLE001 - sibling reports must finish independently.
+            record.update({"status": "failed", "error": f"{type(exc).__name__}: {exc}"})
+        results.append(record)
+
+    manifest_path = output_root / "trajectory_report_manifest.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "status": "complete" if all(row["status"] == "complete" for row in results) else "partial",
+        "reports": results,
+    }
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+    if manifest["status"] != "complete":
+        failures = [row for row in results if row["status"] != "complete"]
+        raise RuntimeError(f"Trajectory report run was partial; see {manifest_path}: {failures}")
+    return manifest_path
 
 
 def main() -> None:
@@ -79,11 +160,32 @@ def main() -> None:
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--template", type=Path, required=True)
     parser.add_argument("--project-root", type=Path, default=Path.cwd())
+    parser.add_argument("--tissue")
     args = parser.parse_args()
     print(generate_trajectory_report(
         differential_expression_dir=[path.resolve() for path in args.differential_expression_dir],
         output_dir=args.output_dir.resolve(),
         pseudobulk_path=[path.resolve() for path in args.pseudobulk_input] if args.pseudobulk_input else None,
+        config_path=args.config.resolve(),
+        template_path=args.template.resolve(),
+        project_root=args.project_root.resolve(),
+        tissue=args.tissue,
+    ))
+
+
+def reports_main() -> None:
+    parser = argparse.ArgumentParser(description="Render per-tissue and global trajectory reports.")
+    parser.add_argument("--differential-expression-dir", type=Path, action="append", required=True)
+    parser.add_argument("--pseudobulk-input", type=Path, action="append", required=True)
+    parser.add_argument("--output-root", type=Path, required=True)
+    parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--template", type=Path, required=True)
+    parser.add_argument("--project-root", type=Path, default=Path.cwd())
+    args = parser.parse_args()
+    print(generate_trajectory_reports(
+        differential_expression_dirs=[path.resolve() for path in args.differential_expression_dir],
+        pseudobulk_paths=[path.resolve() for path in args.pseudobulk_input],
+        output_root=args.output_root.resolve(),
         config_path=args.config.resolve(),
         template_path=args.template.resolve(),
         project_root=args.project_root.resolve(),

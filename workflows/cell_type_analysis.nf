@@ -1,6 +1,6 @@
 nextflow.enable.dsl = 2
 
-include { SPLIT_CELL_TYPES; ANALYSE_CELL_TYPE; RENDER_CELL_TYPE_REPORT; WRITE_CELL_TYPE_MANIFEST } from '../modules/cell_type_analysis'
+include { SPLIT_CELL_TYPES; ANALYSE_CELL_TYPE; RENDER_CELL_TYPE_REPORT; cellTypeReportInputs; WRITE_CELL_TYPE_MANIFEST } from '../modules/cell_type_analysis'
 include { selectCellTypes } from '../modules/cell_type_selection'
 
 workflow CELL_TYPE_ANALYSIS {
@@ -31,8 +31,9 @@ workflow CELL_TYPE_ANALYSIS {
     ANALYSE_CELL_TYPE(analysis_inputs)
     def current_de = de_results.map { tissue, slug, result_dir ->
         // DE keeps the source slug, while split cell types include the tissue
-        // prefix. Match the report request's namespaced slug at this boundary.
-        tuple(tissue.toString(), "${tissue}-${slug}", result_dir.resolve('merged.csv'))
+        // prefix. Pass the result directory; the shared report workflow checks
+        // whether its merged.csv exists before staging it.
+        tuple(tissue.toString(), "${tissue}-${slug}", result_dir)
     }
     def report_requests = selected_entries.join(ANALYSE_CELL_TYPE.out.analysis, by: [0, 1])
         .map { tissue, slug, primitive, split_by, analysis_dir ->
@@ -42,15 +43,12 @@ workflow CELL_TYPE_ANALYSIS {
         // A remainder join can also emit unmatched DE-only rows. Keep report
         // requests (including those without DE) by requiring their primitive.
         .filter { row -> row[0] != null && row[2] != null }
-    def reports_with_config = reports_with_de
-        .combine(pipeline_config).combine(report_template)
-        .map { tissue, slug, primitive, _split_by, analysis_dir, merged_de, config, template ->
-            // The path is carried by a successful DE task output, but Nextflow
-            // may not materialize its child until the consumer task stages it.
-            def available = merged_de != null
-            tuple(tissue, slug, primitive, analysis_dir, available, available ? merged_de : config, config, template)
-        }
-    RENDER_CELL_TYPE_REPORT(reports_with_config)
+    def report_candidates = reports_with_de.map { tissue, slug, primitive, _split_by, analysis_dir, de_directory ->
+        def analysis_files = analysis_dir instanceof List ? analysis_dir
+            : files("${analysis_dir}/*", checkIfExists: true)
+        tuple(tissue, slug, primitive, analysis_files, de_directory)
+    }
+    RENDER_CELL_TYPE_REPORT(cellTypeReportInputs(report_candidates, pipeline_config, report_template))
 
     def merged_box = merged_inputs.toList().map { entries -> [entries: entries] }
     def split_box = SPLIT_CELL_TYPES.out.split.toList().map { entries -> [entries: entries] }

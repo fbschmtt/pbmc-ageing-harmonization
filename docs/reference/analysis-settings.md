@@ -51,7 +51,7 @@ checked for drift by `make docs-check`.
 | `minimum_bins` | 7 | Minimum retained bins for a cell type to enter trajectory displays and cross-type analyses. |
 | `reference_bin_start_age` | 20 | Start age of the zero-reference bin; this is `[20,30)` with the current width. |
 | `strict_age_cutoff_exclusive` | 90 | Samples with age ≥90 are excluded before trajectory binning and residual fitting. |
-| `cross_cell_type_residual_minimum_sample_coverage` | 0.8 | Target fraction of the union of fitted samples present in every cell type retained for the combined residual embedding. |
+| `cross_cell_type_residual_minimum_sample_coverage` | 0.8 | Target fraction of the union of fitted samples present in every cell type retained for each within-tissue residual embedding. |
 | `cluster_fdr_threshold` | 0.001 | Omnibus adjusted-p-value cutoff for trajectories entering clustering. |
 | `de_fdr_threshold` | 0.05 | Omnibus adjusted-p-value cutoff for cross-type significance and recurrence summaries. |
 | `max_clusters` | 7 | Upper bound on trajectory hierarchical clusters and candidate residual K-means groups. |

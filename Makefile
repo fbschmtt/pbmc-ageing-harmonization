@@ -97,7 +97,7 @@ validate-study validate-test validate-full test-data download-inputs download-ge
 	run-gene-profile-synthetic-test \
 	run-age-clock run-age-clocks aggregate-age-clocks run-age-clock-synthetic-test check-age-clock-synthetic-test check-age-clock-prerequisites \
 	run-integration-benchmark run-integration-benchmark-test check-integration-benchmark-prerequisites check-integration-benchmark-test \
-	run-de run-de-test run-de-synthetic-test run-multi-tissue-test run-cross-tissue-comparison \
+	run-de run-de-test run-de-synthetic-test run-multi-tissue-test run-trajectory-reports run-cross-tissue-comparison \
 	render-report-index \
 	check-synthetic-de-results check-synthetic-de-reports check-de-prerequisites \
 	check-cell-type-prerequisites check-cell-type-test-prerequisites \

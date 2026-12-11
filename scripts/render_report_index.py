@@ -112,6 +112,28 @@ def render_report_index(
     legacy_benchmark_report = benchmark_dir / "report.html"
     trajectory_dir = analysis_dir / "combined" / "trajectory"
     trajectory_report = trajectory_dir / "report.html"
+    trajectory_manifest_path = analysis_dir / "trajectory_report_manifest.json"
+    trajectory_manifest = _read_json(trajectory_manifest_path)
+    if trajectory_manifest_path.is_file():
+        successful_trajectory_reports = {
+            str(record.get("output"))
+            for record in trajectory_manifest.get("reports", [])
+            if isinstance(record, dict) and record.get("status") == "complete" and record.get("output")
+        }
+        trajectory_report_is_current = (
+            trajectory_report.parent.relative_to(outdir).as_posix() in successful_trajectory_reports
+        )
+        tissue_trajectory_reports = [
+            (report.parents[2].name, report)
+            for report in sorted(analysis_dir.glob("*/combined/trajectory/report.html"))
+            if report.parent.relative_to(outdir).as_posix() in successful_trajectory_reports
+        ]
+    else:
+        trajectory_report_is_current = True
+        tissue_trajectory_reports = [
+            (report.parents[2].name, report)
+            for report in sorted(analysis_dir.glob("*/combined/trajectory/report.html"))
+        ]
     per_type_root = analysis_dir / "per_type"
     cross_type_clock_report = per_type_root / "age_clock_cross_type" / "report.html"
     cell_type_manifests = sorted(per_type_root.glob("cell_type_manifest_*.json"))
@@ -248,10 +270,15 @@ def render_report_index(
         tissue = benchmark_report.parent.name
         label = f"{tissue.replace('_', ' ').title()} integration benchmark"
         merged_analysis_links.append(link(benchmark_report, label))
-    if trajectory_report.is_file():
+    if trajectory_report_is_current and trajectory_report.is_file():
         merged_analysis_links.append(
-            link(trajectory_report, "Cross-cell-type DE & trajectory analysis")
+            link(trajectory_report, "Global cross-tissue DE & trajectory analysis")
         )
+    for tissue, report in tissue_trajectory_reports:
+        if report.is_file():
+            merged_analysis_links.append(
+                link(report, f"{tissue.title()} within-tissue DE & trajectory analysis")
+            )
     if cross_type_clock_report.is_file():
         merged_analysis_links.append(
             link(cross_type_clock_report, "Cross-cell-type transcriptomic clocks")

@@ -28,12 +28,13 @@ def prepare_cells(source, root):
         "include_intronic": {"constant": "yes"},
         "smoking_status": {"constant": "not_provided"},
         "disease_status": {"constant": "not_provided"},
-        "study_site": {"source": "Brain_bank", "prefix": "catching26_"},
+        "study_site": {
+            "concat": ["cohort", "Brain_bank"], "separator": "_", "prefix": "catching26_",
+        },
         "country": {"constant": "not_provided"},
         "batch_single_cell": {"source": "batch", "prefix": "catching26_"},
     })
     prepared["genetic_ancestry"] = source["Ancestry"].astype("string").fillna("not_provided")
     prepared["pmi"] = pd.to_numeric(source["PMI"], errors="raise").astype("Float64")
-    prepared["cohort"] = source["cohort"].astype("string").fillna("not_provided")
     # Source PMIs are reported in hours; the canonical field preserves that unit.
     return prepared

@@ -29,11 +29,11 @@
 /** @typedef {{ gene: string; effect: number; padj: number | null }} ClusterMarker */
 /** @typedef {{ cluster: string; image: string; fits: { study: string | null; samples: number; meanFraction: number; slopePpPerDecade: number | null }[] }} ClusterFractionDetail */
 /** @typedef {{ schemaVersion: number; releaseId?: string; tissue?: string; cellType: string; nCells: number; nClusters: number; integration: string; image: string; ageDeImage?: string | null; ageDeNote?: string | null; fractionNote?: string | null; fractionHasStudyTrends?: boolean; fractionIncludesZeros?: boolean; fractionDetails?: ClusterFractionDetail[] | null; groups: { cluster: string; higher?: ClusterMarker[]; lower?: ClusterMarker[]; markers?: { gene: string; score: number; padj: number | null }[] }[] }} SingleCell */
-/** @typedef {{ cellType: string; padj: number | null; tested: boolean; significant: boolean; clusterSignificant: boolean; effect: number | null; ageBin: string | null }} CrossTypeRecord */
+/** @typedef {{ cellType: string; padj: number | null; tested: boolean; significant: boolean; clusterSignificant: boolean; effect: number | null; ageBin: string | null; oldestCommonEffect: number | null }} CrossTypeRecord */
 /** @typedef {{ types: number; dominantFraction: number | null; meanDistance: number | null; sameClusterFraction: number | null }} CrossTypePattern */
 /** @typedef {{ gene: string; records: CrossTypeRecord[]; pattern: CrossTypePattern | null }} CrossTypeGene */
 /** @typedef {{ schemaVersion: number; releaseId?: string; genes: Record<string, CrossTypeGene> }} CrossTypeGenes */
-/** @typedef {{ schemaVersion: number; releaseId?: string; cellTypes: string[]; cellTypeIds?: Record<string,string>; genes: { gene: string; tested: number; significant: number }[]; geneBuckets: Record<string,string>; deFdr: number; clusterFdr: number; referenceBin: string; commonBins: string[]; exclusions: {cellType: string; reason: string}[]; clusters: {id: string; count: number; mean: number[]}[] }} CrossTypeIndex */
+/** @typedef {{ schemaVersion: number; releaseId?: string; cellTypes: string[]; cellTypeIds?: Record<string,string>; genes: { gene: string; tested: number; significant: number; oldestEffectTypes: number; oldestPositive: number; oldestNegative: number; oldestBloodPositive: number; oldestBloodNegative: number; oldestBrainPositive: number; oldestBrainNegative: number; maxAbsoluteOldestEffect: number | null }[]; geneBuckets: Record<string,string>; deFdr: number; clusterFdr: number; referenceBin: string; commonBins: string[]; exclusions: {cellType: string; reason: string}[]; clusters: {id: string; count: number; mean: number[]}[] }} CrossTypeIndex */
 /** @typedef {{ de: DifferentialRelease; trajectory: Atlas; trajectoryMap: TrajectoryMap; composition: FractionIndex; preview: Preview; pathways: { pathwaySets: PathwaySet[] }; metadata: GeneMetadataIndex; singleCell: SingleCell; singleCellIndex: SingleCellIndex; referenceExpression: ReferenceExpression; clock: ClockIndex; clockModel: ClockModelAsset; crossType: CrossTypeIndex; crossTypeGenes: CrossTypeGenes }} Assets */
 
 // Shared runtime contract for published JSON and browser loaders.
@@ -162,7 +162,8 @@ const crossTypeRecord = (x) =>
   (!x.significant || x.tested) &&
   (!x.clusterSignificant || x.tested) &&
   nullableNumber(x.effect) &&
-  nullableString(x.ageBin)
+  nullableString(x.ageBin) &&
+  nullableNumber(x.oldestCommonEffect)
 const validators = {
   crossType: (x) =>
     base(x) &&
@@ -183,7 +184,19 @@ const validators = {
         str(row.gene) &&
         count(row.tested) &&
         count(row.significant) &&
-        row.significant <= row.tested,
+        row.significant <= row.tested &&
+        count(row.oldestEffectTypes) &&
+        count(row.oldestPositive) &&
+        count(row.oldestNegative) &&
+        count(row.oldestBloodPositive) &&
+        count(row.oldestBloodNegative) &&
+        count(row.oldestBrainPositive) &&
+        count(row.oldestBrainNegative) &&
+        nullableNumber(row.maxAbsoluteOldestEffect) &&
+        row.oldestPositive + row.oldestNegative <= row.oldestEffectTypes &&
+        row.oldestBloodPositive + row.oldestBrainPositive <= row.oldestPositive &&
+        row.oldestBloodNegative + row.oldestBrainNegative <= row.oldestNegative &&
+        (row.maxAbsoluteOldestEffect === null || row.maxAbsoluteOldestEffect >= 0),
     ) &&
     new Set(x.genes.map((row) => row.gene)).size === x.genes.length &&
     arr(x.exclusions, (row) => obj(row) && str(row.cellType) && str(row.reason)) &&

@@ -12,7 +12,7 @@ import { CellTypeSelector } from '../../components/CellTypeSelector'
 import { ChoiceMenu } from '../../components/ChoiceMenu'
 import { VolcanoPlot } from '../../components/VolcanoPlot'
 import { VolcanoExplorer } from '../../components/VolcanoExplorer'
-import { groupCellTypes } from '../../data/cellTypeHierarchy'
+import { groupCellTypes, tissueMarker } from '../../data/cellTypeHierarchy'
 import { cellTypeSelectionKey, cellTypeSelectionLabel, findCellType } from '../../data/cellTypeSelection'
 import { choosePoint } from '../../data/pointSelection'
 import { parseGeneSet } from '../../data/geneSet'
@@ -519,6 +519,7 @@ export function DifferentialPage({
             <span>
               <i className="volcano-legend-selected" /> Selected
             </span>
+            <span>Point shape: ○ PBMC · □ brain</span>
           </>
         }
         plot={
@@ -561,7 +562,8 @@ export function DifferentialPage({
                     ? visualColors.geneSetOutline
                     : 'none',
                 strokeWidth: isSelected ? 2.5 : geneSet.has(record.gene.toUpperCase()) ? 2.5 : 0,
-                radius: isSelected ? 9.5 : geneSet.has(record.gene.toUpperCase()) ? 7 : 5.5,
+                radius: isSelected ? 10.5 : geneSet.has(record.gene.toUpperCase()) ? 8 : 6.5,
+                shape: tissueMarker(cell.tissue),
                 opacity:
                   !isSelected && search && !record.gene.toUpperCase().includes(search.trim().toUpperCase())
                     ? 0.12

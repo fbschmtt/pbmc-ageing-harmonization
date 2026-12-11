@@ -34,6 +34,12 @@ def test_report_index_links_published_reports_from_output_root(tmp_path: Path) -
     _write_report(tmp_path / "analysis/combined/trajectory/report.html", "Trajectory | PBMC")
     (tmp_path / "analysis/combined/trajectory/executed.ipynb").touch()
     _write_report(
+        tmp_path / "analysis/blood/combined/trajectory/report.html", "Blood trajectory | PBMC"
+    )
+    _write_report(
+        tmp_path / "analysis/brain/combined/trajectory/report.html", "Brain trajectory | PBMC"
+    )
+    _write_report(
         tmp_path / "analysis/per_type/blood-cd14-monocyte/analysis/report.html",
         "CD14 monocyte | PBMC",
     )
@@ -91,6 +97,8 @@ def test_report_index_links_published_reports_from_output_root(tmp_path: Path) -
     assert 'href="harmonization/integration_benchmark/report.html"' in html
     assert 'href="harmonization/integration_benchmark/brain/report.html"' in html
     assert 'href="analysis/combined/trajectory/report.html"' in html
+    assert 'href="analysis/blood/combined/trajectory/report.html"' in html
+    assert 'href="analysis/brain/combined/trajectory/report.html"' in html
     assert 'href="analysis/per_type/blood-cd14-monocyte/analysis/report.html"' in html
     assert 'href="analysis/per_type/brain-astro/analysis/report.html"' in html
     assert "Brain</h3>" in html
@@ -120,6 +128,34 @@ def test_report_index_links_published_reports_from_output_root(tmp_path: Path) -
     assert "Open report" not in html
     assert ".ipynb" not in html
     assert "study_a" in html
+
+
+def test_report_index_omits_failed_scopes_from_partial_trajectory_run(tmp_path: Path) -> None:
+    import json
+
+    _write_report(
+        tmp_path / "analysis/combined/trajectory/report.html", "Old global trajectory | PBMC"
+    )
+    _write_report(
+        tmp_path / "analysis/blood/combined/trajectory/report.html", "Old blood trajectory | PBMC"
+    )
+    _write_report(
+        tmp_path / "analysis/brain/combined/trajectory/report.html", "Brain trajectory | PBMC"
+    )
+    (tmp_path / "analysis/trajectory_report_manifest.json").write_text(json.dumps({
+        "status": "partial",
+        "reports": [
+            {"scope": "blood", "output": "analysis/blood/combined/trajectory", "status": "failed"},
+            {"scope": "brain", "output": "analysis/brain/combined/trajectory", "status": "complete"},
+            {"scope": "cross_tissue", "output": "analysis/combined/trajectory", "status": "failed"},
+        ],
+    }), encoding="utf-8")
+
+    html = render_report_index(tmp_path).read_text(encoding="utf-8")
+
+    assert 'href="analysis/brain/combined/trajectory/report.html"' in html
+    assert 'href="analysis/blood/combined/trajectory/report.html"' not in html
+    assert 'href="analysis/combined/trajectory/report.html"' not in html
 
 
 def test_index_discovers_brain_de_reports_independently_of_blood_cell_manifest(tmp_path: Path) -> None:

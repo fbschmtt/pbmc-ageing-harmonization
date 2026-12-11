@@ -76,6 +76,10 @@ export async function exportReports(input, stage, releaseId, cellTypes, onProgre
   if (missingDirectories.length)
     throw new Error(`DE index cell types are absent from manifests: ${missingDirectories.join(', ')}`)
   const reports = []
+  const trajectoryTissues = [...new Set([
+    ...manifestCells.map((cell) => cell.tissue),
+    ...cellTypes.map((cell) => cell.tissue),
+  ].filter(Boolean))].sort()
   const candidates = [
     ...(await studyReportEntries(input)).map((entry) => ({
       source: resolve(input, entry.path),
@@ -96,7 +100,7 @@ export async function exportReports(input, stage, releaseId, cellTypes, onProgre
     {
       source: join(input, '..', 'combined', 'trajectory', 'report.html'),
       name: 'analysis/combined/trajectory/report.html',
-      label: 'Cross-cell-type trajectories',
+      label: 'Global cross-tissue trajectories',
       cellType: null,
       warning:
         cellTypes
@@ -107,6 +111,20 @@ export async function exportReports(input, stage, releaseId, cellTypes, onProgre
           )
           .find(Boolean) || null,
     },
+    ...trajectoryTissues.map((tissue) => ({
+      source: join(input, '..', tissue, 'combined', 'trajectory', 'report.html'),
+      name: `analysis/${tissue}/combined/trajectory/report.html`,
+      label: `${tissue[0].toUpperCase()}${tissue.slice(1)} within-tissue trajectories`,
+      cellType: null,
+      warning:
+        cellTypes
+          .filter((cell) => cell.tissue === tissue)
+          .map((cell) =>
+            cell.warning ||
+            (cell.analysisMode === 'test_only' ? 'Test-only results are not biological evidence.' : null),
+          )
+          .find(Boolean) || null,
+    })),
   ]
   let processed = 0
   for (const candidate of candidates) {

@@ -81,18 +81,24 @@ workflow ANALYSE_EXISTING_CELL_TYPE_SPLITS {
     primitives.join(ANALYSE_CELL_TYPE.out.analysis.map { tissue, slug, directory -> tuple(tissue, slug, directory) }, by: [0, 1])
 }
 
+def cellTypeReportInputs(report_inputs, pipeline_config, report_template) {
+    report_inputs.combine(pipeline_config).combine(report_template)
+        .map { tissue, slug, primitive, analysis_files, de_directory, config, template ->
+            def merged_de_input = de_directory == null ? null : de_directory.resolve('merged.csv')
+            def has_merged_de = merged_de_input != null && merged_de_input.isFile()
+            tuple(tissue, slug, primitive, analysis_files, has_merged_de,
+                has_merged_de ? merged_de_input : config, config, template)
+        }
+}
+
 workflow RENDER_CELL_TYPE_REPORTS {
     take:
-    report_inputs // (tissue, slug, primitive, analysis files, has DE, DE input)
+    report_inputs // (tissue, slug, primitive, analysis files, candidate DE directory)
     pipeline_config
     report_template
 
     main:
-    def inputs = report_inputs.combine(pipeline_config).combine(report_template)
-        .map { tissue, slug, primitive, analysis_files, has_merged_de, merged_de_input, config, template ->
-            tuple(tissue, slug, primitive, analysis_files, has_merged_de, merged_de_input, config, template)
-        }
-    RENDER_CELL_TYPE_REPORT(inputs)
+    RENDER_CELL_TYPE_REPORT(cellTypeReportInputs(report_inputs, pipeline_config, report_template))
 
     emit:
     RENDER_CELL_TYPE_REPORT.out.map { _tissue, slug, directory -> tuple(slug, directory) }

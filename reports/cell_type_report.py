@@ -121,7 +121,7 @@ def display_collapsible_figure(figure, summary, *, open_by_default=False):
 
 def plot_umap(
     adata, *, color, title=None, label_clusters=False, marker_area_scale=1.0,
-    basis="umap", asset_name=None,
+    basis="umap", asset_name=None, random_seed=0,
 ):
     """Render comparable, equal-aspect UMAP panels at a readable resolution."""
     # Scanpy's size controls marker area, so 4x area gives about 2x diameter.
@@ -129,7 +129,14 @@ def plot_umap(
     plot_kwargs = {"color": color, "size": point_size, "show": False}
     if label_clusters:
         plot_kwargs["legend_loc"] = "on data"
-    sc.pl.embedding(adata, basis=basis, **plot_kwargs)
+    plot_data = adata
+    if color in adata.obs and not pd.api.types.is_numeric_dtype(adata.obs[color]):
+        # Merged cells are grouped in source-study order. Shuffle categorical
+        # plots deterministically so the last study block cannot systematically
+        # cover cells from earlier studies in overlapping UMAP regions.
+        order = np.random.default_rng(random_seed).permutation(adata.n_obs)
+        plot_data = adata[order]
+    sc.pl.embedding(plot_data, basis=basis, **plot_kwargs)
     figure = plt.gcf()
     figure.set_size_inches(9.5, 6.75)
     figure.set_dpi(220)

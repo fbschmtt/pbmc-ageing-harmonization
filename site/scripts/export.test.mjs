@@ -58,3 +58,29 @@ it('exports only cell types declared by the tissue analysis manifest', async () 
   )
   expect(reference.genes.GENE1.cpm).toBe(1.5)
 })
+
+it('omits reference-expression assets when the source table has no data rows', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'atlas-empty-reference-expression-'))
+  roots.push(root)
+  const input = join(root, 'per_type')
+  const output = join(root, 'data', 'de-index.json')
+  await writeCellType(input, 'blood-cd14-monocyte', 0)
+  await writeFile(
+    join(input, 'blood-cd14-monocyte', 'differential_expression', 'reference_expression.csv'),
+    'gene,cell_type,reference_bin,n_studies,n_samples,reference_cpm\n',
+  )
+  await writeDeManifest(input, [{
+    id: 'blood-cd14-monocyte',
+    label: 'CD14 monocyte',
+    tissue: 'blood',
+    directory: 'blood-cd14-monocyte/differential_expression',
+  }])
+
+  await exportAtlas(input, output)
+
+  const release = JSON.parse(await readFile(output, 'utf8'))
+  expect(release.cellTypes[0].referenceExpressionAsset).toBeUndefined()
+  await expect(readFile(join(root, 'data', 'reference-expression', 'blood-cd14-monocyte.json'))).rejects.toMatchObject({
+    code: 'ENOENT',
+  })
+})

@@ -115,8 +115,10 @@ expression_gene_intersection_accounting = read_optional_csv(
 )
 
 display(HTML(render_report_header(
-    title="Merged age-DE results",
-    eyebrow="PBMC ageing · combined differential expression",
+    title=os.environ.get("TRAJECTORY_REPORT_TITLE", "Merged age-DE results"),
+    eyebrow=(
+        f"PBMC ageing · {metadata.get('tissue_scope', 'combined')} differential expression"
+    ),
     subtitle=(
         "Cross-cell-type age trajectories, recurring differential expression, "
         "residual structure, and study-balanced expression."

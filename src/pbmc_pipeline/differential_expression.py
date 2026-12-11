@@ -30,6 +30,7 @@ from .covariates import (
     normalize_smoking_status,
     select_covariates,
 )
+from .pydeseq2_diagnostics import cook_replacement_counts, fitted_means_from_final_coefficients
 from .reference_expression import reference_expression
 from .utils import slugify
 
@@ -342,6 +343,7 @@ def _fit_covariate_model(
     alpha: float,
     cpus: int,
     pearson_residuals_path: Path | None = None,
+    cook_replacement_counts_path: Path | None = None,
     additional_contrasts: dict[str, dict[str, float]] | None = None,
 ) -> dict[str, pd.DataFrame]:
     from formulaic_contrasts import FormulaicContrasts
@@ -379,10 +381,16 @@ def _fit_covariate_model(
     )
     dds.deseq2()
     design_matrix = dds.obsm["design_matrix"]
+    if cook_replacement_counts_path is not None:
+        cook_counts = cook_replacement_counts(dds)
+        cook_replacement_counts_path.parent.mkdir(parents=True, exist_ok=True)
+        cook_counts.to_csv(cook_replacement_counts_path, index=False)
     if pearson_residuals_path is not None:
         # PyDESeq2's fitted means use the complete bins-model design, including
         # age_bin, sex, study_site when estimable, and log10_total_counts.
-        fitted_means = np.asarray(dds.obsm["_mu_LFC"], dtype=float)
+        # Reconstruct them from the final coefficients, as DeseqStats does for
+        # Wald tests; _mu_LFC can remain cached from before a Cook's refit.
+        fitted_means = fitted_means_from_final_coefficients(dds)
         dispersions = pd.to_numeric(dds.var["dispersions"], errors="coerce").to_numpy()
         observed_counts = np.asarray(dds.X, dtype=float)
         variance = fitted_means + dispersions[None, :] * np.square(fitted_means)
@@ -643,6 +651,10 @@ def _run_model(
             output_dir / slugify(cell_type) / "combined" / "age_bin_pearson_residuals.npz"
             if save_pearson_residuals else None
         )
+        cook_counts_path = (
+            output_dir / slugify(cell_type) / "combined" / "cook_replacement_counts.csv"
+            if model_name == "merged" else None
+        )
         results_by_covariate = _fit_covariate_model(
             count_values,
             genes,
@@ -652,6 +664,7 @@ def _run_model(
             alpha=alpha,
             cpus=cpus,
             pearson_residuals_path=residuals_path,
+            cook_replacement_counts_path=cook_counts_path,
             additional_contrasts=additional_contrasts,
         )
     except _NonEstimableModel as exc:
@@ -699,6 +712,8 @@ def _run_model(
     # indexing every fitted contrast explicitly for reports and downstream tools.
     primary_covariate = "age" if "age" in paths else next(iter(paths), None)
     details["results_by_covariate"] = paths
+    if cook_counts_path is not None:
+        details["cook_replacement_counts"] = str(cook_counts_path.relative_to(output_dir))
     if model_name == "developmental":
         support_columns = [
             column for column in ("sample", "study", "study_site", "age", "sex")
@@ -888,7 +903,7 @@ def _sample_abundance_input(
         raise ValueError(f"Pseudobulk observations lack abundance metadata: {sorted(missing)}")
     columns = required | {
         column for column in ("tissue", "study_site", "subject", "sex", "bmi", "pmi", "cmv",
-                              "smoking_status", "cohort", "genetic_ancestry")
+                              "smoking_status", "genetic_ancestry")
         if column in obs
     }
     columns.update(
@@ -909,7 +924,7 @@ def _sample_abundance_input(
 
     metadata_columns = [
         column for column in ("tissue", "age", "study_site", "subject", "sex", "bmi", "pmi", "cmv",
-                              "smoking_status", "cohort", "genetic_ancestry",
+                              "smoking_status", "genetic_ancestry",
                               *(additional_metadata_columns or []))
         if column in result
     ]
@@ -1285,7 +1300,7 @@ def _run_cell_type_differential_expression(
                     key: str(Path(model[key]).relative_to(slug))
                     for key in (
                         "pearson_residuals", "pearson_residual_sample_metadata",
-                        "age_support_samples",
+                        "age_support_samples", "cook_replacement_counts",
                     ) if model.get(key)
                 }),
             }

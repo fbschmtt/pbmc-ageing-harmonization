@@ -489,8 +489,8 @@ def check_reports(
             "Synthetic report fixture did not exercise cross-cell-type trajectory UMAP"
         )
     html = (trajectory_dir / "report.html").read_text(errors="replace").lower()
-    if "<title>merged age-de results | human tissue ageing</title>" not in html:
-        raise SystemExit("Merged age-DE report has an uninformative browser title")
+    if "<title>blood age-de results | human tissue ageing</title>" not in html:
+        raise SystemExit("Blood age-DE report has an uninformative browser title")
     for phrase in (
         "cross-cell-type age trajectories", "recurrence", "each point is one gene",
         "alternative clusterings", "residual cluster method comparison",

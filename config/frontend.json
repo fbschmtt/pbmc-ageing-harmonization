@@ -2,6 +2,7 @@
   "brain": {
     "id": "brain",
     "label": "Brain",
+    "marker": "square",
     "children": [
       {
         "id": "brain-neurons",
@@ -11,12 +12,14 @@
             "id": "brain-excitatory",
             "label": "Excitatory neurons",
             "groupLabel": "Brain — neurons — excitatory",
+            "color": "#3978b8",
             "match": { "prefixes": ["EN_"] }
           },
           {
             "id": "brain-inhibitory",
             "label": "Inhibitory neurons",
             "groupLabel": "Brain — neurons — inhibitory",
+            "color": "#8069b0",
             "match": { "prefixes": ["IN_"] }
           }
         ]
@@ -25,12 +28,14 @@
         "id": "brain-glia",
         "label": "Glia",
         "groupLabel": "Brain — glia",
+        "color": "#398269",
         "match": { "exact": ["Astro", "Micro", "Oligo", "OPC", "PVM"] }
       },
       {
         "id": "brain-vascular",
         "label": "Vascular and support",
         "groupLabel": "Brain — vascular and support",
+        "color": "#438995",
         "match": { "exact": ["Endo", "PC", "SMC", "VLMC"] }
       }
     ]
@@ -38,6 +43,7 @@
   "pbmc": {
     "id": "pbmc",
     "label": "PBMC",
+    "marker": "circle",
     "children": [
       {
         "id": "pbmc-lymphocytes",
@@ -47,6 +53,7 @@
             "id": "pbmc-t",
             "label": "T cells",
             "groupLabel": "PBMC — T cells",
+            "color": "#527db5",
             "match": {
               "exact": [
                 "CD8aa",
@@ -66,6 +73,7 @@
             "id": "pbmc-b",
             "label": "B and plasma cells",
             "groupLabel": "PBMC — B and plasma cells",
+            "color": "#ae6c73",
             "match": {
               "exact": [
                 "Effector B cell",
@@ -81,6 +89,7 @@
             "id": "pbmc-nk",
             "label": "NK cells and ILCs",
             "groupLabel": "PBMC — NK cells",
+            "color": "#cf704d",
             "match": {
               "exact": ["CD56bright NK cell", "CD56dim NK cell", "ILC", "Proliferating NK cell"]
             }
@@ -95,6 +104,7 @@
             "id": "pbmc-monocytes",
             "label": "Monocytes",
             "groupLabel": "PBMC — monocytes",
+            "color": "#b67a36",
             "match": {
               "exact": ["CD14 monocyte", "CD16 monocyte", "Intermediate monocyte"]
             }
@@ -103,6 +113,7 @@
             "id": "pbmc-dendritic",
             "label": "Dendritic cells",
             "groupLabel": "PBMC — dendritic cells",
+            "color": "#9470a9",
             "match": { "exact": ["ASDC", "cDC1", "cDC2", "pDC"] }
           }
         ]
@@ -111,6 +122,7 @@
         "id": "pbmc-platelets",
         "label": "Platelets",
         "groupLabel": "PBMC — platelets",
+        "color": "#777777",
         "scope": false,
         "match": { "exact": ["Platelet"] }
       },
@@ -118,6 +130,7 @@
         "id": "pbmc-other-aifi",
         "label": "Other AIFI labels",
         "groupLabel": "Other",
+        "color": "#777777",
         "scope": false,
         "match": { "exact": ["Erythrocyte", "Progenitor cell"] }
       }

@@ -25,11 +25,25 @@ from scripts.profile_gene import (
     _fit_study_age_bin_trajectories,
     _fit_study_slope_profile,
     _prepare_model_for_cache,
+    _resolve_cell_type_label,
     main,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
 PIPELINE_PATH = ROOT / "config" / "pipeline.json"
+
+
+@pytest.mark.parametrize("requested, available, expected", [
+    ("CD14 monocyte", ["CD14 monocyte"], "CD14 monocyte"),
+    ("cd14-monocyte", ["CD14 monocyte"], "CD14 monocyte"),
+    ("blood-cd14-monocyte", ["CD14 monocyte"], "CD14 monocyte"),
+    ("brain-astro", ["Astro", "Astrocyte"], "Astro"),
+    ("blood-t-cell", ["T cell", "Memory T cell"], "T cell"),
+    ("blood-shared", ["Shared", "blood-shared"], "blood-shared"),
+    ("blood-t-cell", ["T cell", "T-cell"], "blood-t-cell"),
+])
+def test_cell_type_label_resolution(requested, available, expected) -> None:
+    assert _resolve_cell_type_label(requested, available) == expected
 
 
 def test_render_only_does_not_require_pseudobulk_input(tmp_path, monkeypatch, capsys) -> None:

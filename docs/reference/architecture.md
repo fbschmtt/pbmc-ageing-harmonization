@@ -128,13 +128,13 @@ for dependency ownership, failure isolation, and test composition.
 - `src/pbmc_pipeline/trajectory_analysis.py` and
   `src/pbmc_pipeline/trajectory_report.py`: support-filtered per-type and
   shared-bin cross-type hierarchical clustering of gene trajectories,
-  cross-type residual PCA/UMAP and sample clustering, recurrence summaries,
-  and data for the combined cross-cell-type report.
-- `reports/trajectory_analysis_report.py`: source notebook for the combined
-  cross-cell-type analysis report refreshed by the `run-de` Make target after
-  tissue DE tasks complete.
+  within-tissue residual PCA/UMAP and sample clustering, recurrence summaries,
+  and data for tissue and global cross-cell-type reports.
+- `reports/trajectory_analysis_report.py`: source notebook for within-tissue
+  and global reports refreshed by the `run-de` Make target after tissue DE
+  tasks complete.
 - `scripts/render_report_index.py`: builds the lightweight HTML index from
-  harmonization QC, integration benchmark, the combined cross-cell-type report,
+  harmonization QC, integration benchmark, within-tissue and global trajectory reports,
   and available per-type residual, DE, and age-clock reports. When present, the
   run and cell-type manifests restrict the study and per-type lists.
 - `src/pbmc_pipeline/synthetic_de.py`: deterministic on-demand positive-fit

@@ -24,7 +24,6 @@ def canonical(source: pd.DataFrame, study_id: str, rules: dict) -> pd.DataFrame:
     # Optional cross-study metadata are explicit so downstream tissue-aware
     # analyses can select fields without relying on study-specific names.
     output["pmi"] = pd.Series(pd.NA, index=source.index, dtype="Float64")
-    output["cohort"] = pd.Series("not_provided", index=source.index, dtype="string")
     output["genetic_ancestry"] = pd.Series("not_provided", index=source.index, dtype="string")
     for column in (
         "diagnosis_summary", "alzheimer_disease_status", "lewy_body_dementia_status",

@@ -32,6 +32,11 @@ exploratory_infant_adult_comparison = (
     if exploratory_infant_adult_comparison_path.is_file() else pd.DataFrame()
 )
 gene_samples = pd.read_csv(profile_dir / "gene_sample_counts.csv")
+gene_cook_diagnostics_path = profile_dir / "gene_cook_diagnostics.csv"
+gene_cook_diagnostics = (
+    pd.read_csv(gene_cook_diagnostics_path)
+    if gene_cook_diagnostics_path.is_file() else pd.DataFrame()
+)
 model_fit_diagnostics = pd.read_csv(profile_dir / "model_fit_diagnostics.csv")
 mean_variance = pd.read_csv(profile_dir / "mean_variance.csv")
 residual_correlations = pd.read_csv(profile_dir / "gene_residual_correlations.csv")
@@ -421,6 +426,64 @@ axis.grid(True, which="both", alpha=0.2)
 axis.legend()
 figure.tight_layout()
 plt.show()
+
+# %% [markdown]
+# ## Cook's Outlier Diagnostics
+#
+# The plot shows sample-wise Cook's distances from the merged PyDESeq2 fit.
+# Points above the 99th-percentile F cutoff are Cook's outliers; filled red
+# points indicate counts that were eligible for, and received, replacement.
+# The table preserves the sample IDs and observed/replacement counts for review.
+
+# %%
+if gene_cook_diagnostics.empty:
+    display(Markdown("_Cook's distance diagnostics are unavailable for this profile._"))
+else:
+    cook_outliers = gene_cook_diagnostics.loc[
+        gene_cook_diagnostics["cook_outlier"].astype(bool)
+    ].copy()
+    cook_replaced = gene_cook_diagnostics.loc[
+        gene_cook_diagnostics["count_replaced"].astype(bool)
+    ].copy()
+    cutoff = float(gene_cook_diagnostics["cooks_cutoff"].iloc[0])
+    display(Markdown(
+        f"**{len(cook_outliers)} sample(s)** exceed the Cook's cutoff of "
+        f"{cutoff:.3g}; **{len(cook_replaced)} count(s)** were actually replaced. "
+        f"PyDESeq2's refit flag for the gene is "
+        f"{'set' if bool(gene_cook_diagnostics['gene_refitted'].iloc[0]) else 'not set'}."
+    ))
+    cook_values = pd.to_numeric(
+        gene_cook_diagnostics["cooks_distance"], errors="coerce",
+    )
+    valid_cooks = np.isfinite(cook_values) & (cook_values > 0)
+    figure, axis = plt.subplots(figsize=(9, 3.8))
+    colors = np.where(
+        gene_cook_diagnostics["count_replaced"].astype(bool), "#d55e00",
+        np.where(gene_cook_diagnostics["cook_outlier"].astype(bool), "#cc79a7", "#0072b2"),
+    )
+    positions = np.arange(len(gene_cook_diagnostics))
+    axis.scatter(positions[valid_cooks], cook_values[valid_cooks], c=colors[valid_cooks], s=34)
+    axis.axhline(cutoff, color="#333333", linestyle="--", linewidth=1.1, label="99% F cutoff")
+    axis.set_yscale("log")
+    axis.set_xlabel("Pseudobulk samples (ordered as in the table)")
+    axis.set_ylabel("Cook's distance")
+    axis.set_title(f"{gene}: sample-wise Cook's distances")
+    axis.legend()
+    axis.grid(True, axis="y", which="both", alpha=0.2)
+    figure.tight_layout()
+    plt.show()
+    if cook_outliers.empty:
+        display(Markdown("_No sample exceeded the Cook's outlier cutoff._"))
+    else:
+        display(cook_outliers.reindex(columns=[
+            "pseudobulk_id", "study", "study_site", "sample", "age",
+            "raw_count", "replacement_count", "cooks_distance", "cooks_cutoff",
+            "count_replaced", "gene_refitted",
+        ]))
+    display(Markdown(
+        "Download the [sample-level Cook's diagnostics](gene_cook_diagnostics.csv) "
+        "for every included pseudobulk."
+    ))
 
 # %% [markdown]
 # ## Pearson residuals

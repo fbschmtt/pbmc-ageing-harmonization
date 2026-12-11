@@ -12,6 +12,8 @@ type HierarchyNode = {
   id: string
   label: string
   groupLabel?: string
+  color?: string
+  marker?: 'circle' | 'square'
   scope?: boolean
   match?: MatchRule
   children?: HierarchyNode[]
@@ -41,8 +43,22 @@ function leafNodes(node: HierarchyNode): HierarchyNode[] {
 
 const leaves = Object.values(hierarchy).flatMap((tissue) => leafNodes(tissue))
 
+function normalizedTissue(tissue: string) {
+  return tissue === 'blood' ? 'pbmc' : tissue
+}
+
 function matchingLeaf(cellType: string) {
   return leaves.find((node) => matches(cellType, node.match))
+}
+
+export function cellTypeGroupColor(cellType: string, tissue: string): string | undefined {
+  const tissueNode = hierarchy[normalizedTissue(tissue)]
+  if (!tissueNode) return undefined
+  return leafNodes(tissueNode).find((node) => matches(cellType, node.match))?.color
+}
+
+export function tissueMarker(tissue: string): 'circle' | 'square' {
+  return hierarchy[normalizedTissue(tissue)]?.marker ?? 'circle'
 }
 
 export function groupCellTypes(cellTypes: string[]): CellTypeGroup[] {

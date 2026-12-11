@@ -1,4 +1,5 @@
 import { cellTypeColor } from '../../theme/cellTypeColors'
+import { tissueMarker } from '../../data/cellTypeHierarchy'
 import { VolcanoPlot } from '../../components/VolcanoPlot'
 import type { Gene } from '../../data/contracts.mjs'
 import { visualColors } from '../../theme/visualEncoding'
@@ -23,6 +24,7 @@ export function ProfileScatter({ records, selected, onSelect }: {
     xLabel="Combined linear age effect (log₂ fold change per decade)"
     ariaLabel="Combined linear age effect per decade against negative log10 adjusted p-value"
     title={(row) => `${row.cellType} · ${row.tissue}\nCombined linear age effect per decade: ${formatNumber(row.effect * 10)}\nAdjusted p-value (combined age model): ${formatNumber(row.padj)}`}
-    appearance={(row, isSelected) => ({ fill: row.tissue === 'brain' ? visualColors.brain : cellTypeColor(row.cellType) ?? '#87918d',
-      stroke: isSelected ? visualColors.selected : 'none', strokeWidth: isSelected ? 2.5 : 0, radius: isSelected ? 7.5 : 5 })} />
+    appearance={(row, isSelected) => ({ fill: cellTypeColor(row.cellType, row.tissue) ?? cellTypeColor(row.cellType) ?? '#87918d',
+      shape: tissueMarker(row.tissue), stroke: isSelected ? visualColors.selected : 'none',
+      strokeWidth: isSelected ? 2.5 : 0, radius: isSelected ? 8.5 : 6 })} />
 }

@@ -40,12 +40,26 @@ export function PathwaysPage({
   const [hideGenesWithoutResults, setHideGenesWithoutResults] = useState(false)
   const [combinedAgeEffects, setCombinedAgeEffects] = useState<Record<string, number | null>>({})
   const [effectsLoading, setEffectsLoading] = useState(false)
-  const cellTypes = useMemo(
+  const cellTypeGroups = useMemo(
     () => catalogue ? groupCellTypes(catalogue.cellTypes.filter((cell) =>
       cell.models.some((model) => model.model === 'merged' && model.covariate === 'age'),
-    ).map((cell) => cell.label)).flatMap((group) => group.cellTypes) : [],
+    ).map((cell) => cell.label)) : [],
     [catalogue],
   )
+  const cellTypes = useMemo(() => cellTypeGroups.flatMap((group) => group.cellTypes), [cellTypeGroups])
+  const hierarchyHeaders = useMemo(() => {
+    const tissues = new Map<string, { count: number; groups: { label: string; compactLabel: string; count: number }[] }>()
+    for (const group of cellTypeGroups) {
+      const [tissue = 'Other', ...classParts] = group.label.split(' — ')
+      const tissueHeader = tissues.get(tissue) ?? { count: 0, groups: [] }
+      const count = group.cellTypes.length
+      tissueHeader.count += count
+      const label = classParts.join(' — ') || group.label
+      tissueHeader.groups.push({ label, compactLabel: classParts.at(-1)?.split(' ')[0] ?? label, count })
+      tissues.set(tissue, tissueHeader)
+    }
+    return [...tissues].map(([label, group]) => ({ label, ...group }))
+  }, [cellTypeGroups])
   const selectedGenes = useMemo(() => [...parseGeneSet(genes)], [genes])
   useEffect(() => {
     let active = true
@@ -208,16 +222,41 @@ export function PathwaysPage({
             <div
               className="heatmap"
               style={{
-                gridTemplateColumns: `110px repeat(${cellTypes.length}, 32px)`,
-                gridTemplateRows: `105px repeat(${visibleGeneIndices.length}, 32px)`,
+                width: `min(100%, ${104 + cellTypes.length * 28}px)`,
+                gridTemplateColumns: `minmax(76px, 104px) repeat(${cellTypes.length}, minmax(0, 1fr))`,
+                gridTemplateRows: `24px 30px 72px repeat(${visibleGeneIndices.length}, 32px)`,
               }}
             >
-              <div className="heatmap-corner">Gene / cell type</div>
+              <div className="heatmap-corner" style={{ gridRow: '1 / span 3' }}>Gene</div>
+              {hierarchyHeaders.map((tissue) => (
+                <div
+                  className="heatmap-tissue-label"
+                  key={`tissue-${tissue.label}`}
+                  style={{ gridRow: 1, gridColumn: `span ${tissue.count}` }}
+                  title={tissue.label}
+                >
+                  {tissue.label}
+                </div>
+              ))}
+              {hierarchyHeaders.flatMap((tissue) =>
+                tissue.groups.map((group) => (
+                  <div
+                    className="heatmap-class-label"
+                    key={`${tissue.label}-${group.label}`}
+                    style={{ gridRow: 2, gridColumn: `span ${group.count}` }}
+                    title={`${tissue.label} — ${group.label}`}
+                  >
+                    {group.count === 1 ? group.compactLabel : group.label}
+                  </div>
+                )),
+              )}
               {cellTypes.map((cellType) => (
                 <button
                   className="heatmap-column-label"
                   type="button"
                   key={cellType}
+                  style={{ gridRow: 3 }}
+                  title={`Cell type: ${cellType}`}
                   onClick={() => onOpenCellType(cellType)}
                 >
                   <span>{cellType}</span>
@@ -230,6 +269,7 @@ export function PathwaysPage({
                     className="heatmap-row-label"
                     type="button"
                     key={`${gene}-label`}
+                    title={`Gene: ${gene}`}
                     onClick={() => onOpenGene(gene)}
                   >
                     {gene}
@@ -239,7 +279,9 @@ export function PathwaysPage({
                       className="heatmap-cell"
                       key={`${gene}-${cellTypes[cellIndex]}`}
                       style={{ backgroundColor: record != null ? colorForValue(record) : visualColors.missingResult }}
-                      title={record != null ? `${record > 0 ? '+' : ''}${formatResultValue(record)} log₂FC per decade` : 'No retained combined age-model estimate'}
+                      title={record != null
+                        ? `Gene: ${gene}\nCell type: ${cellTypes[cellIndex]}\nEffect: ${record > 0 ? '+' : ''}${formatResultValue(record)} log₂FC per decade`
+                        : `Gene: ${gene}\nCell type: ${cellTypes[cellIndex]}\nNo retained combined age-model estimate`}
                     >
                       <span className="sr-only">
                         {record != null

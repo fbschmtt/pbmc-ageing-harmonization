@@ -1,3 +1,5 @@
+import { cellTypeGroupColor } from '../data/cellTypeHierarchy'
+
 // AIFI Immune Health Atlas L2 palette: https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/downloads/models/
 const colors: Record<string, string> = {
   'Naive CD4 T cell': '#597FC6',
@@ -31,6 +33,22 @@ const colors: Record<string, string> = {
   'Erythrocyte': '#1F1515',
 }
 
-export function cellTypeColor(label: string): string | undefined {
-  return colors[label]
+function shadeColor(color: string, label: string) {
+  let hash = 0
+  for (const character of label) hash = (hash * 31 + character.charCodeAt(0)) >>> 0
+  const shade = (hash % 9) - 4
+  const weight = Math.abs(shade) * 0.045
+  const target = shade > 0 ? 255 : 0
+  const channels = [1, 3, 5].map((offset) => {
+    const channel = Number.parseInt(color.slice(offset, offset + 2), 16)
+    return Math.round(channel * (1 - weight) + target * weight)
+      .toString(16)
+      .padStart(2, '0')
+  })
+  return `#${channels.join('')}`
+}
+
+export function cellTypeColor(label: string, tissue?: string): string | undefined {
+  const familyColor = tissue ? cellTypeGroupColor(label, tissue) : undefined
+  return familyColor ? shadeColor(familyColor, label) : colors[label]
 }

@@ -18,6 +18,9 @@ _DIAGNOSIS_STATUS_FIELDS = {
     "tardive_dyskinesia_status": "Tardive_dyskinesia",
 }
 
+_OPEN_ENDED_AGE_STAGE = "80 year-old and over stage"
+_OPEN_ENDED_AGE_PROXY = 85.0
+
 
 def prepare_cells(source, root):
     del root
@@ -39,7 +42,11 @@ def prepare_cells(source, root):
         "include_intronic": {"constant": "yes"},
         "smoking_status": {"constant": "not_provided"},
         "disease_status": {"constant": "not_provided"},
-        "study_site": {"source": "Source", "prefix": "fullard26_"},
+        "study_site": {
+            "source": "Source",
+            "map": {"H": "HBCC", "R": "RADC", "M": "MSSM"},
+            "prefix": "fullard26_",
+        },
         "country": {"constant": "not_provided"},
         "batch_single_cell": {"constant": "not_provided"},
     })
@@ -48,6 +55,8 @@ def prepare_cells(source, root):
     years = pd.to_numeric(stages.str.extract(r"^(\d+)-year-old stage$", expand=False), errors="coerce")
     months = pd.to_numeric(stages.str.extract(r"^(\d+)-month-old stage$", expand=False), errors="coerce")
     prepared["age"] = years.astype("Float64").fillna(months.astype("Float64") / 12).astype(float)
+    # inferred: 85 is a numeric proxy for the source's open-ended 80+ age stage.
+    prepared.loc[stages.eq(_OPEN_ENDED_AGE_STAGE), "age"] = _OPEN_ENDED_AGE_PROXY
     prepared["genetic_ancestry"] = source["genetic_ancestry"].astype("string").fillna("not_provided")
     # Keep the source's structured evaluation fields under shared, descriptive names.
     for target, source_name in _DIAGNOSIS_STATUS_FIELDS.items():

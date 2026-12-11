@@ -149,33 +149,15 @@ test(
         const cross = JSON.parse(await readFile(join(publicDir, 'data/cross-type-index.json'), 'utf8'))
         await choosePageFromGroup(page, 'Differential expression', 'Across cell types')
         await page
-          .getByRole('heading', { name: 'Shared age-bin signals' })
+          .getByRole('heading', { name: 'Gene signals' })
           .waitFor({ state: 'visible', timeout: 10000 })
+        assert.ok(await page.getByRole('columnheader', { name: /Blood direction/ }).count())
+        assert.ok(await page.getByRole('columnheader', { name: /Brain direction/ }).count())
         const selectedGene = cross.genes[0].gene
         await page.getByRole('searchbox', { name: 'Find a gene' }).fill(selectedGene)
         await page.getByRole('button', { name: selectedGene, exact: true }).click()
-        await page
-          .getByRole('heading', { name: selectedGene, exact: true })
-          .waitFor({ state: 'visible', timeout: 10000 })
-        await page
-          .locator('.cross-type-detail table tbody tr')
-          .first()
-          .waitFor({ state: 'visible', timeout: 10000 })
-        assert.equal(await page.locator('.cross-type-detail table tbody tr').count(), cross.cellTypes.length)
-        const crossTissues = new Set(cross.cellTypes.map((cellType) => cellType.split('::', 1)[0]))
-        if (crossTissues.has('brain') && crossTissues.has('blood')) {
-          assert.ok(await page.getByRole('cell', { name: 'Brain', exact: true }).count())
-          assert.ok(await page.getByRole('cell', { name: 'Blood', exact: true }).count())
-          const brainRow = page
-            .locator('.cross-type-detail table tbody tr')
-            .filter({ has: page.getByRole('cell', { name: 'Brain', exact: true }) })
-            .first()
-          const brainType = (await brainRow.locator('th').innerText()).trim()
-          await brainRow.getByRole('button', { name: brainType, exact: true }).click()
-          await page
-            .getByText('Brain · prefrontal cortex', { exact: true })
-            .waitFor({ state: 'visible', timeout: 10000 })
-        }
+        assert.equal(new URL(page.url()).hash, '#genes')
+        await page.getByRole('heading', { name: selectedGene, exact: true }).waitFor({ state: 'visible', timeout: 10000 })
       }
       await page.getByRole('button', { name: 'Cell states', exact: true }).click()
       await page.getByRole('img', { name: /^UMAP of / }).waitFor({ state: 'visible', timeout: 10000 })

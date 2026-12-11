@@ -115,13 +115,16 @@ describe('HTML diagnostics', () => {
     const input = join(root, 'analysis/per_type'),
       dir = join(input, 'blood-mono/differential_expression')
     const combined = join(root, 'analysis/combined/trajectory'),
+      withinTissue = join(root, 'analysis/blood/combined/trajectory'),
       out = join(root, 'release')
     await mkdir(dir, { recursive: true })
     await mkdir(combined, { recursive: true })
+    await mkdir(withinTissue, { recursive: true })
     const html =
       '<html><a href="../../../combined/trajectory/report.html">trajectory</a><a href="sample-scores.csv">samples</a></html>'
     await writeFile(join(dir, 'report.html'), html)
     await writeFile(join(combined, 'report.html'), '<html>trajectory</html>')
+    await writeFile(join(withinTissue, 'report.html'), '<html>blood trajectories</html>')
     await writeDeManifest(input, [
       { id: 'blood-mono', label: 'Monocyte', tissue: 'blood', directory: 'blood-mono/differential_expression' },
       { id: 'blood-missing', label: 'Missing', tissue: 'blood', directory: 'blood-missing/differential_expression' },
@@ -130,17 +133,19 @@ describe('HTML diagnostics', () => {
       { id: 'blood-mono', label: 'Monocyte', analysisMode: 'test_only', warning: 'Synthetic' },
       { id: 'blood-missing', label: 'Missing', analysisMode: 'standard', warning: null },
     ])
-    expect(reports).toHaveLength(3)
+    expect(reports).toHaveLength(4)
     expect(reports[0].warning).toBe('Synthetic')
     expect(reports[0].unavailableCompanions).toEqual(['sample-scores.csv'])
     expect(reports[1].unavailableCompanions).toEqual([])
     expect(await readFile(join(out, reports[0].path), 'utf8')).toBe(html)
     expect(reports[1].path).toBe('reports/release-a/analysis/combined/trajectory/report.html')
+    expect(reports[2].path).toBe('reports/release-a/analysis/blood/combined/trajectory/report.html')
     const index = reports.find((item) => item.kind === 'report_index')
     expect(index.path).toBe('reports/release-a/index.html')
     const htmlIndex = await readFile(join(out, index.path), 'utf8')
     expect(htmlIndex).toContain('analysis/per_type/blood-mono/differential_expression/report.html')
     expect(htmlIndex).toContain('analysis/combined/trajectory/report.html')
+    expect(htmlIndex).toContain('analysis/blood/combined/trajectory/report.html')
     expect(htmlIndex).not.toContain('harmonization/harmonization_qc/merged/report.html')
   })
 })

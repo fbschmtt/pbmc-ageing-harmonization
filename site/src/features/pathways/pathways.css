@@ -175,22 +175,47 @@
 }
 .heatmap-scroll {
   width: 100%;
-  overflow-x: auto;
+  overflow-x: hidden;
   background: var(--atlas-surface-raised);
 }
 .heatmap {
   display: grid;
-  width: max-content;
+  min-width: 0;
+  margin: 0 auto;
   background: transparent;
 }
 .heatmap-corner,
 .heatmap-column-label,
-.heatmap-row-label {
+.heatmap-row-label,
+.heatmap-tissue-label,
+.heatmap-class-label {
+  min-width: 0;
   background: var(--atlas-surface-soft);
   color: #50655f;
   font:
-    500 10px var(--atlas-font-mono),
+    500 9px var(--atlas-font-mono),
     monospace;
+}
+.heatmap-tissue-label,
+.heatmap-class-label {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 2px 3px;
+  border-bottom: 1px solid var(--atlas-border);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.heatmap-tissue-label {
+  background: #dce8df;
+  color: #344f48;
+  font-weight: 700;
+}
+.heatmap-class-label {
+  background: #e9eee7;
+  color: #52635b;
+  font-size: 8px;
 }
 .heatmap-column-label,
 .heatmap-row-label {
@@ -214,15 +239,20 @@
 }
 .heatmap-column-label {
   display: flex;
+  min-height: 0;
   align-items: flex-end;
-  justify-content: flex-start;
-  padding: 7px 8px;
+  justify-content: center;
+  overflow: hidden;
+  padding: 4px 1px;
   border-bottom: 1px solid var(--atlas-border);
   border-right: 1px solid #e1e5df;
 }
 .heatmap-column-label span {
   writing-mode: vertical-rl;
   transform: rotate(180deg);
+  overflow: hidden;
+  max-height: 64px;
+  font-size: 8px;
   white-space: nowrap;
 }
 .heatmap-row-label {

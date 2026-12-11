@@ -18,6 +18,20 @@ async function fixture() {
     output = join(root, 'data/de-index.json')
   await mkdir(input, { recursive: true })
   await mkdir(join(root, 'data'))
+  await mkdir(join(root, 'data/age-previews'), { recursive: true })
+  for (const [file, gene1, gene2] of [
+    ['cd14.json', 0.3, -0.6],
+    ['naive.json', -0.5, 0.2],
+  ])
+    await writeFile(join(root, 'data/age-previews', file), JSON.stringify({
+      schemaVersion: 1,
+      referenceBin: '20-30',
+      design: '~ age_bin',
+      genes: {
+        GENE1: [{ bin: '80-90', effect: gene1 }],
+        GENE2: [{ bin: '80-90', effect: gene2 }],
+      },
+    }))
   const combined = join(input, '../combined/trajectory')
   await writeCrossTypeFixture(combined)
   return {
@@ -26,8 +40,8 @@ async function fixture() {
     combined,
     root,
     cells: [
-      { id: 'cd14-monocyte', label: 'CD14 monocyte', tissue: 'pbmc' },
-      { id: 'naive-cd4-t-cell', label: 'Naive CD4 T cell', tissue: 'pbmc' },
+      { id: 'cd14-monocyte', label: 'CD14 monocyte', tissue: 'pbmc', trajectoryAsset: 'age-previews/cd14.json' },
+      { id: 'naive-cd4-t-cell', label: 'Naive CD4 T cell', tissue: 'pbmc', trajectoryAsset: 'age-previews/naive.json' },
     ],
   }
 }
@@ -35,12 +49,17 @@ it('exports named aggregate tables with lazy gene details and preserves signed e
   const { input, output, root, cells } = await fixture()
   await exportCrossType(input, output, cells)
   const index = JSON.parse(await readFile(join(root, 'data/cross-type-index.json'), 'utf8'))
-  expect(index.genes[0]).toEqual({ gene: 'GENE1', significant: 2, tested: 2 })
+  expect(index.genes[0]).toMatchObject({
+    gene: 'GENE1', significant: 2, tested: 2, oldestEffectTypes: 2,
+    oldestPositive: 1, oldestNegative: 1, oldestBloodPositive: 1,
+    oldestBloodNegative: 1, maxAbsoluteOldestEffect: 0.5,
+  })
   expect(index.cellTypeIds['CD14 monocyte']).toBe('cd14-monocyte')
   const bucket = JSON.parse(
     await readFile(join(root, 'data', index.geneBuckets[geneBucket('GENE1')]), 'utf8'),
   )
   expect(bucket.genes.GENE1.records[1].effect).toBe(-0.4)
+  expect(bucket.genes.GENE1.records[1].oldestCommonEffect).toBe(-0.5)
   expect(bucket.genes.GENE1.pattern.sameClusterFraction).toBe(0)
   expect(index.clusters[0].mean).toHaveLength(7)
   expect(index.referenceBin).toBe('20-30')

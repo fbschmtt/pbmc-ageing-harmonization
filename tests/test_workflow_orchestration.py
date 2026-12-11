@@ -386,6 +386,12 @@ def test_cross_tissue_report_receives_discovered_merge_inputs():
     assert '--pseudobulk-input /work/output/contract/harmonization/merged/blood_pseudobulk_merged.h5ad' in result.stdout
     assert '--pseudobulk-input /work/output/contract/harmonization/merged/brain_pseudobulk_merged.h5ad' in result.stdout
     assert result.stdout.count('--pseudobulk-input') == 2
+    assert 'pbmc-trajectory-reports' in result.stdout
+    assert '--output-root /work/output/contract/analysis' in result.stdout
+    assert 'scripts/render_report_index.py --outdir "output/contract"' in result.stdout
+    assert 'report_status=$?' in result.stdout
+    assert result.stdout.index('pbmc-trajectory-reports') < result.stdout.index('scripts/render_report_index.py')
+    assert 'if [ $report_status -ne 0 ]; then exit $report_status; fi' in result.stdout
 
 
 def test_de_discovers_available_tissue_merges():

@@ -151,15 +151,13 @@ workflow {
 
     if (report_inputs != null) {
         def report_inputs_with_de = report_inputs.map { tissue, slug, primitive, analysis_dir ->
-            def merged_de = file(
-                "${params.outdir}/analysis/per_type/${slug}/differential_expression/merged.csv",
+            def de_directory = file(
+                "${params.outdir}/analysis/per_type/${slug}/differential_expression",
                 checkIfExists: false,
             )
-            def has_merged_de = merged_de.exists()
-            def dependency = has_merged_de ? merged_de : pipeline_config_file
             def analysis_files = analysis_dir instanceof List ? analysis_dir
                 : (analysis_dir.isDirectory() ? files("${analysis_dir}/*", checkIfExists: true) : [analysis_dir])
-            tuple(tissue, slug, primitive, analysis_files, has_merged_de, dependency)
+            tuple(tissue, slug, primitive, analysis_files, de_directory)
         }
         RENDER_CELL_TYPE_REPORTS(
             report_inputs_with_de,
