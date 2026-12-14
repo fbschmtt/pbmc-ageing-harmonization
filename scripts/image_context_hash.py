@@ -10,6 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 CONTEXTS = {
     "python": [".dockerignore", "docker/python.Dockerfile", "config", "src",
                "pyproject.toml", "requirements.lock", "aifi_models/README"],
+    "python-dev": [".dockerignore", "docker/python.Dockerfile", "docker/python-dev.Dockerfile",
+                   "config", "src", "pyproject.toml", "requirements.lock",
+                   "requirements.dev.lock", "aifi_models/README"],
     "r": ["docker/r-conversion.Dockerfile", "scripts/convert_rds.R"],
     "site": [".dockerignore", "docker/site.Dockerfile", "config/studies.json", "config/frontend.json",
              "scripts/render_report_index.py", "site"],

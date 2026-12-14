@@ -4,17 +4,16 @@
 
 ## Local development
 
-Install the repository-local development environment and run the fast checks:
+Run the fast Python checks in the locked Python 3.12 development image:
 
 ```bash
-make install
 make lint test-unit docs-check
 ```
 
-Python 3.12 matches the pinned environment. Runtime and report dependencies are
-defined by `requirements.lock`; development tools are added by
-`requirements.dev.lock`. Keep the virtual environment in the repository's
-`.venv` and use Make rather than installing project dependencies globally.
+The image is built from `requirements.lock` and `requirements.dev.lock`, so
+these checks do not depend on the host Python version. `make install` creates a
+repository-local `.venv` for checks that still run Python on the host, including
+the Nextflow contract suite and the post-run shard checker.
 
 ## Workflow environment
 

@@ -8,9 +8,9 @@ $(VENV_DEPS): $(VENV_PYTHON) pyproject.toml requirements.lock requirements.dev.l
 
 install: $(VENV_DEPS) ## Install development/QC dependencies into the local .venv
 
-lint: $(VENV_DEPS) ## Run Ruff
-	$(VENV_PYTHON) -m ruff check src scripts tests
-	$(VENV_PYTHON) -m ruff check --select F821 reports
+lint: image-python-dev ## Run Ruff in the locked Python development image
+	$(DOCKER_WORKSPACE) -e PYTHONPATH=/work/src $(PYTHON_DEV_IMAGE) python -m ruff check src scripts tests
+	$(DOCKER_WORKSPACE) -e PYTHONPATH=/work/src $(PYTHON_DEV_IMAGE) python -m ruff check --select F821 reports
 
 workflow-lint: ## Lint the Nextflow workflow (requires Nextflow >=25.04)
 	$(NXF) lint tests/workflows/configuration_preflight.nf
@@ -27,16 +27,16 @@ workflow-lint: ## Lint the Nextflow workflow (requires Nextflow >=25.04)
 	$(NXF) lint tests/workflows/analysis_failures.nf
 	$(NXF) lint tests/workflows/gene_resume.nf
 
-docs-check: ## Validate repository Markdown links and documented Make targets
-	python3 scripts/check_docs.py
+docs-check: image-python-dev ## Validate repository Markdown links and documented Make targets
+	$(DOCKER_WORKSPACE) $(PYTHON_DEV_IMAGE) python scripts/check_docs.py
 
 docs-update: ## Update generated documentation from config/pipeline.json
 	python3 scripts/check_docs.py --write
 
 # Select a test file, node, or marker for focused iteration; default runs the suite.
 PYTEST_ARGS ?=
-test-unit: $(VENV_DEPS) ## Run deterministic unit and output-contract tests
-	$(VENV_PYTHON) -m pytest -q $(PYTEST_ARGS)
+test-unit: image-python-dev ## Run deterministic unit and output-contract tests in Docker
+	$(DOCKER_WORKSPACE) -e PYTHONPATH=/work/src -e NUMBA_CACHE_DIR=/tmp $(PYTHON_DEV_IMAGE) python -m pytest -q $(PYTEST_ARGS)
 
 CHECKS ?= publication,selection,tissues,benchmark,modes,preflight,failures,main-failures,resume,shards
 test-workflow: $(VENV_DEPS) ## Run named Nextflow contract checks; set CHECKS to run a subset

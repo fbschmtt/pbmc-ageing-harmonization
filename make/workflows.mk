@@ -37,6 +37,9 @@ images: image-python image-r image-site ## Build cached local workflow images
 image-python:
 	docker build -f docker/python.Dockerfile -t $(PYTHON_IMAGE) .
 
+image-python-dev: image-python ## Add locked development tools to the Python runtime image
+	docker build -f docker/python-dev.Dockerfile --build-arg PYTHON_BASE_IMAGE=$(PYTHON_IMAGE) -t $(PYTHON_DEV_IMAGE) .
+
 image-site: ## Build the locked frontend runtime image (Node, npm, and frontend packages)
 	docker build -f docker/site.Dockerfile --target runtime -t $(SITE_IMAGE) .
 

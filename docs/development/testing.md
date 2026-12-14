@@ -41,7 +41,7 @@ branches; they are not lightweight routing checks.
 
 ## Focused unit tests
 
-Use Make entry points to retain the locked repository-local environment:
+Use Make entry points to run unit tests in the locked Python development image:
 
 ```bash
 make test-unit PYTEST_ARGS=tests/test_workflow_orchestration.py
@@ -51,9 +51,11 @@ make test-unit PYTEST_ARGS="tests/test_workflow_orchestration.py -k make_routes"
 ```
 
 `PYTEST_ARGS` selects test files, nodes, or pytest options. Omit it to run the
-full deterministic unit suite. Default unit tests need no external study inputs
-or AIFI model binaries; some execute small fits while others mock fitting or
-notebook tools.
+full deterministic unit suite. The image is built from the Python 3.12 runtime
+and development locks. Default unit tests need no external study inputs or
+AIFI model binaries; some execute small fits while others mock fitting or
+notebook tools. The separate `make install` target remains for host-side Python
+helpers used by selected workflow targets.
 
 For frontend logic, select its adjacent Vitest file:
 

@@ -16,16 +16,19 @@ RUN_BENCHMARK ?=
 # each image is tagged from only the files copied by its own Docker build context.
 IMAGE_TAG ?=
 PYTHON_IMAGE_TAG ?= $(if $(IMAGE_TAG),$(IMAGE_TAG),$(shell python3 scripts/image_context_hash.py python))
+PYTHON_DEV_IMAGE_TAG ?= $(if $(IMAGE_TAG),$(IMAGE_TAG),$(shell python3 scripts/image_context_hash.py python-dev))
 R_IMAGE_TAG ?= $(if $(IMAGE_TAG),$(IMAGE_TAG),$(shell python3 scripts/image_context_hash.py r))
 SITE_IMAGE_TAG ?= $(if $(IMAGE_TAG),$(IMAGE_TAG),$(shell python3 scripts/image_context_hash.py site))
 SITE_BROWSER_IMAGE_TAG ?= $(SITE_IMAGE_TAG)
 # Freeze the content hashes at parse time. Recursive expansion can otherwise
 # recompute a different tag between an image prerequisite and its recipe.
 PYTHON_IMAGE_TAG := $(PYTHON_IMAGE_TAG)
+PYTHON_DEV_IMAGE_TAG := $(PYTHON_DEV_IMAGE_TAG)
 R_IMAGE_TAG := $(R_IMAGE_TAG)
 SITE_IMAGE_TAG := $(SITE_IMAGE_TAG)
 SITE_BROWSER_IMAGE_TAG := $(SITE_BROWSER_IMAGE_TAG)
 PYTHON_IMAGE ?= pbmc-ageing-python:$(PYTHON_IMAGE_TAG)
+PYTHON_DEV_IMAGE ?= pbmc-ageing-python-dev:$(PYTHON_DEV_IMAGE_TAG)
 R_IMAGE ?= pbmc-ageing-r:$(R_IMAGE_TAG)
 SITE_IMAGE ?= pbmc-ageing-site:$(SITE_IMAGE_TAG)
 SITE_BROWSER_IMAGE ?= pbmc-ageing-site-browser:$(SITE_BROWSER_IMAGE_TAG)
@@ -84,7 +87,7 @@ MERGE_ARGS = $(if $(filter true 1 yes,$(MERGE_SINGLE_CELL)),--merge_single_cell,
 .PHONY: run-analysis run-analysis-test check-cell-type-analysis-prerequisites
 
 .PHONY: help install lint workflow-lint docs-check docs-update test-unit test-workflow verify run-all-test \
-image-site image-site-browser \
+image-python-dev image-site image-site-browser \
 validate-study validate-test validate-full test-data download-inputs download-gene-set-inputs images image-python \
 	download-inputs-strict check-download-inputs \
 	image-r run run-test run-all split-cell-types split-cell-types-test \

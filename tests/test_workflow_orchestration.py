@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -213,7 +214,7 @@ def test_partial_workflow_summary_is_not_treated_as_success_in_strict_suite(tmp_
     # The public strict validator must reject partial runs even when old artifacts exist.
     (tmp_path / 'workflow_summary.json').write_text(json.dumps({'status': 'partial', 'tasks': [{}]}))
     result = subprocess.run([
-        str(ROOT / '.venv/bin/python'), 'scripts/check_workflow_suite.py', '--outdir', str(tmp_path),
+        sys.executable, 'scripts/check_workflow_suite.py', '--outdir', str(tmp_path),
         '--cell-types', 'blood-cd14-monocyte', '--methods', 'elastic_net',
     ], cwd=ROOT, capture_output=True, text=True, check=False)
     assert result.returncode != 0
