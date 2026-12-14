@@ -15,7 +15,7 @@ process MERGE_SINGLE_CELLS {
     script:
     def merged_name = "${artifact_prefix}single_cell_merged"
     """
-    pbmc-merge --project-root . --config ${merge_config} --mode single-cell-merge \\
+    ageing-merge --project-root . --config ${merge_config} --mode single-cell-merge \\
       --input ${studies} --output ${merged_name}.h5ad \\
       --report-output ${merged_name}.json
     """

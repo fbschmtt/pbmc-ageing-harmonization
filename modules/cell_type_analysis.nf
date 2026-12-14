@@ -15,7 +15,7 @@ process SPLIT_CELL_TYPES {
 
     script:
     """
-    pbmc-cell-type split --input ${merged_input} --output-dir cell_types --manifest cell_types.json \\
+    ageing-cell-type split --input ${merged_input} --output-dir cell_types --manifest cell_types.json \\
       --config ${pipeline_config} --tissue ${tissue} --split-by ${split_by} --slug-prefix '${slug_prefix}'
     """
 
@@ -49,7 +49,7 @@ process ANALYSE_CELL_TYPE {
     script:
     """
     mkdir -p ${slug}
-    pbmc-cell-type analyse --input ${primitive} --output-dir ${slug} --config ${pipeline_config} \\
+    ageing-cell-type analyse --input ${primitive} --output-dir ${slug} --config ${pipeline_config} \\
       --tissue ${tissue} --split-by ${split_by}
     """
 
@@ -126,7 +126,7 @@ process RENDER_CELL_TYPE_REPORT {
       mkdir -p differential_expression
       cp merged_de_input differential_expression/merged.csv
     fi
-    pbmc-cell-type-report --input ${primitive} --analysis ${slug}/analysis.h5ad \\
+    ageing-cell-type-report --input ${primitive} --analysis ${slug}/analysis.h5ad \\
       --output-dir ${slug} --template ${report_template} --config ${pipeline_config} --tissue ${tissue}
     """
 
@@ -165,7 +165,7 @@ process WRITE_CELL_TYPE_MANIFEST {
         : ''
     def model_args = models ? "--model ${models}" : ''
     """
-    pbmc-cell-type-manifest --input ${merged_input} --config ${pipeline_config} ${model_args} \\
+    ageing-cell-type-manifest --input ${merged_input} --config ${pipeline_config} ${model_args} \\
       --split-manifest ${split_manifest} ${analysed_args} ${selected_args} \\
       --report-dir ${report_dirs} --tissue ${tissue} --output cell_type_manifest_${tissue}.json
     """

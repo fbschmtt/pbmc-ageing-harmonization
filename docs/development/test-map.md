@@ -25,9 +25,10 @@ For a changed adapter or core CLI/task contract, add
 `make run-test STUDIES=<affected-study>` using its existing fixture. Run
 `make test-data STUDIES=<affected-study>` only if the fixture is missing. For
 the brain reference and shard integration, generate the Fullard and Catching
-fixtures and run `make run-multi-tissue-test`; brain harmonization is outside the
-default `make verify` study set. Verify exercises brain DE using synthetic
-counts in the composed multi-tissue DE run. These checks do not establish that inferred study
+fixtures and run `make run-multi-tissue-test`. `make verify` includes those brain
+studies in its composed workflow, checks the selected `brain-astro` report, and
+fits synthetic DE for blood and brain before rendering both tissue trajectory
+reports and the global report. These checks do not establish that inferred study
 metadata are source-backed; review the mapping evidence separately.
 
 ## Scientific analysis and reporting
@@ -75,7 +76,7 @@ new wrapper behavior rather than claiming existing tests cover it.
 | Real `main.nf` failure propagation and DE-to-report handoffs | `make test-workflow CHECKS=main-failures` | Single-task failures in DE fitting, DE rendering and benchmarking; successful same-branch siblings, independent gene/clock/cell reports, current raw DE consumption and partial summaries. Benchmark siblings queued after the first failure must complete. |
 | Composed test task/selection inventory | [test_workflow_inventory.py](../../tests/test_workflow_inventory.py), `make check-workflow-inventory` against existing outputs | Rejects missing branches, unsuccessful tasks, dropped/duplicated gene requests or model preparations, slug collisions and stale publication. Reads current task work directories without fitting or rendering. |
 | Gene-profile caching or template invalidation | `make test-workflow CHECKS=resume` | Real profile graph with stubs checks one preparation per type, identical-run caching, and report-only invalidation. It does not establish cross-entry-point cache reuse. |
-| `scripts/check_cell_type_reports.py`, `scripts/check_de_publication.py` | [test_workflow_checks.py](../../tests/test_workflow_checks.py) | Rejection of stale success, ignored failures, missing/corrupt site assets, and missing published stages. |
+| `scripts/check_cell_type_reports.py`, `scripts/check_de_publication.py`, `scripts/check_trajectory_reports.py` | [test_workflow_checks.py](../../tests/test_workflow_checks.py), [test_trajectory_report_checks.py](../../tests/test_trajectory_report_checks.py) | Rejection of stale success, ignored failures, missing/corrupt site assets, missing published stages, and incomplete tissue/global trajectory reports. |
 | `scripts/image_context_hash.py` | [test_image_context_hash.py](../../tests/test_image_context_hash.py) | Build-context-derived image hashes and excluded generated inputs. Build only the affected image when the actual container environment changes. |
 | `scripts/check_docs.py` | [test_docs.py](../../tests/test_docs.py), `make docs-check` | Recursive Markdown discovery, relative links/anchors, and Make target discovery including shared recipes. |
 | `scripts/download_site_pathways.py` | [test_download_site_pathways.py](../../tests/test_download_site_pathways.py) | Pathway input parsing and generated metadata without scientific workflows. |

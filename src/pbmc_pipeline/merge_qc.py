@@ -46,7 +46,7 @@ def generate_merge_qc_report(
     return render_notebook(
         template_path=template_path or root / "reports/merge_qc_report.py",
         output_dir=output_dir, project_root=root, environment=environment,
-        title="Merged data QC | PBMC ageing",
+        title="Merged data QC | Ageing harmonization",
     )
 
 

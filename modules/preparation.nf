@@ -17,7 +17,7 @@ process PREPARE_CELLS {
     def input_arg = shellQuote.call(expression)
     def project_arg = shellQuote.call(params.project_dir)
     """
-    pbmc-prepare --project-root ${project_arg} --config config/pipeline.json \\
+    ageing-prepare --project-root ${project_arg} --config config/pipeline.json \\
       --study ${study_id} --input ${input_arg} --output ${artifact_id}.cells.csv.gz \\
       --source-obs-output ${artifact_id}.source_obs.csv.gz --report-output ${artifact_id}.prepare.json
     """

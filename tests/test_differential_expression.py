@@ -73,7 +73,7 @@ def test_brain_de_cli_selects_reference_celltypist_labels(tmp_path, monkeypatch)
     monkeypatch.setattr(de, "load_analysis_configuration", lambda _: pipeline)
     monkeypatch.setattr(de, "list_pseudobulk_cell_types", lambda _path, config: observed.update(config=config) or [])
     output = tmp_path / "cell-types.tsv"
-    monkeypatch.setattr(sys, "argv", ["pbmc-differential-expression", "--input", "brain.h5ad",
+    monkeypatch.setattr(sys, "argv", ["ageing-differential-expression", "--input", "brain.h5ad",
                                         "--config", "config.json", "--list-cell-types",
                                         "--cell-types-output", str(output), "--tissue", "brain"])
     differential_expression_main()

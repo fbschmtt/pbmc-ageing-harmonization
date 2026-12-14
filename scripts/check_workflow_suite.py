@@ -12,12 +12,14 @@ if __package__:
     from scripts.check_cell_type_reports import check_reports as check_cell_types
     from scripts.check_gene_profile import check_profile
     from scripts.check_synthetic_de import check_reports, check_results
+    from scripts.check_trajectory_reports import check_reports as check_trajectory_reports
     from scripts.check_workflow_status import require_complete
 else:
     from check_age_clock import check_age_clock
     from check_cell_type_reports import check_reports as check_cell_types
     from check_gene_profile import check_profile
     from check_synthetic_de import check_reports, check_results
+    from check_trajectory_reports import check_reports as check_trajectory_reports
     from check_workflow_status import require_complete
 
 
@@ -64,6 +66,7 @@ def main() -> None:
                             if slug.strip().startswith(f'{tissue}-')]
         check_cell_types(args.outdir, cell_types=','.join(tissue_selection), tissue=tissue)
     check_reports(args.outdir, tissue='blood')
+    check_trajectory_reports(args.outdir)
     check_profile(args.outdir / 'analysis/per_gene/blood-cd14-monocyte/synth-age-marker-1',
                   'SYNTH_AGE_MARKER_1')
     print('Composed workflow integration checks passed.')

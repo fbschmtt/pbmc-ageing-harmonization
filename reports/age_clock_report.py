@@ -52,7 +52,7 @@ if missing_weight_fractions:
     ))
 display(HTML(render_report_header(
     title=f"{cell_type_records[0]['method_name']} age clock",
-    eyebrow="PBMC ageing · cross-study age prediction",
+    eyebrow="Ageing harmonization · cross-study age prediction",
     subtitle=(
         "Continuous-age models trained on pseudobulk expression. "
         "External studies were kept out of feature selection, scaling, and tuning."

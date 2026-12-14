@@ -42,10 +42,10 @@ CHECKS ?= publication,selection,tissues,benchmark,modes,preflight,failures,main-
 test-workflow: $(VENV_DEPS) ## Run named Nextflow contract checks; set CHECKS to run a subset
 	$(VENV_PYTHON) -m scripts.run_workflow_tests --nextflow "$(NXF)" --checks "$(CHECKS)"
 
-verify: STUDIES = $(TEST_STUDIES)
-verify: lint test-unit workflow-lint docs-check site-test site-test-browser run-all-test ## Run code/site checks and a fresh composed test workflow
-	$(MAKE) site-test-workflow
-	@printf '\nFull verification passed: code, workflows, multi-tissue synthetic DE, and site checks succeeded.\n'
+verify: lint test-unit workflow-lint docs-check site-test site-test-browser ## Run code/site checks and a fresh multi-tissue composed workflow
+	$(MAKE) run-all-test OUTDIR="$(OUTDIR)" STUDIES="$(VERIFY_STUDIES)"
+	$(MAKE) site-test-workflow OUTDIR="$(OUTDIR)"
+	@printf '\nFull verification passed: code, multi-tissue workflows, synthetic tissue and cross-tissue trajectories, and site checks succeeded.\n'
 
 .PHONY: check-workflow-inventory
 

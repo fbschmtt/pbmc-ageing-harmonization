@@ -10,7 +10,7 @@ process LIST_PSEUDOBULK_CELL_TYPES {
 
     script:
     """
-    pbmc-differential-expression --input ${pseudobulk_input} --config ${pipeline_config} \
+    ageing-differential-expression --input ${pseudobulk_input} --config ${pipeline_config} \
       --list-cell-types --cell-types-output cell_types.tsv --tissue ${tissue}
     """
 
@@ -36,7 +36,7 @@ process RUN_CELL_TYPE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION {
     def test_mode_argument = de_test_mode ? '--test-mode' : ''
     def synthetic_data_argument = synthetic_test_data ? '--synthetic-test-data' : ''
     """
-    pbmc-differential-expression --input ${pseudobulk_input} \
+    ageing-differential-expression --input ${pseudobulk_input} \
       --output-dir cell_type_result --config ${pipeline_config} --cell-type "${cell_type}" \
       --cpus ${task.cpus} --tissue ${tissue} ${test_mode_argument} ${synthetic_data_argument}
     """
@@ -60,6 +60,8 @@ process WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST {
             // destination with other analyses and must not be published whole.
             if (filename == 'analysis/per_type')
                 return null
+            if (filename == "site_differential_expression_index_${tissue}.json")
+                return "analysis/per_type/manifests/${tissue}.json"
             if (tissue != 'blood' && filename.startsWith('analysis/combined/'))
                 return "analysis/${tissue}/combined/${filename.substring('analysis/combined/'.length())}"
             filename
@@ -72,20 +74,28 @@ process WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST {
     output:
     tuple val(tissue), path('analysis/combined/differential_expression'), emit: results
     tuple val(tissue), path('analysis/per_type'), emit: per_type
+    tuple val(tissue), path("site_differential_expression_index_${tissue}.json"), emit: site_index
 
     script:
     def test_mode_argument = de_test_mode ? '--test-mode' : ''
     def synthetic_data_argument = synthetic_test_data ? '--synthetic-test-data' : ''
     def partial_results_argument = allow_partial_results ? '--allow-partial-results' : ''
     """
-    pbmc-differential-expression --input ${pseudobulk_input} \
+    ageing-differential-expression --input ${pseudobulk_input} \
       --output-dir analysis/combined/differential_expression \
       --per-type-output-dir analysis/per_type --config ${pipeline_config} \
       --combine-cell-type-results ${cell_type_results} \
       --tissue ${tissue} ${test_mode_argument} ${synthetic_data_argument} ${partial_results_argument}
+    cp "analysis/per_type/manifests/${tissue}.json" "site_differential_expression_index_${tissue}.json"
     """
 
     stub:
+    def site_index = groovy.json.JsonOutput.toJson([
+        schema_version: 1,
+        kind: 'site_differential_expression_index',
+        tissue: tissue,
+        cell_types: [],
+    ]).replace("'", "'\"'\"'")
     """
     mkdir -p analysis/combined/differential_expression analysis/per_type
     for result in ${cell_type_results}; do
@@ -94,6 +104,9 @@ process WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST {
       cp -a \"\$result\"/. analysis/per_type/\$slug/differential_expression/
     done
     printf '%s\n' '{"test_only":true}' > analysis/combined/differential_expression/differential_expression.json
+    mkdir -p analysis/per_type/manifests
+    printf '%s\n' '${site_index}' > analysis/per_type/manifests/${tissue}.json
+    cp analysis/per_type/manifests/${tissue}.json site_differential_expression_index_${tissue}.json
     """
 }
 
@@ -143,7 +156,7 @@ process ANALYSE_CELL_TYPE_DE_DIAGNOSTICS {
     """
     export NUMBA_CACHE_DIR="\$PWD/numba_cache"
     mkdir -p "\$NUMBA_CACHE_DIR"
-    PBMC_GO_ENRICHMENT_DATA_DIR="\$PWD/${go_enrichment_data}" pbmc-de-diagnostics \\
+    PBMC_GO_ENRICHMENT_DATA_DIR="\$PWD/${go_enrichment_data}" ageing-de-diagnostics \\
       --result-dir result --output-dir diagnostics --config ${pipeline_config}
     """
 
@@ -172,7 +185,7 @@ process RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS {
     script:
     """
     mkdir -p ${slug}/differential_expression
-    pbmc-differential-expression-report --result-dir result --analysis-dir diagnostics \\
+    ageing-differential-expression-report --result-dir result --analysis-dir diagnostics \\
       --output-dir ${slug}/differential_expression \\
       --template ${report_template} --config ${pipeline_config} --project-root .
     """

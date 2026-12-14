@@ -53,7 +53,7 @@ def check_profile(profile_dir: Path, gene: str) -> None:
     report_text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", report)))
     if "REPORT_TOC_PLACEHOLDER" in report:
         raise AssertionError("The HTML report still has an unfilled TOC placeholder")
-    expected_title = f"<title>{gene} · CD14 monocyte | PBMC ageing</title>"
+    expected_title = f"<title>{gene} · CD14 monocyte | Ageing harmonization</title>"
     if expected_title not in report:
         raise AssertionError(f"The HTML report title does not identify the gene and type: {expected_title}")
     for heading in (

@@ -89,7 +89,10 @@ def test_composed_suite_has_one_nextflow_invocation_and_no_direct_scientific_bat
     assert result.stdout.count('docker build -f docker/python.Dockerfile') == 1
     assert '--mode full' in result.stdout
     assert result.stdout.index('nextflow run main.nf') < result.stdout.index('scripts.check_workflow_inventory')
-    assert result.stdout.index('render_synthetic_trajectory_report.py') < result.stdout.index('scripts.check_workflow_inventory')
+    assert result.stdout.index('ageing-trajectory-reports') < result.stdout.index('scripts.check_workflow_inventory')
+    assert '--synthetic-pseudobulk-root /work/output/custom-contract-test/analysis' in result.stdout
+    assert 'python scripts/check_workflow_suite.py' in result.stdout
+    assert 'render_synthetic_trajectory_report.py' not in result.stdout
     assert 'run-cross-tissue-comparison' not in result.stdout
     assert 'python -m pbmc_pipeline.synthetic_de' not in result.stdout
     assert 'python scripts/profile_top_age_genes.py' not in result.stdout
@@ -203,6 +206,8 @@ def test_verify_does_not_launch_the_separate_workflow_contract_suite():
         ['make', '-n', 'verify'], cwd=ROOT, text=True, capture_output=True, check=True,
     )
     assert 'run-de-synthetic-test OUTDIR=output/test TISSUE=brain' not in result.stdout
+    assert 'run-all-test OUTDIR="output" STUDIES="aida25,cima,terekhova26,fullard26,catching26"' in result.stdout
+    assert 'site-test-workflow OUTDIR="output"' in result.stdout
     for check in (
         'check_workflow_modes.py', 'check_configuration_preflight', 'check_workflow_failures',
         'check_main_workflow_failures', 'check_workflow_resume', 'check_shard_workflow',
@@ -387,12 +392,22 @@ def test_cross_tissue_report_receives_discovered_merge_inputs():
     assert '--pseudobulk-input /work/output/contract/harmonization/merged/blood_pseudobulk_merged.h5ad' in result.stdout
     assert '--pseudobulk-input /work/output/contract/harmonization/merged/brain_pseudobulk_merged.h5ad' in result.stdout
     assert result.stdout.count('--pseudobulk-input') == 2
-    assert 'pbmc-trajectory-reports' in result.stdout
+    assert 'ageing-trajectory-reports' in result.stdout
     assert '--output-root /work/output/contract/analysis' in result.stdout
     assert 'scripts/render_report_index.py --outdir "output/contract"' in result.stdout
     assert 'report_status=$?' in result.stdout
-    assert result.stdout.index('pbmc-trajectory-reports') < result.stdout.index('scripts/render_report_index.py')
+    assert result.stdout.index('ageing-trajectory-reports') < result.stdout.index('scripts/render_report_index.py')
     assert 'if [ $report_status -ne 0 ]; then exit $report_status; fi' in result.stdout
+
+
+def test_run_all_refreshes_trajectory_reports_after_new_merges_exist():
+    result = subprocess.run(
+        ['make', '-n', 'run-all', 'OUTDIR=output/contract', 'STUDIES=fullard26,catching26'],
+        cwd=ROOT, text=True, capture_output=True, check=True,
+    )
+    invocation = result.stdout.index('nextflow run main.nf')
+    trajectory = result.stdout.index('run-trajectory-reports OUTDIR="output/contract"')
+    assert invocation < trajectory
 
 
 def test_de_discovers_available_tissue_merges():

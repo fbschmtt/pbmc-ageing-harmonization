@@ -20,7 +20,8 @@ def generate_cell_type_report(
     def title():
         metadata_path = output_dir / "report.json"
         metadata = json.loads(metadata_path.read_text()) if metadata_path.is_file() else {}
-        return f"{metadata.get('cell_type', input_path.stem)} | PBMC ageing"
+        tissue_label = tissue.replace("_", " ").title()
+        return f"{metadata.get('cell_type', input_path.stem)} | {tissue_label} ageing"
     return render_notebook(
         template_path=template_path, output_dir=output_dir, project_root=Path.cwd(),
         environment={"CELL_TYPE_H5AD": str(input_path.resolve()),

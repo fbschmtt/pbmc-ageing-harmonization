@@ -65,8 +65,10 @@ brain source studies. It uses each input's native cell-type label column and
 qualifies cell-type names by tissue in the combined summaries. The Make target
 `run-trajectory-reports` renders one report for each available tissue and adds
 the global report when multiple tissue merges are available, then refreshes the
-workspace report index. `run-cross-tissue-comparison` remains an alias. `run-de` invokes report
-generation after fitting when at least one tissue merge is available.
+workspace report index. `run-cross-tissue-comparison` remains an alias. `run-de`
+invokes report generation after fitting when at least one tissue merge is
+available. `make verify` exercises the same command with synthetic blood and
+brain pseudobulks, including the global report.
 
 For a future covariate-focused analysis with a within-study support rule, define
 the minimum sample and group counts explicitly before fitting. The current
@@ -123,8 +125,8 @@ It publishes `diagnostics.json` plus the existing diagnostic tables. The manifes
 records input and artifact checksums, configuration, analysis code and dependency
 versions; unchanged diagnostics can be reused when rerendering. The notebook
 reads the prepared tables and does not fit these models or rewrite their results.
-Direct `pbmc-differential-expression-report --result-dir ...` invocations require
-`--analysis-dir ...` from `pbmc-de-diagnostics --result-dir ... --output-dir ... --config ...`.
+Direct `ageing-differential-expression-report --result-dir ...` invocations require
+`--analysis-dir ...` from `ageing-de-diagnostics --result-dir ... --output-dir ... --config ...`.
 
 Pseudobulk `n_cells` values are summed within `study × sample` for the
 retained-tissue denominator and within `study × sample × configured parent

@@ -5,6 +5,8 @@ import argparse
 import json
 from pathlib import Path
 
+import anndata as ad
+
 from .config import (
     AgeTrajectorySettings,
     ExpressionAtlasSettings,
@@ -98,13 +100,28 @@ def generate_trajectory_reports(
     pipeline = load_analysis_configuration(config_path)
     pseudobulk_by_tissue = {}
     for path in pseudobulk_paths:
-        tissue = next(
-            (key for key in pipeline["tissues"]
-             if path.name == f"{key}_pseudobulk_merged.h5ad"),
-            None,
-        )
-        if tissue is None:
-            raise ValueError(f"Cannot determine tissue from pseudobulk input {path}")
+        if not path.exists():
+            raise FileNotFoundError(path)
+        matching_tissues = [
+            tissue for tissue, settings in pipeline["tissues"].items()
+            if path.name == f"{settings.get('merge_artifact_prefix', f'{tissue}_')}pseudobulk_merged.h5ad"
+        ]
+        if not matching_tissues:
+            data = ad.read_h5ad(path, backed="r")
+            try:
+                if "tissue" not in data.obs:
+                    raise ValueError(f"Cannot determine tissue from pseudobulk input {path}")
+                matching_tissues = sorted(set(data.obs["tissue"].astype(str)))
+            finally:
+                data.file.close()
+        if len(matching_tissues) != 1:
+            raise ValueError(
+                f"Pseudobulk input must contain exactly one configured tissue: {path} "
+                f"(found {matching_tissues})"
+            )
+        tissue = matching_tissues[0]
+        if tissue not in pipeline["tissues"]:
+            raise ValueError(f"Unknown tissue {tissue!r} in pseudobulk input {path}")
         if tissue in pseudobulk_by_tissue:
             raise ValueError(f"Duplicate pseudobulk input for tissue {tissue!r}")
         pseudobulk_by_tissue[tissue] = path
@@ -116,7 +133,8 @@ def generate_trajectory_reports(
         for tissue, pseudobulk in sorted(pseudobulk_by_tissue.items())
     ]
     if len(pseudobulk_by_tissue) > 1:
-        runs.append((None, list(pseudobulk_by_tissue.values()), output_root / "combined" / "trajectory"))
+        global_inputs = [pseudobulk_by_tissue[tissue] for tissue in sorted(pseudobulk_by_tissue)]
+        runs.append((None, global_inputs, output_root / "combined" / "trajectory"))
     results = []
     for tissue, pseudobulks, report_dir in runs:
         scope = tissue or "cross_tissue"
@@ -176,15 +194,29 @@ def main() -> None:
 def reports_main() -> None:
     parser = argparse.ArgumentParser(description="Render per-tissue and global trajectory reports.")
     parser.add_argument("--differential-expression-dir", type=Path, action="append", required=True)
-    parser.add_argument("--pseudobulk-input", type=Path, action="append", required=True)
+    parser.add_argument("--pseudobulk-input", type=Path, action="append", default=[])
+    parser.add_argument(
+        "--synthetic-pseudobulk-root", type=Path,
+        help="Discover synthetic pseudobulk inputs below this output directory.",
+    )
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--template", type=Path, required=True)
     parser.add_argument("--project-root", type=Path, default=Path.cwd())
     args = parser.parse_args()
+    if args.pseudobulk_input and args.synthetic_pseudobulk_root:
+        parser.error("Use either --pseudobulk-input or --synthetic-pseudobulk-root, not both")
+    pseudobulk_paths = [path.resolve() for path in args.pseudobulk_input]
+    if args.synthetic_pseudobulk_root:
+        root = args.synthetic_pseudobulk_root.resolve()
+        pseudobulk_paths = sorted(root.rglob("synthetic_de/pseudobulk_merged.h5ad"))
+        if not pseudobulk_paths:
+            parser.error(f"No synthetic pseudobulk inputs found below {root}")
+    if not pseudobulk_paths:
+        parser.error("Provide at least one --pseudobulk-input or --synthetic-pseudobulk-root")
     print(generate_trajectory_reports(
         differential_expression_dirs=[path.resolve() for path in args.differential_expression_dir],
-        pseudobulk_paths=[path.resolve() for path in args.pseudobulk_input],
+        pseudobulk_paths=pseudobulk_paths,
         output_root=args.output_root.resolve(),
         config_path=args.config.resolve(),
         template_path=args.template.resolve(),

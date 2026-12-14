@@ -35,6 +35,7 @@ For `--outdir <outdir>`, the normal outputs are:
 - `<outdir>/analysis/per_type/age_clock_cross_type/` (optional donor-matched mean-clock
   predictions, component and combined metrics, pairwise residual correlations, and report)
 - `<outdir>/analysis/per_type/cell_type_manifest_<tissue>.json` (one provenance and completeness contract per tissue)
+- `<outdir>/analysis/per_type/manifests/<tissue>.json` (versioned site DE index, schema version 1, listing tissue-qualified cell-type IDs, labels, and result directories)
 - `<outdir>/analysis/combined/differential_expression/*.csv` (blood combined DE results and manifest)
 - `<outdir>/analysis/<tissue>/combined/differential_expression/*.csv` (combined DE results and manifest for non-blood tissues)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/...csv` (per-study and per-type combined covariate results)

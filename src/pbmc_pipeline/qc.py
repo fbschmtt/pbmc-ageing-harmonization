@@ -20,14 +20,14 @@ def generate_qc_report(
         if not path.is_file():
             raise FileNotFoundError(path)
     tissue = json.loads(run_report_path.read_text()).get("tissue")
-    project_title = "Brain ageing" if tissue == "brain" else "PBMC ageing"
+    tissue_label = str(tissue).replace("_", " ").title() if tissue else "Study"
     return render_notebook(
         template_path=template_path or root / "reports/qc_report.py",
         output_dir=output_dir, project_root=root,
         environment={"QC_INPUT_H5AD": str(input_path.resolve()),
                      "QC_RUN_REPORT": str(run_report_path.resolve()), "QC_STUDY": study,
                      "QC_ASSET_DIR": str(output_dir.resolve())},
-        title=f"{study} QC | {project_title}",
+        title=f"{study} QC | {tissue_label} ageing",
     )
 
 

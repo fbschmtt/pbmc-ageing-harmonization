@@ -375,7 +375,8 @@ if not abundance_path.is_file():
     raise FileNotFoundError(f"{abundance_path}: rerun the per-type DE task to create abundance inputs")
 adata = SimpleNamespace(obs=pd.read_csv(abundance_path, sep="	"))
 tissue = str(de_run_metadata["tissue"])
-tissue_plural = "brain cells" if tissue == "brain" else "PBMCs"
+tissue_label = tissue.replace("_", " ").title()
+tissue_plural = f"{tissue} cells"
 parent_column = "cell_type_parent" if "cell_type_parent" in adata.obs else "aifi_l1_parent_for_l2"
 parent_values = adata.obs[parent_column].unique()
 if len(parent_values) != 1:
@@ -405,7 +406,7 @@ summary_metrics = [
 ]
 display(HTML(render_report_header(
     title=cell_type_name,
-    eyebrow=f"{'Brain' if tissue == 'brain' else 'PBMC'} ageing · pseudobulk differential expression",
+    eyebrow=f"{tissue_label} ageing · pseudobulk differential expression",
     subtitle=(
         "Sample-level pseudobulk differential-expression models, age-bin trajectories, "
         "and residual structure for this cell type."

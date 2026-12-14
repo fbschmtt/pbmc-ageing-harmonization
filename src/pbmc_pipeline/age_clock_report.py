@@ -19,7 +19,7 @@ def generate_age_clock_report(
         template_path=template_path, output_dir=report_dir, project_root=project_root,
         environment={"AGE_CLOCK_REPORT_DIR": str(report_dir.resolve())},
         title=f"{record.get('cell_type', 'cell type')} · "
-              f"{record.get('method_name', 'Transcriptomic')} age clock | PBMC ageing",
+              f"{record.get('method_name', 'Transcriptomic')} age clock | Ageing harmonization",
     )
 
 
@@ -33,7 +33,7 @@ def generate_cross_type_age_clock_report(
     return render_notebook(
         template_path=template_path, output_dir=report_dir, project_root=project_root,
         environment={"AGE_CLOCK_CROSS_TYPE_DIR": str(report_dir.resolve())},
-        title="Cross-cell-type transcriptomic clocks | PBMC ageing",
+        title="Cross-cell-type transcriptomic clocks | Ageing harmonization",
     )
 
 

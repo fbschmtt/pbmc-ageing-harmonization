@@ -77,7 +77,7 @@ study_age_bin_trajectory_support = pd.read_csv(
 
 display(HTML(render_report_header(
     title=f"{gene} · {cell_type}",
-    eyebrow="PBMC ageing · focused gene profile",
+    eyebrow="Ageing harmonization · focused gene profile",
     subtitle=(
         "One refit of the configured merged DESeq2 model, followed by focused "
         "expression and dispersion diagnostics for the selected gene."

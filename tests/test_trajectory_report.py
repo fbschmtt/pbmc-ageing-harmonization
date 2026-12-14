@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import anndata as ad
+import pandas as pd
 import pytest
 
 from pbmc_pipeline import trajectory_report
@@ -46,6 +48,10 @@ def test_tissue_report_filter_keeps_residual_clustering_tissue_scoped(tmp_path, 
 def test_trajectory_report_orchestrator_records_partial_runs_and_continues(tmp_path, monkeypatch):
     output_root = tmp_path / "analysis"
     calls = []
+    blood_input = tmp_path / "blood_pseudobulk_merged.h5ad"
+    brain_input = tmp_path / "brain_pseudobulk_merged.h5ad"
+    blood_input.touch()
+    brain_input.touch()
 
     def fake_report(**kwargs):
         calls.append(kwargs["tissue"])
@@ -58,10 +64,7 @@ def test_trajectory_report_orchestrator_records_partial_runs_and_continues(tmp_p
     with pytest.raises(RuntimeError, match="Trajectory report run was partial"):
         manifest_path = trajectory_report.generate_trajectory_reports(
             differential_expression_dirs=[tmp_path / "analysis" / "per_type"],
-            pseudobulk_paths=[
-                tmp_path / "blood_pseudobulk_merged.h5ad",
-                tmp_path / "brain_pseudobulk_merged.h5ad",
-            ],
+            pseudobulk_paths=[blood_input, brain_input],
             output_root=output_root,
             config_path=Path(__file__).parents[1] / "config/pipeline.json",
             template_path=Path("reports/trajectory_analysis_report.py"),
@@ -83,9 +86,11 @@ def test_trajectory_report_orchestrator_runs_tissue_report_without_global_scope(
         lambda **kwargs: calls.append(kwargs["tissue"]) or kwargs["output_dir"] / "report.html",
     )
     output_root = tmp_path / "analysis"
+    brain_input = tmp_path / "brain_pseudobulk_merged.h5ad"
+    brain_input.touch()
     trajectory_report.generate_trajectory_reports(
         differential_expression_dirs=[tmp_path / "analysis" / "per_type"],
-        pseudobulk_paths=[tmp_path / "brain_pseudobulk_merged.h5ad"],
+        pseudobulk_paths=[brain_input],
         output_root=output_root,
         config_path=Path(__file__).parents[1] / "config/pipeline.json",
         template_path=Path("reports/trajectory_analysis_report.py"),
@@ -96,3 +101,31 @@ def test_trajectory_report_orchestrator_runs_tissue_report_without_global_scope(
     assert calls == ["brain"]
     assert manifest["status"] == "complete"
     assert [row["scope"] for row in manifest["reports"]] == ["brain"]
+
+
+def test_trajectory_report_orchestrator_reads_tissue_from_synthetic_inputs(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        trajectory_report,
+        "generate_trajectory_report",
+        lambda **kwargs: calls.append((kwargs["tissue"], kwargs["pseudobulk_path"]))
+        or kwargs["output_dir"] / "report.html",
+    )
+    blood_input = tmp_path / "analysis" / "combined" / "synthetic_de" / "pseudobulk_merged.h5ad"
+    brain_input = tmp_path / "analysis" / "brain" / "combined" / "synthetic_de" / "pseudobulk_merged.h5ad"
+    blood_input.parent.mkdir(parents=True)
+    brain_input.parent.mkdir(parents=True)
+    ad.AnnData(obs=pd.DataFrame({"tissue": ["blood"]})).write_h5ad(blood_input)
+    ad.AnnData(obs=pd.DataFrame({"tissue": ["brain"]})).write_h5ad(brain_input)
+
+    trajectory_report.generate_trajectory_reports(
+        differential_expression_dirs=[tmp_path / "analysis" / "per_type"],
+        pseudobulk_paths=[blood_input, brain_input],
+        output_root=tmp_path / "analysis",
+        config_path=Path(__file__).parents[1] / "config/pipeline.json",
+        template_path=Path("reports/trajectory_analysis_report.py"),
+        project_root=Path.cwd(),
+    )
+
+    assert [tissue for tissue, _path in calls] == ["blood", "brain", None]
+    assert calls[-1][1] == [blood_input, brain_input]

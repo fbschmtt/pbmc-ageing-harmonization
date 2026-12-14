@@ -22,7 +22,7 @@ process WRITE_RUN_MANIFEST {
     def quoted_inputs = staged_inputs.collect { input -> shellQuote.call(input) }.join(' ')
     def quoted_labels = shellQuote.call(input_labels)
     """
-    pbmc-manifest --config ${pipeline_config} --artifact ${artifacts} --report ${reports} --input ${quoted_inputs} \\
+    ageing-manifest --config ${pipeline_config} --artifact ${artifacts} --report ${reports} --input ${quoted_inputs} \\
       --input-labels ${quoted_labels} \\
       --requested-studies '${requested_studies}' --studies '${selected_studies}' --skipped-studies '${skipped_studies}' \\
       --shards-json '${shard_mapping}' \\

@@ -27,6 +27,7 @@ from IPython.display import HTML, Markdown, display
 from scipy import sparse
 
 from pbmc_pipeline.cell_type_colors import set_harmonized_celltype_palette
+from pbmc_pipeline.qc_markers import QC_MARKER_PANELS
 from pbmc_pipeline.report_theme import render_report_header
 from pbmc_pipeline.reporting import distinct_sample_batch_assignments
 
@@ -66,12 +67,17 @@ def write_qc_asset_manifest():
     path = qc_asset_dir / "qc-assets.json"
     path.write_text(json.dumps({"schemaVersion": 1, "assets": qc_asset_records}, indent=2) + "\n")
 run_report = json.loads(run_report_path.read_text())
+report_tissue = str(run_report.get("tissue") or "").strip().lower()
 adata_backed = sc.read_h5ad(input_path, backed="r")
 obs = adata_backed.obs.copy()
+if not report_tissue and "tissue" in obs:
+    observed_tissues = sorted(set(obs["tissue"].dropna().astype(str).str.lower()))
+    if len(observed_tissues) == 1:
+        report_tissue = observed_tissues[0]
+tissue_label = report_tissue.replace("_", " ").title() if report_tissue else "Study"
 display(HTML(render_report_header(
     title=study,
-    eyebrow=("Brain ageing · per-input QC" if "tissue" in obs and (obs["tissue"].astype(str) == "brain").all()
-             else "PBMC ageing · per-study QC"),
+    eyebrow=f"{tissue_label} ageing · per-study QC",
     subtitle="Harmonized single-cell metadata, labels, and expression diagnostics.",
     metrics=[
         ("Status", str(run_report.get("status", "unknown"))),
@@ -268,27 +274,27 @@ else:
     display(Markdown("_No stored UMAP or reference annotations were available._"))
 
 # %% [markdown]
-# ## Canonical PBMC marker expression
+# ## Canonical cell-type marker expression
 
 # %%
-marker_panels = {
-    "T cells": ["CD3D", "CD3E", "CD4", "CD8A", "CCR7"],
-    "NK cells": ["NKG7", "GNLY", "KLRD1"],
-    "B cells": ["MS4A1", "CD79A", "CD37"],
-    "Monocytes/DC": ["LYZ", "S100A8", "FCGR3A", "FCER1A"],
-    "Platelets": ["PPBP", "PF4"],
-}
+marker_panels = QC_MARKER_PANELS.get(report_tissue, {})
 present = {panel: [gene for gene in genes if gene in adata.var_names] for panel, genes in marker_panels.items()}
 present = {panel: genes for panel, genes in present.items() if genes}
-groupby = next((name for name in ("harmonized_celltype", "study_celltype") if name in adata.obs))
-if present and not ("tissue" in adata.obs and (adata.obs["tissue"].astype(str) == "brain").all()):
+groupby = next((name for name in ("harmonized_celltype", "study_celltype") if name in adata.obs), None)
+if present and groupby:
     expression = adata.copy()
     sc.pp.normalize_total(expression, target_sum=1e4)
     sc.pp.log1p(expression)
     sc.pl.dotplot(expression, present, groupby=groupby, standard_scale="var", show=False)
     plt.show()
+elif not report_tissue:
+    display(Markdown("_Tissue-specific marker panels cannot be selected because tissue is not identified._"))
+elif not marker_panels:
+    display(Markdown(f"_No canonical marker panel is configured for {tissue_label.lower()} tissue._"))
+elif not present:
+    display(Markdown(f"_No configured {tissue_label.lower()} marker genes were present in this input._"))
 else:
-    display(Markdown("_PBMC marker panels are unavailable or not applicable to this input._"))
+    display(Markdown("_Cell-type annotations are unavailable for grouping the marker expression plot._"))
 
 # %% [markdown]
 # ## Study labels versus reference predictions

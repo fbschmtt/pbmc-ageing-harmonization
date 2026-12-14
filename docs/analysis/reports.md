@@ -15,9 +15,25 @@ output/harmonization/harmonization_qc/<study-or-artifact-id>/
 ```
 
 The report includes provenance, metadata completeness, cohort
-composition, count-depth checks, UMAPs, and available study-label/reference-label
-comparisons. Blood reports include canonical PBMC marker expression. All plots
-use the complete harmonized study shard. Reference-label plots use the tissue's
+composition, count-depth checks, UMAPs, tissue-specific canonical cell-type marker
+expression, and available study-label/reference-label comparisons. Blood reports
+separate naive, CD4/CD8, regulatory, MAIT, gamma-delta, memory, and proliferating
+T cells; B-cell states and plasma cells; CD56bright/dim and proliferating NK cells;
+monocyte subsets; cDC1/cDC2, pDC, and ASDC; ILCs; and platelets.
+Brain reports show excitatory and inhibitory neuron, astrocyte, microglia, OPC,
+oligodendrocyte, and endothelial markers. Each cell-type panel contains at most
+three markers. Inhibitory panels separate PVALB basket and
+chandelier cells, SST, VIP, LAMP5/RELN, LAMP5/LHX6, and ADARB2/SNCG groups to
+match the configured brain labels. Marker genes present in the input are plotted
+against the available harmonized or study cell-type labels; these panels are
+visual QC guides rather than a classifier. Their marker choices follow human
+cortical and blood cell references ([DLPFC atlas](https://pmc.ncbi.nlm.nih.gov/articles/PMC9614553/),
+[human motor-cortex reference](https://azimuth.hubmapconsortium.org/references/human_motorcortex/),
+[human PBMC reference](https://azimuth.hubmapconsortium.org/references/human_pbmc/),
+[blood dendritic-cell and monocyte atlas](https://pmc.ncbi.nlm.nih.gov/articles/PMC5775029/)).
+The exact tissue-specific panels are defined in
+[qc_markers.py](../../src/pbmc_pipeline/qc_markers.py). All plots use the complete
+harmonized study shard. Reference-label plots use the tissue's
 canonical annotation: AIFI L2 for blood and the Fullard-trained subclass
 prediction for brain. When the input contains the reference embedding, the
 report includes its UMAP and a study-label/reference-label comparison heatmap
@@ -29,7 +45,7 @@ To generate a report for an existing harmonized output without rerunning the
 study:
 
 ```bash
-pbmc-qc \
+ageing-qc \
   --input output/harmonization/harmonized/onek1k.test.h5ad \
   --run-report output/harmonization/provenance/onek1k.test.json \
   --output-dir output/harmonization/harmonization_qc/onek1k.test \

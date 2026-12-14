@@ -30,9 +30,11 @@ by tissue as each merge becomes available. `make run-de` maps `STUDIES` through
 the study registry to determine tissues, then uses matching pseudobulk merges
 available under `OUTDIR`. Tissue identity is checked against configured merge
 prefixes.
-Make refreshes the combined cross-tissue report after DE when at least two
-tissue merges are present. That report waits for the selected DE run to finish; model
-fits across tissues do not depend on one another.
+After `run-all` or `run-de` finishes, Make renders a trajectory report for each
+available tissue and a global report when at least two tissues are available.
+These reports wait for the selected DE run to finish; model fits across tissues
+do not depend on one another. The report step rediscovers merge inputs after
+`run-all` creates them.
 
 ```mermaid
 flowchart LR
@@ -231,7 +233,11 @@ inputs. It checks every mode, benchmark defaults and overrides, optional clocks,
 single-cell merge requirements, and preflight failures without executing tasks.
 
 `make run-all-test` exercises full mode with a fresh core run, then
-checks its scientific artifacts. The current trace must contain the required
+checks its scientific artifacts. It fits synthetic DE independently for every
+configured tissue and runs the same `ageing-trajectory-reports` command used by
+production, discovering synthetic inputs and reading tissue labels from H5AD
+metadata. The checker requires one report per configured tissue and a global
+report when multiple tissues are configured. The current trace must contain the required
 branches; selected gene requests must have matching fit/render tasks and published
 artifacts, with one model preparation per type. These checks reuse the existing
 run and do not launch additional calculations. It creates the synthetic pseudobulk once and

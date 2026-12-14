@@ -15,7 +15,7 @@ def test_manifest_records_requested_selected_and_skipped_studies(tmp_path, monke
     report.write_text("{}")
     source_input.write_bytes(b"source")
     monkeypatch.setattr(sys, "argv", [
-        "pbmc-manifest", "--config", str(config), "--artifact", str(artifact), "--report", str(report),
+        "ageing-manifest", "--config", str(config), "--artifact", str(artifact), "--report", str(report),
         "--input", str(source_input), "--input-labels", "input_data/aifi/source.h5ad",
         "--requested-studies", "aifi,terekhova23,wang25", "--studies", "aifi",
         "--skipped-studies", "terekhova23,wang25", "--pipeline-revision", "test",

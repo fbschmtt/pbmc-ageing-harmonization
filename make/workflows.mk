@@ -81,7 +81,9 @@ run-all run-analysis:
 	$(RUN_NEXTFLOW) run main.nf $(NF_COMMON_ARGS) --mode $(PIPELINE_MODE) $(PIPELINE_INPUT_ARGS) --studies "$(STUDIES)" \
 	  --top_age_gene_count "$(TOP_AGE_GENE_COUNT)" $(CELL_TYPE_FILTER_ARGS) --run_clocks "$(RUN_CLOCKS)" $(if $(strip $(RUN_BENCHMARK)),--run_benchmark "$(RUN_BENCHMARK)",) \
 	  --allow_partial_results "$(ALLOW_PARTIAL_RESULTS)" --gene_profile_output "$(GENE_PROFILE_DIR)" --age_clock_output "$(AGE_CLOCK_DIR)" $(CLOCK_WORKFLOW_ARGS) $(NF_RESUME)
-	@if [ "$@" = run-all ] && [ "$(words $(CROSS_TISSUE_PSEUDOBULK_INPUTS))" -gt 0 ]; then $(MAKE) run-trajectory-reports OUTDIR="$(OUTDIR)" STUDIES="$(STUDIES)"; fi
+	@if [ "$@" = run-all ] && [ -n "$$(python3 scripts/list_study_merge_inputs.py --outdir "$(OUTDIR)" --studies "$(STUDIES)")" ]; then \
+	  $(MAKE) run-trajectory-reports OUTDIR="$(OUTDIR)" STUDIES="$(STUDIES)"; \
+	fi
 
 run-all-test run-analysis-test: STUDIES = $(TEST_STUDIES)
 run-all-test run-analysis-test: AGE_CLOCK_METHODS = $(VERIFY_AGE_CLOCK_METHODS)
@@ -89,7 +91,7 @@ run-all-test run-analysis-test: AGE_CLOCK_ALPHAS = $(VERIFY_AGE_CLOCK_ALPHAS)
 run-all-test run-analysis-test: AGE_CLOCK_L1_RATIOS = $(VERIFY_AGE_CLOCK_L1_RATIOS)
 run-all-test run-analysis-test: AGE_CLOCK_EXTERNAL_STUDIES = synthetic_study_c
 run-all-test run-analysis-test: $(TEST_CONTAINER_PREREQS)
-run-all-test: ## Fresh composed core plus benchmark, multi-tissue synthetic DE, clocks, profiles and selected cell reports
+run-all-test: ## Fresh composed core plus benchmark, multi-tissue synthetic DE and trajectory reports, clocks, profiles and selected cell reports
 run-analysis-test: check-cell-type-analysis-prerequisites check-de-prerequisites ## Exercise the composed downstream graph using existing test merges
 run-all-test: PIPELINE_MODE = full
 run-analysis-test: PIPELINE_MODE = analysis
@@ -98,7 +100,12 @@ run-all-test run-analysis-test:
 	$(RUN_NEXTFLOW) run main.nf $(NF_COMMON_ARGS) --mode $(PIPELINE_MODE) --studies "$(STUDIES)" \
 	  --synthetic_analysis --verify_gene_profile --run_benchmark --run_clocks --clock_cell_type "$(CELL_TYPE)" \
 	  --cell_types "$(VERIFY_CELL_TYPES)" --top_age_gene_count 2 $(CLOCK_WORKFLOW_ARGS)
-	$(DOCKER_WORKSPACE) -e NUMBA_CACHE_DIR=/tmp $(PYTHON_IMAGE) python scripts/render_synthetic_trajectory_report.py --outdir "/work/$(OUTDIR)"
+	$(DOCKER_WORKSPACE) -e NUMBA_CACHE_DIR=/tmp $(PYTHON_IMAGE) ageing-trajectory-reports \
+	  --differential-expression-dir /work/$(OUTDIR)/analysis/per_type \
+	  $(SYNTHETIC_TRAJECTORY_PSEUDOBULK_ARGS) \
+	  --output-root /work/$(OUTDIR)/analysis \
+	  --config /work/config/pipeline.json --template /work/reports/trajectory_analysis_report.py --project-root /work
+	python3 scripts/render_report_index.py --outdir "$(OUTDIR)"
 	$(WORKFLOW_INVENTORY_CHECK)
 	$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python scripts/check_workflow_suite.py --outdir "$(OUTDIR)" --cell-type "$(CELL_TYPE)" --cell-types "$(VERIFY_CELL_TYPES)" --methods "$(AGE_CLOCK_METHODS)"
 
@@ -106,10 +113,12 @@ check-de-prerequisites:
 	@test -n "$(wildcard $(OUTDIR)/harmonization/merged/*_pseudobulk_merged.h5ad)" || { echo "Missing pseudobulk merges under $(OUTDIR)/harmonization/merged. Run make run[-test] first." >&2; exit 2; }
 
 run-de run-de-test render-de-reports render-de-reports-test: WORKFLOW_STAGE = differential_expression
-run-de run-de-test: $(PYTHON_CONTAINER_PREREQS) ## Fit DE and render per-type and combined reports from available tissue merges
+run-de run-de-test: $(PYTHON_CONTAINER_PREREQS) ## Fit DE and render per-type reports; run-de also renders tissue/global trajectories
 run-de run-de-test:
 	$(RUN_NEXTFLOW) run differential_expression.nf $(NF_COMMON_ARGS) --studies "$(STUDIES)" --allow_partial_results "$(ALLOW_PARTIAL_RESULTS)" $(NF_RESUME)
-	@if [ "$@" = run-de ] && [ "$(words $(CROSS_TISSUE_PSEUDOBULK_INPUTS))" -gt 0 ]; then $(MAKE) run-trajectory-reports OUTDIR="$(OUTDIR)" STUDIES="$(STUDIES)"; fi
+	@if [ "$@" = run-de ] && [ "$(words $(CROSS_TISSUE_PSEUDOBULK_INPUTS))" -gt 0 ]; then \
+	  $(MAKE) run-trajectory-reports OUTDIR="$(OUTDIR)" STUDIES="$(STUDIES)"; \
+	fi
 
 run-multi-tissue-test: ## Exercise blood and brain harmonization plus both tissue-specific DE label paths
 	$(MAKE) run-test OUTDIR="$(OUTDIR)" STUDIES="onek1k,fullard26,catching26"
@@ -121,7 +130,7 @@ run-trajectory-reports: $(PYTHON_CONTAINER_PREREQS) ## Build within-tissue repor
 	@test -d "$(OUTDIR)/analysis/per_type" || { echo "Missing per-type DE outputs under $(OUTDIR)/analysis/per_type" >&2; exit 2; }
 	@test "$(words $(CROSS_TISSUE_PSEUDOBULK_INPUTS))" -gt 0 || { echo "No pseudobulk merges found for STUDIES=$(STUDIES) under $(OUTDIR)" >&2; exit 2; }
 	@report_status=0; index_status=0; \
-	$(DOCKER_WORKSPACE) -e NUMBA_CACHE_DIR=/tmp $(PYTHON_IMAGE) pbmc-trajectory-reports \
+	$(DOCKER_WORKSPACE) -e NUMBA_CACHE_DIR=/tmp $(PYTHON_IMAGE) ageing-trajectory-reports \
 	  --differential-expression-dir /work/$(OUTDIR)/analysis/per_type \
 	  $(CROSS_TISSUE_PSEUDOBULK_ARGS) \
 	  --output-root /work/$(OUTDIR)/analysis \

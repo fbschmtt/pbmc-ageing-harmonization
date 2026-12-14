@@ -16,7 +16,7 @@ process MERGE_PSEUDOBULKS {
     script:
     def name = "${artifact_prefix}pseudobulk_merged"
     """
-    pbmc-merge --project-root . --config ${merge_config} --mode pseudobulk-merge --input ${pseudobulks} \\
+    ageing-merge --project-root . --config ${merge_config} --mode pseudobulk-merge --input ${pseudobulks} \\
       --output ${name}.h5ad --report-output ${name}.json
     """
 }

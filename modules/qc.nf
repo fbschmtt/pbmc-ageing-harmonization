@@ -27,7 +27,7 @@ process RENDER_STUDY_QC_SHARDS {
         def report_path = report_files[index].toString()
         """
         mkdir -p ${shellQuote.call("qc/${artifact}")}
-        if pbmc-qc --project-root ${project_arg} --input ${shellQuote.call(input_path)} \\
+        if ageing-qc --project-root ${project_arg} --input ${shellQuote.call(input_path)} \\
           --run-report ${shellQuote.call(report_path)} --output-dir ${shellQuote.call("qc/${artifact}")} \\
           --study ${shellQuote.call(artifact)} --template ${shellQuote.call(qc_template)}; then
           printf '%s\\tcomplete\\n' ${shellQuote.call(artifact)} >> qc_status.tsv
@@ -60,7 +60,7 @@ process RENDER_MERGE_QC {
     script:
     """
     mkdir -p merged/${tissue}
-    pbmc-merge-qc --project-root ${params.project_dir} --input ${merged_inputs} \\
+    ageing-merge-qc --project-root ${params.project_dir} --input ${merged_inputs} \\
       --run-report ${merge_reports} --output-dir merged/${tissue} --template ${qc_template} \\
       --studies-config ${studies_config}
     """

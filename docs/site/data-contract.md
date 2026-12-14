@@ -34,6 +34,13 @@ compare the manifest against the intended analysis run and document cohorts,
 source citations and licences, annotation decisions, age support and any
 omissions. Preserve the release manifest and the originating workflow outputs.
 
+The exporter reads the versioned per-tissue source index at
+`analysis/per_type/manifests/<tissue>.json` (schema version 1,
+`site_differential_expression_index`) to locate tissue-qualified cell-type
+results. The index records each cell type's ID, display label, tissue, and
+result directory; it is separate from the combined DE manifest, which records
+model results and provenance.
+
 The exporter inventories every cell type with DE metadata, including skipped
 models and reasons when supplied. If a combined DE manifest is available, each
 listed type must have metadata. Missing paired trajectory inputs, invalid

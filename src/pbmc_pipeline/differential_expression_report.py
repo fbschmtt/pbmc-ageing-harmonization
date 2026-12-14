@@ -23,6 +23,7 @@ def generate_differential_expression_report(
     metadata_path = result_dir / "run_metadata.json"
     metadata = json.loads(metadata_path.read_text()) if metadata_path.is_file() else {}
     cell_type = str(metadata.get("cell_type") or result_dir.parent.name)
+    tissue = str(metadata.get("tissue") or "tissue").replace("_", " ").title()
     return render_notebook(
         template_path=template_path, output_dir=output_dir, project_root=project_root,
         environment={
@@ -31,7 +32,7 @@ def generate_differential_expression_report(
             "DE_REPORT_CONFIG": str(config_path.resolve()),
             "DE_REPORT_ANALYSIS_DIR": str(output_dir.resolve()),
         },
-        title=f"{cell_type} pseudobulk differential expression | PBMC ageing",
+        title=f"{cell_type} pseudobulk differential expression | {tissue}",
         log_path=output_dir / "report_render.log", stream=True,
         progress_variable="DE_REPORT_PROGRESS_LOG",
     )
@@ -80,7 +81,7 @@ def main() -> None:
         if args.output_dir is None:
             parser.error("--result-dir requires --output-dir")
         if args.analysis_dir is None:
-            parser.error("--result-dir requires --analysis-dir from pbmc-de-diagnostics")
+            parser.error("--result-dir requires --analysis-dir from ageing-de-diagnostics")
         report = generate_differential_expression_report(
             result_dir=args.result_dir,
             output_dir=args.output_dir,

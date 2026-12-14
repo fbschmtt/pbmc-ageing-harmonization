@@ -392,7 +392,7 @@ def check_reports(
         missing_wgcna = [str(wgcna_dir / name) for name in required_wgcna if not (wgcna_dir / name).is_file()]
         if missing_wgcna:
             raise SystemExit(f"{report_path} is missing WGCNA artifacts: {missing_wgcna}")
-    trajectory_dir = outdir / "analysis" / "combined" / "trajectory"
+    trajectory_dir = outdir / "analysis" / tissue / "combined" / "trajectory"
     required_outputs = [
         trajectory_dir / "report.html",
         trajectory_dir / "executed.ipynb",

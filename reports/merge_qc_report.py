@@ -229,7 +229,7 @@ report_metrics = [
 ]
 display(HTML(render_report_header(
     title="Cross-Study Merge QC",
-    eyebrow="PBMC ageing · merge report",
+    eyebrow="Ageing harmonization · merge report",
     subtitle=(
         "Study coverage and technical metadata for the pseudobulk merge, "
         "with global single-cell diagnostics when available."

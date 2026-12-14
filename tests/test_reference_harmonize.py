@@ -74,7 +74,7 @@ def test_validate_only_does_not_require_a_trained_model(tmp_path, monkeypatch):
         return {'status': 'validated', 'n_cells': 2}
 
     monkeypatch.setattr(cli, 'harmonize_study', harmonize)
-    monkeypatch.setattr(sys, 'argv', ['pbmc-harmonize', '--project-root', str(root),
+    monkeypatch.setattr(sys, 'argv', ['ageing-harmonize', '--project-root', str(root),
                                     '--study', 'fullard26', '--validate-only',
                                     '--input', str(tmp_path / 'input.h5ad'),
                                     '--prepared-obs', str(tmp_path / 'prepared.csv.gz')])

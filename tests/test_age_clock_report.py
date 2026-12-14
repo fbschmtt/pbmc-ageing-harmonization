@@ -24,7 +24,7 @@ def test_root_render_refreshes_each_selected_cell_type_comparison(tmp_path, monk
 
     monkeypatch.setattr("pbmc_pipeline.age_clock_report.generate_age_clock_report", render)
     arguments = [
-        "pbmc-age-clock-report", "--report-root", str(report_root),
+        "ageing-age-clock-report", "--report-root", str(report_root),
         "--template", "reports/age_clock_report.py",
         "--comparison-template", "reports/age_clock_comparison_report.py",
     ]

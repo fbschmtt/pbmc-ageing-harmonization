@@ -13,7 +13,7 @@ process RUN_INTEGRATION_METHOD {
 
     script:
     """
-    pbmc-integration-benchmark --project-root . --config ${pipeline_config} \\
+    ageing-integration-benchmark --project-root . --config ${pipeline_config} \\
       --input ${merged_input} --log-level ${params.log_level} method \\
       --method-name ${method_name} --tissue ${tissue} --reference-model ${reference_model} \\
       --output ${tissue}/methods/method_${tissue}_${method_name}.h5ad --status-output ${tissue}/methods/method_${tissue}_${method_name}.json
@@ -50,7 +50,7 @@ process AGGREGATE_INTEGRATION_METHODS {
 
     script:
     """
-    pbmc-integration-benchmark --project-root . --config ${pipeline_config} \\
+    ageing-integration-benchmark --project-root . --config ${pipeline_config} \\
       --input ${merged_input} --log-level ${params.log_level} aggregate --tissue ${tissue} \\
       ${method_statuses ? "--method-statuses ${method_statuses.join(' ')}" : ''} \\
       ${method_artifacts ? "--method-artifacts ${method_artifacts.join(' ')}" : ''} \\
@@ -91,7 +91,7 @@ process RENDER_INTEGRATION_BENCHMARK_REPORT {
 
     script:
     """
-    pbmc-integration-benchmark-report --project-root . --input ${artifact} \\
+    ageing-integration-benchmark-report --project-root . --input ${artifact} \\
       --run-report ${run_report} --template ${report_template} --output-dir ${tissue}
     """
 

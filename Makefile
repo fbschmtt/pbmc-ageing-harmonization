@@ -5,6 +5,7 @@ STUDIES ?= all
 # production `make run` on all studies; override any test selection with
 # `STUDIES=<comma-separated-list>` when needed.
 TEST_STUDIES ?= aida25,cima,terekhova26
+VERIFY_STUDIES ?= $(TEST_STUDIES),fullard26,catching26
 NF_PROFILE ?= docker
 NXF ?= nextflow
 WORK_DIR ?= work
@@ -47,6 +48,7 @@ CELL_TYPE_INPUT ?= $(OUTDIR)/analysis/per_type/*$(CELL_TYPE_SLUG)*/split.h5ad
 CELL_TYPE_ANALYSIS_INPUT ?= $(OUTDIR)/analysis/per_type/*$(CELL_TYPE_SLUG)*/analysis
 CROSS_TISSUE_PSEUDOBULK_INPUTS ?= $(shell python3 scripts/list_study_merge_inputs.py --outdir "$(OUTDIR)" --studies "$(STUDIES)")
 CROSS_TISSUE_PSEUDOBULK_ARGS = $(foreach input,$(CROSS_TISSUE_PSEUDOBULK_INPUTS),--pseudobulk-input /work/$(input))
+SYNTHETIC_TRAJECTORY_PSEUDOBULK_ARGS = --synthetic-pseudobulk-root /work/$(OUTDIR)/analysis
 ALLOW_PARTIAL_RESULTS ?= false
 GENE_PROFILE_DIR ?= $(OUTDIR)/analysis/per_gene
 GENE_PROFILE_TEST_DIR ?= $(OUTDIR)/analysis/combined/gene_profile_synthetic

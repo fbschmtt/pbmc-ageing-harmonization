@@ -37,6 +37,6 @@ def generate_gene_profile_report(
     return render_notebook(
         template_path=template_path, output_dir=profile_dir, project_root=project_root,
         environment={"GENE_PROFILE_DIR": str(profile_dir.resolve())},
-        title=f"{summary['gene']} · {summary['cell_type']} | PBMC ageing",
+        title=f"{summary['gene']} · {summary['cell_type']} | Ageing harmonization",
         log_path=profile_dir / "report_render.log", minimum_heading_level=1,
     )

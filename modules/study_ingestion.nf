@@ -41,12 +41,12 @@ process INGEST_STUDY_SHARDS {
         def input_path = expression_files[index].toString()
         def prepared_path = prepared_files[index].toString()
         """
-        pbmc-harmonize --project-root ${project_arg} --config config/pipeline.json \\
+        ageing-harmonize --project-root ${project_arg} --config config/pipeline.json \\
           --study ${shellQuote.call(study_id)} --input ${shellQuote.call(input_path)} \\
           --prepared-obs ${shellQuote.call(prepared_path)} \\
           --output ${shellQuote.call("harmonized/${artifact}.h5ad")} \\
           --report-output ${shellQuote.call("provenance/harmonized/${artifact}.json")} ${model_arg}
-      pbmc-merge --project-root ${project_arg} --config "\$PWD/config/merge-pipeline.json" --obs-schema "\$PWD/config/obs-schema.json" \\
+      ageing-merge --project-root ${project_arg} --config "\$PWD/config/merge-pipeline.json" --obs-schema "\$PWD/config/obs-schema.json" \\
           --mode pseudobulk --input ${shellQuote.call("harmonized/${artifact}.h5ad")} \\
           --output ${shellQuote.call("pseudobulk/${artifact}.pseudobulk.h5ad")} \\
           --report-output ${shellQuote.call("provenance/pseudobulk/${artifact}.pseudobulk.json")}

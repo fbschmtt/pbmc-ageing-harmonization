@@ -20,7 +20,7 @@ def generate_integration_benchmark_report(
         output_dir=output_dir, project_root=root,
         environment={"INTEGRATION_BENCHMARK_H5AD": str(input_path.resolve()),
                      "INTEGRATION_BENCHMARK_REPORT": str(run_report.resolve())},
-        title=f"{tissue} integration benchmark | PBMC ageing",
+        title=f"{tissue} integration benchmark | Ageing harmonization",
     )
 
 

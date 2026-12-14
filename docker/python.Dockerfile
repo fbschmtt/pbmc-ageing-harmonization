@@ -8,7 +8,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /opt/pbmc-pipeline
 
-COPY pyproject.toml ./
 COPY requirements.lock ./
 # Resolve the application environment once from the reviewed lock before copying
 # source. Source-only changes then reuse this layer without selecting new wheels.
@@ -23,6 +22,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends procps \
     && rm -rf /var/lib/apt/lists/*
 
+COPY pyproject.toml ./
 COPY src ./src
 # Install the project itself without re-resolving locked dependencies.
 RUN python -m pip install --no-cache-dir --no-deps --no-build-isolation '.[qc]'
@@ -30,4 +30,4 @@ RUN python -m pip install --no-cache-dir --no-deps --no-build-isolation '.[qc]'
 COPY config ./config
 COPY aifi_models ./aifi_models
 
-CMD ["pbmc-harmonize", "--help"]
+CMD ["ageing-harmonize", "--help"]

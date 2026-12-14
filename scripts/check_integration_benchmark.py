@@ -66,7 +66,7 @@ def main() -> None:
         if report.get("status") != "ok" or not report.get("method_graphs_reused_for_celltypist_and_umap"):
             raise SystemExit(f"{tissue} benchmark does not record graph reuse")
         html = html_path.read_text()
-        if "integration benchmark | PBMC ageing" not in html:
+        if "integration benchmark | Ageing harmonization" not in html:
             raise SystemExit(f"{tissue} benchmark report has an uninformative browser title")
         if "Embedding integration" not in html or "Type calling" not in html or "scVI was not included" not in html:
             raise SystemExit(f"{tissue} benchmark report lacks required sections or method context")

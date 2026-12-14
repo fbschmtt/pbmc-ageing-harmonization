@@ -20,7 +20,7 @@ if not methods:
 
 display(HTML(render_report_header(
     title="Age-clock method comparison",
-    eyebrow="PBMC ageing · shared external validation",
+    eyebrow="Ageing harmonization · shared external validation",
     subtitle=(
         f"{manifest['cell_type']} clocks trained on identical study partitions "
         "and evaluated on the same untouched external studies."
