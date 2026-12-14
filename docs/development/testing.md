@@ -149,9 +149,12 @@ fresh core workflow. Both run downstream analyses and artifact checks.
 `make verify` runs Python, Nextflow lint, documentation and frontend checks,
 the composed workflow with blood and brain fixtures, synthetic blood and brain
 DE fanned out in one Nextflow run, tissue-specific and global trajectory reports,
-and a browser check against workflow outputs. Its `VERIFY_STUDIES` default adds
-Fullard and Catching brain fixtures to `TEST_STUDIES`; override it to select a
-different composed-run set. It does not run the separate Nextflow contract suite. Use
+and a browser check against workflow outputs. Its synthetic report check
+requires each tissue's residual-distance matrix and ranked cross-study pairs,
+and verifies that the global cross-tissue report completed. Its `VERIFY_STUDIES`
+default adds Fullard and Catching brain fixtures to `TEST_STUDIES`; override it
+to select a different composed-run set. It does not run the separate Nextflow
+contract suite. Use
 `make test-workflow` for workflow contracts, or one
 `test-workflow CHECKS=<name>` target for focused coverage. Use
 `make run-test STUDIES=fullard26,catching26` for brain-only core coverage or

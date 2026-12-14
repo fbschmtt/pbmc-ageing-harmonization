@@ -311,6 +311,36 @@ def check_results(outdir: Path) -> None:
     )
 
 
+def _check_sample_distance_outputs(trajectory_dir: Path) -> None:
+    matrix_path = trajectory_dir / "cross_cell_type_sample_distance_matrix.csv"
+    pairs_path = trajectory_dir / "cross_cell_type_nearest_cross_study_pairs.csv"
+    metadata_path = trajectory_dir / "analysis_metadata.json"
+    for path in (matrix_path, pairs_path, metadata_path):
+        if not path.is_file():
+            raise SystemExit(f"Missing synthetic sample-distance artifact: {path}")
+    metadata = json.loads(metadata_path.read_text())
+    support = metadata.get("pearson_residual_clustering", {}).get("cross_cell_type", {})
+    if support.get("sample_distance_metric") != "euclidean":
+        raise SystemExit(f"{trajectory_dir} did not record Euclidean sample distances")
+    if support.get("n_cross_study_sample_pairs", 0) <= 0:
+        raise SystemExit(f"{trajectory_dir} did not contain cross-study sample pairs")
+    distance_matrix = pd.read_csv(matrix_path, index_col="sample_key")
+    if distance_matrix.empty or distance_matrix.index.tolist() != distance_matrix.columns.tolist():
+        raise SystemExit(f"{matrix_path} has mismatched sample axes")
+    distance_values = distance_matrix.to_numpy(dtype=float)
+    if not np.allclose(distance_values, distance_values.T) or not np.allclose(
+        np.diag(distance_values), 0.0,
+    ):
+        raise SystemExit(f"{matrix_path} is not symmetric with a zero diagonal")
+    nearest_pairs = pd.read_csv(pairs_path)
+    if nearest_pairs.empty or len(nearest_pairs) > 20:
+        raise SystemExit(f"{pairs_path} does not contain up to 20 ranked pairs")
+    if (nearest_pairs["study_1"] == nearest_pairs["study_2"]).any():
+        raise SystemExit(f"{pairs_path} contains a within-study pair")
+    if not nearest_pairs["euclidean_distance"].is_monotonic_increasing:
+        raise SystemExit(f"{pairs_path} is not sorted by distance")
+
+
 def check_reports(
     outdir: Path,
     *,
@@ -410,6 +440,8 @@ def check_reports(
         trajectory_dir / "expression_atlas_intronic_contrast.csv",
         trajectory_dir / "cross_cell_type_residual_cluster_markers.csv",
         trajectory_dir / "cross_cell_type_residual_cluster_feature_composition.csv",
+        trajectory_dir / "cross_cell_type_sample_distance_matrix.csv",
+        trajectory_dir / "cross_cell_type_nearest_cross_study_pairs.csv",
     ]
     missing_outputs = [str(path) for path in required_outputs if not path.is_file()]
     if missing_outputs:
@@ -425,6 +457,7 @@ def check_reports(
             f"{obsolete_type_clusters}"
         )
     metadata = json.loads((trajectory_dir / "analysis_metadata.json").read_text())
+    _check_sample_distance_outputs(trajectory_dir)
     expression_atlas = metadata.get("expression_atlas", {})
     if expression_atlas.get("status") != "complete":
         raise SystemExit(f"Synthetic report did not produce an expression atlas: {expression_atlas}")
@@ -489,8 +522,8 @@ def check_reports(
             "Synthetic report fixture did not exercise cross-cell-type trajectory UMAP"
         )
     html = (trajectory_dir / "report.html").read_text(errors="replace").lower()
-    if "<title>blood age-de results | human tissue ageing</title>" not in html:
-        raise SystemExit("Blood age-DE report has an uninformative browser title")
+    if f"<title>{tissue} age-de results | human tissue ageing</title>" not in html:
+        raise SystemExit(f"{tissue.title()} age-DE report has an uninformative browser title")
     for phrase in (
         "cross-cell-type age trajectories", "recurrence", "each point is one gene",
         "alternative clusterings", "residual cluster method comparison",
@@ -501,9 +534,45 @@ def check_reports(
             )
     if not metadata.get("common_bins") or len(metadata.get("cell_types_in_cross_cell_type_analysis", [])) < 2:
         raise SystemExit("Synthetic report did not combine multiple cell types on shared bins")
+    cross_tissue_dir = outdir / "analysis" / "combined" / "trajectory"
+    cross_tissue_manifest_path = outdir / "analysis" / "trajectory_report_manifest.json"
+    if not cross_tissue_manifest_path.is_file():
+        raise SystemExit(f"Missing synthetic trajectory report manifest: {cross_tissue_manifest_path}")
+    report_manifest = json.loads(cross_tissue_manifest_path.read_text())
+    cross_tissue_run = next(
+        (row for row in report_manifest.get("reports", []) if row.get("scope") == "cross_tissue"),
+        None,
+    )
+    if report_manifest.get("status") != "complete" or cross_tissue_run is None or cross_tissue_run.get("status") != "complete":
+        raise SystemExit(f"Synthetic cross-tissue trajectory report did not complete: {report_manifest}")
+    per_tissue_runs = {
+        row.get("scope"): row
+        for row in report_manifest.get("reports", [])
+        if row.get("scope") != "cross_tissue"
+    }
+    for report_tissue in pipeline["tissues"]:
+        tissue_run = per_tissue_runs.get(report_tissue)
+        if tissue_run is None or tissue_run.get("status") != "complete":
+            raise SystemExit(f"Synthetic {report_tissue} trajectory report did not complete")
+        tissue_trajectory_dir = outdir / "analysis" / report_tissue / "combined" / "trajectory"
+        if not (tissue_trajectory_dir / "report.html").is_file():
+            raise SystemExit(f"Missing synthetic {report_tissue} trajectory report")
+        _check_sample_distance_outputs(tissue_trajectory_dir)
+    cross_tissue_report = cross_tissue_dir / "report.html"
+    cross_tissue_metadata_path = cross_tissue_dir / "analysis_metadata.json"
+    if not cross_tissue_report.is_file() or not cross_tissue_metadata_path.is_file():
+        raise SystemExit("Synthetic cross-tissue report is missing its report or analysis metadata")
+    cross_tissue_metadata = json.loads(cross_tissue_metadata_path.read_text())
+    if cross_tissue_metadata.get("tissue_scope") != "cross_tissue":
+        raise SystemExit("Synthetic global trajectory output is not marked cross-tissue")
+    if cross_tissue_metadata.get("pearson_residual_clustering", {}).get("status") != "not_run":
+        raise SystemExit("Cross-tissue synthetic report should not cluster unmatched residual samples")
+    cross_tissue_html = cross_tissue_report.read_text(errors="replace").lower()
+    if "cross-tissue age-de results" not in cross_tissue_html:
+        raise SystemExit("Synthetic global trajectory report is missing its cross-tissue title")
     print(
-        "Synthetic DE report check passed: per-cell-type cluster exports, cross-cell-type "
-        "trajectory clusters, UMAPs, recurrence summaries, and the expression atlas are present."
+        "Synthetic DE report check passed: residual clustering and donor-distance artifacts "
+        "are validated for each tissue, and the global cross-tissue report completed."
     )
 
 

@@ -104,6 +104,7 @@ def _prepare_metadata(
     residual_metadata_columns = [column for column in residual_metadata_columns if column in obs]
     metadata = obs[[
         "study", "study_site", "sample", "age", "sex", "n_cells", "total_counts",
+        *( ["subject"] if "subject" in obs else [] ),
         *( ["tissue"] if "tissue" in obs else [] ),
         *residual_metadata_columns,
     ]].copy()
@@ -413,7 +414,9 @@ def _fit_covariate_model(
             genes=np.asarray(genes[valid_genes].astype(str), dtype=np.str_),
         )
         residual_metadata_columns = [
-            "study", "study_site", "sample", "age", "sex", "total_counts", "log10_total_counts",
+            "study", "study_site", "sample",
+            *( ["subject"] if "subject" in metadata else [] ),
+            "age", "sex", "total_counts", "log10_total_counts",
             *( ["tissue"] if "tissue" in metadata else [] ),
             *[column for column in metadata if column not in {
                 "study", "study_site", "sample", "subject", "age", "sex", "n_cells",

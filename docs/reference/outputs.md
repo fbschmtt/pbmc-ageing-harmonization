@@ -40,7 +40,7 @@ For `--outdir <outdir>`, the normal outputs are:
 - `<outdir>/analysis/<tissue>/combined/differential_expression/*.csv` (combined DE results and manifest for non-blood tissues)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/...csv` (per-study and per-type combined covariate results)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/combined/cook_replacement_counts.csv` (per-gene sample counts flagged by Cook's distance and actually replaced in the merged adult model)
-- `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/combined/age_bin_pearson_residuals.npz` and `age_bin_pearson_residuals_samples.csv` (sample × gene residuals and sample metadata from the age-bin model)
+- `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/combined/age_bin_pearson_residuals.npz` and `age_bin_pearson_residuals_samples.csv` (sample × gene residuals and sample metadata, including subject IDs when available, from the age-bin model)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/age_model_diagnostics.csv` (sample support and raw-count inputs for the shared age-model diagnostic figure)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/reference_expression{,_per_study}.csv` and `reference_expression_metadata.json` (reference-bin CPM summaries and their rules)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/developmental/age_support_samples.csv` (all samples retained by the shared juvenile/adult age-slope model; the per-type report filters this to juvenile samples for its age-support plot)
@@ -267,6 +267,16 @@ shared by every eligible type (at least five shared bins), clusters significant
 gene-by-type trajectories, and summarizes per-gene recurrence and pattern
 agreement. Its cluster tables and means are published under
 `analysis/combined/trajectory/`.
+Each per-tissue trajectory report also writes
+`cross_cell_type_sample_distance_matrix.csv` and
+`cross_cell_type_nearest_cross_study_pairs.csv` beside its residual-clustering
+artifacts. The matrix contains Euclidean distances between matched samples in
+the concatenated cell-type Pearson residual space; the pair table ranks up to
+20 closest samples from different studies and includes their study, sample,
+and subject identifiers. These pairs flag possible donor overlap for review;
+they do not classify duplicates or apply a distance threshold. Distances are
+unscaled and depend on the tissue's available residual features, so compare
+rankings within a tissue rather than absolute distances across tissues.
 The single cell analysis report process consumes only the split and single-cell analysis
 artifacts. It has no DE manifest dependency. Each per-type DE report renders
 from its fit result as an independent task. Cell-type

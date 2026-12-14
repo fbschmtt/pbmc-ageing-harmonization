@@ -802,6 +802,8 @@ cross_residual_path = analysis_dir / "cross_cell_type_residual_clusters.csv"
 cross_residual_pc_scores_path = analysis_dir / "cross_cell_type_residual_pc_scores.csv"
 cross_residual_markers_path = analysis_dir / "cross_cell_type_residual_cluster_markers.csv"
 cross_residual_composition_path = analysis_dir / "cross_cell_type_residual_cluster_feature_composition.csv"
+sample_distance_matrix_path = analysis_dir / "cross_cell_type_sample_distance_matrix.csv"
+nearest_cross_study_pairs_path = analysis_dir / "cross_cell_type_nearest_cross_study_pairs.csv"
 if cross_residual_path.is_file() and cross_residual_support.get("n_cell_types", 0):
     cross_residual_clusters = pd.read_csv(cross_residual_path)
     included_types = cross_residual_support.get("cell_types", [])
@@ -844,6 +846,46 @@ if cross_residual_path.is_file() and cross_residual_support.get("n_cell_types", 
         f"{cross_residual_support.get('residual_leiden_min_clusters', '—')} clusters."
     )
     display(Markdown(residual_scope))
+    if sample_distance_matrix_path.is_file():
+        distances = pd.read_csv(sample_distance_matrix_path, index_col="sample_key")
+        sample_metadata_path = analysis_dir / "cross_cell_type_residual_sample_metadata.csv"
+        distance_metadata = pd.read_csv(sample_metadata_path, index_col=0).reindex(distances.index)
+        if len(distances) >= 2:
+            upper_i, upper_j = np.triu_indices(len(distances), k=1)
+            all_distances = distances.to_numpy(dtype=float)[upper_i, upper_j]
+            studies = distance_metadata["study"].astype(str).to_numpy()
+            cross_study_mask = studies[upper_i] != studies[upper_j]
+            figure, axis = plt.subplots(figsize=(7.2, 4.2))
+            bins = np.histogram_bin_edges(all_distances, bins=40)
+            axis.hist(
+                all_distances, bins=bins, color="#9aa7b4", alpha=0.7, label="All sample pairs",
+            )
+            if cross_study_mask.any():
+                axis.hist(
+                    all_distances[cross_study_mask], bins=bins, color="#ca5b45", alpha=0.8,
+                    label="Cross-study pairs",
+                )
+            axis.set_title("Euclidean distances between merged residual profiles")
+            axis.set_xlabel("Euclidean distance across concatenated Pearson residuals")
+            axis.set_ylabel("Sample pairs")
+            axis.legend(frameon=False)
+            figure.tight_layout()
+            display_collapsible_figure(
+                figure, "Donor similarity diagnostic: sample-pair distances", open_by_default=True,
+            )
+        nearest_pairs = read_optional_csv(nearest_cross_study_pairs_path)
+        display(Markdown(
+            "### Lowest cross-study sample distances\n\n"
+            "The table lists the 20 closest pairs from different studies in the concatenated "
+            "cell-type Pearson residual space. These are candidates for checking donor overlap; "
+            "similar expression profiles alone do not establish that two samples came from the "
+            "same donor. The full distance matrix is available in "
+            "[cross_cell_type_sample_distance_matrix.csv](cross_cell_type_sample_distance_matrix.csv)."
+        ))
+        if nearest_pairs.empty:
+            display(Markdown("No cross-study sample pairs were available for ranking."))
+        else:
+            display(nearest_pairs)
     display(Markdown(
         "Residual cluster sizes are encoded in the UMAP legend. Noise samples are excluded from "
         "marker contrasts, which compare each assigned cluster's "

@@ -52,7 +52,14 @@ studies, and sample counts so the actual support can be checked.
 Trajectory summaries are produced at two scopes. Each tissue gets its own
 report under `analysis/<tissue>/combined/trajectory/`; these reports summarize
 that tissue's per-type age-bin fits and cluster Pearson residuals only across
-matched samples from that tissue. A global report under
+matched samples from that tissue. The merged residual analysis also reports a
+histogram of Euclidean distances across concatenated cell-type Pearson residual
+profiles, the full sample distance matrix, and the 20 closest cross-study
+sample pairs for checking possible donor overlap. Close pairs are candidates
+for review, not confirmed duplicate donors; no distance threshold is used to
+classify duplicates. The distances are unscaled and depend on the residual
+features available in that tissue, so compare pair rankings within a tissue
+rather than absolute distances across tissues. A global report under
 `analysis/combined/trajectory/` compares tissue-qualified cell types across
 blood and brain. It reports each type's own omnibus FDR and largest age-bin
 effect without pooling tests across tissues. Global trajectory shape

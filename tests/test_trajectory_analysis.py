@@ -20,6 +20,7 @@ from pbmc_pipeline.trajectory_analysis import (
     build_developmental_adult_effect_comparison,
     cluster_sample_residuals,
     cluster_trajectory_profiles,
+    sample_residual_distance_diagnostics,
     select_residual_leiden_resolution,
     summarize_residual_cluster_markers,
     trajectory_merge_diagnostics,
@@ -29,6 +30,30 @@ ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = AgeTrajectorySettings.from_mapping(
     read_json(ROOT / "config/pipeline.json")["differential_expression"]["age_trajectory"]
 )
+
+
+def test_sample_residual_distance_diagnostics_ranks_cross_study_pairs() -> None:
+    residuals = pd.DataFrame(
+        [[0.0, 0.0], [1.0, 0.0], [1.5, 0.0], [10.0, 0.0]],
+        index=["study-a|donor-1", "study-b|donor-2", "study-b|donor-3", "study-a|donor-4"],
+    )
+    metadata = pd.DataFrame({
+        "study": ["study-a", "study-b", "study-b", "study-a"],
+        "sample": ["donor-1", "donor-2", "donor-3", "donor-4"],
+        "subject": ["subject-1", "subject-2", "subject-3", "subject-4"],
+    }, index=residuals.index)
+
+    distances, nearest = sample_residual_distance_diagnostics(
+        residuals, metadata, top_n=2,
+    )
+
+    assert distances.loc["study-a|donor-1", "study-b|donor-2"] == 1.0
+    assert np.allclose(distances.to_numpy(), distances.to_numpy().T)
+    assert np.allclose(np.diag(distances), 0.0)
+    assert nearest["euclidean_distance"].tolist() == [1.0, 1.5]
+    assert nearest.iloc[0][["study_1", "sample_1", "subject_1"]].tolist() == [
+        "study-a", "donor-1", "subject-1",
+    ]
 
 
 def test_cross_type_reader_combines_same_named_types_with_tissue_qualified_ids(tmp_path: Path) -> None:

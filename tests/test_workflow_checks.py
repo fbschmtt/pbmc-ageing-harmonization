@@ -6,6 +6,7 @@ import pytest
 
 from scripts.check_cell_type_reports import check_reports
 from scripts.check_de_publication import check_publication
+from scripts.check_synthetic_de import _check_sample_distance_outputs
 
 
 @pytest.fixture
@@ -76,3 +77,37 @@ def test_de_publication_requires_all_three_stages_to_coexist(tmp_path):
     (directory / "merged.csv").unlink()
     with pytest.raises(ValueError, match="lost required artifacts"):
         check_publication(tmp_path)
+
+
+def test_synthetic_trajectory_check_validates_distance_matrix_and_cross_study_pairs(tmp_path):
+    import pandas as pd
+
+    trajectory_dir = tmp_path / "analysis/blood/combined/trajectory"
+    trajectory_dir.mkdir(parents=True)
+    (trajectory_dir / "analysis_metadata.json").write_text(json.dumps({
+        "pearson_residual_clustering": {
+            "cross_cell_type": {
+                "sample_distance_metric": "euclidean",
+                "n_cross_study_sample_pairs": 1,
+            },
+        },
+    }))
+    pd.DataFrame(
+        [[0.0, 2.5], [2.5, 0.0]], index=["a|1", "b|1"], columns=["a|1", "b|1"],
+    ).to_csv(trajectory_dir / "cross_cell_type_sample_distance_matrix.csv", index_label="sample_key")
+    pd.DataFrame([{
+        "sample_key_1": "a|1", "study_1": "a", "sample_1": "1", "subject_1": "donor-a",
+        "sample_key_2": "b|1", "study_2": "b", "sample_2": "1", "subject_2": "donor-b",
+        "euclidean_distance": 2.5,
+    }]).to_csv(
+        trajectory_dir / "cross_cell_type_nearest_cross_study_pairs.csv", index=False,
+    )
+
+    _check_sample_distance_outputs(trajectory_dir)
+
+    matrix_path = trajectory_dir / "cross_cell_type_sample_distance_matrix.csv"
+    matrix = pd.read_csv(matrix_path, index_col="sample_key")
+    matrix.iloc[0, 1] = 9.0
+    matrix.to_csv(matrix_path, index_label="sample_key")
+    with pytest.raises(SystemExit, match="symmetric"):
+        _check_sample_distance_outputs(trajectory_dir)

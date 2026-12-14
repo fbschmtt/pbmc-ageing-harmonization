@@ -239,6 +239,7 @@ def test_test_mode_bypasses_cell_count_cutoff_but_keeps_adult_filter() -> None:
             "study": ["study_a", "study_a", "study_a"],
             "study_site": ["site_1", "site_1", "site_1"],
             "sample": ["adult_low_cells", "adult_enough_cells", "under_20"],
+            "subject": ["donor_low", "donor_enough", "donor_young"],
             "age": [35, 50, 19],
             "sex": ["female", "male", "female"],
             "n_cells": [2, 12, 2],
@@ -258,6 +259,7 @@ def test_test_mode_bypasses_cell_count_cutoff_but_keeps_adult_filter() -> None:
     test, test_counts, excluded = _prepare_metadata(obs, inclusion, test_mode=True)
 
     assert standard["sample"].tolist() == ["adult_enough_cells"]
+    assert standard["subject"].tolist() == ["donor_enough"]
     assert standard["log10_total_counts"].tolist() == [np.log10(300)]
     assert standard[["ethnicity", "technology", "batch_single_cell"]].iloc[0].tolist() == [
         "group_b", "10X5'v2", "run_2",

@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy.cluster.hierarchy import fcluster, linkage
-from scipy.spatial.distance import pdist
+from scipy.spatial.distance import pdist, squareform
 from sklearn.cluster import HDBSCAN, KMeans
 from sklearn.decomposition import PCA
 from sklearn.metrics import silhouette_score
@@ -297,6 +297,61 @@ def cluster_sample_residuals(
     return annotations.reset_index(drop=True), pc_scores.reset_index(names="sample_key"), n_components
 
 
+def sample_residual_distance_diagnostics(
+    residuals: pd.DataFrame,
+    sample_metadata: pd.DataFrame,
+    *,
+    top_n: int = 20,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return Euclidean distances across merged residual profiles and nearest cross-study pairs."""
+    if top_n < 1:
+        raise ValueError("top_n must be positive")
+    values = residuals.apply(pd.to_numeric, errors="coerce").replace([np.inf, -np.inf], np.nan)
+    values = values.dropna(axis=0, how="any")
+    metadata = sample_metadata.reindex(values.index).copy()
+    for column in ("study", "sample", "subject"):
+        if column not in metadata:
+            metadata[column] = pd.NA
+    if len(values) < 2 or values.shape[1] < 1:
+        matrix = pd.DataFrame(np.nan, index=values.index, columns=values.index)
+        return matrix, pd.DataFrame(columns=[
+            "rank", "sample_key_1", "study_1", "sample_1", "subject_1",
+            "sample_key_2", "study_2", "sample_2", "subject_2", "euclidean_distance",
+        ])
+
+    distances = squareform(pdist(values.to_numpy(dtype=float), metric="euclidean"))
+    distance_matrix = pd.DataFrame(distances, index=values.index, columns=values.index)
+    columns = [
+        "sample_key_1", "study_1", "sample_1", "subject_1",
+        "sample_key_2", "study_2", "sample_2", "subject_2", "euclidean_distance",
+    ]
+    row_indices, column_indices = np.triu_indices(len(values), k=1)
+    studies = metadata["study"].astype("string").fillna("").str.strip().to_numpy(dtype=str)
+    cross_study = (
+        (studies[row_indices] != "")
+        & (studies[column_indices] != "")
+        & (studies[row_indices] != studies[column_indices])
+    )
+    row_indices, column_indices = row_indices[cross_study], column_indices[cross_study]
+    pairs = pd.DataFrame({
+        "sample_key_1": values.index.to_numpy(dtype=str)[row_indices],
+        "study_1": studies[row_indices],
+        "sample_1": metadata["sample"].to_numpy()[row_indices],
+        "subject_1": metadata["subject"].to_numpy()[row_indices],
+        "sample_key_2": values.index.to_numpy(dtype=str)[column_indices],
+        "study_2": studies[column_indices],
+        "sample_2": metadata["sample"].to_numpy()[column_indices],
+        "subject_2": metadata["subject"].to_numpy()[column_indices],
+        "euclidean_distance": distances[row_indices, column_indices],
+    }, columns=columns)
+    if not pairs.empty:
+        pairs = pairs.sort_values(
+            ["euclidean_distance", "sample_key_1", "sample_key_2"], kind="stable"
+        ).head(top_n).reset_index(drop=True)
+        pairs.insert(0, "rank", np.arange(1, len(pairs) + 1))
+    return distance_matrix, pairs
+
+
 def residual_leiden_label_column(resolution: float) -> str:
     """Return a stable output column name for one Leiden resolution."""
     return f"residual_cluster_leiden_r{str(resolution).replace('.', '_')}"
@@ -475,6 +530,8 @@ def _read_cell_type_residuals(
     for name in (
         "cross_cell_type_pearson_residuals.npz",
         "cross_cell_type_residual_sample_metadata.csv",
+        "cross_cell_type_sample_distance_matrix.csv",
+        "cross_cell_type_nearest_cross_study_pairs.csv",
         "cross_cell_type_residual_clusters.csv",
         "cross_cell_type_residual_pc_scores.csv",
         "cross_cell_type_residual_cluster_markers.csv",
@@ -574,6 +631,25 @@ def _read_cell_type_residuals(
             matrices.append(wide)
         cross_matrix = pd.concat(matrices, axis=1)
         sample_metadata = metadata_by_type[cross_types[0]].reindex(common_samples)
+        distance_matrix, nearest_cross_study_pairs = sample_residual_distance_diagnostics(
+            cross_matrix, sample_metadata, top_n=20,
+        )
+        distance_matrix.to_csv(
+            output_dir / "cross_cell_type_sample_distance_matrix.csv",
+            index_label="sample_key",
+        )
+        nearest_cross_study_pairs.to_csv(
+            output_dir / "cross_cell_type_nearest_cross_study_pairs.csv", index=False,
+        )
+        study_counts = (
+            sample_metadata["study"].astype("string").str.strip()
+            .replace("", pd.NA).dropna().value_counts()
+        )
+        n_samples_with_study = int(study_counts.sum())
+        n_cross_study_pairs = (
+            n_samples_with_study * (n_samples_with_study - 1) // 2
+            - int((study_counts * (study_counts - 1) // 2).sum())
+        )
         np.savez_compressed(
             output_dir / "cross_cell_type_pearson_residuals.npz",
             residuals=cross_matrix.to_numpy(dtype=np.float32),
@@ -614,6 +690,12 @@ def _read_cell_type_residuals(
                 if all_samples else False
             ),
             "n_genes": cross_matrix.shape[1],
+            "sample_distance_metric": "euclidean",
+            "sample_distance_feature_space": "concatenated_cell_type_pearson_residuals",
+            "n_cross_study_sample_pairs": n_cross_study_pairs,
+            "n_nearest_cross_study_pairs_reported": len(nearest_cross_study_pairs),
+            "sample_distance_matrix": "cross_cell_type_sample_distance_matrix.csv",
+            "nearest_cross_study_pairs": "cross_cell_type_nearest_cross_study_pairs.csv",
             "n_pcs_requested": settings.residual_pca_components,
             "n_pcs_used": n_components,
             "residual_cluster_method": "Leiden on residual PC graph",
@@ -1059,6 +1141,8 @@ def analyze_age_trajectories(
         for name in (
             "cross_cell_type_pearson_residuals.npz",
             "cross_cell_type_residual_sample_metadata.csv",
+            "cross_cell_type_sample_distance_matrix.csv",
+            "cross_cell_type_nearest_cross_study_pairs.csv",
             "cross_cell_type_residual_clusters.csv",
             "cross_cell_type_residual_pc_scores.csv",
             "cross_cell_type_residual_cluster_markers.csv",
