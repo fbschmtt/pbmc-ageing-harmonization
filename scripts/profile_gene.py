@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import warnings
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -31,6 +32,81 @@ from pbmc_pipeline.pydeseq2_diagnostics import (
     fitted_means_from_final_coefficients,
 )
 from pbmc_pipeline.utils import slugify
+
+
+@dataclass(frozen=True)
+class ResidualCorrelationTables:
+    """Correlation ranking and sample residuals for one target gene."""
+
+    target_residuals: np.ndarray
+    correlations: pd.DataFrame
+    top_correlated: pd.DataFrame
+    top_correlated_residuals: pd.DataFrame
+
+
+def _summarize_residual_correlations(
+    residual_matrix: np.ndarray,
+    residual_gene_names: pd.Index,
+    target_gene: str,
+    model_metadata: pd.DataFrame,
+) -> ResidualCorrelationTables:
+    """Rank genes by Pearson-residual correlation with the target gene."""
+    target_position = residual_gene_names.get_loc(target_gene)
+    target_residuals = residual_matrix[:, target_position]
+    centered_residuals = residual_matrix - residual_matrix.mean(axis=0)
+    centered_target = target_residuals - target_residuals.mean()
+    denominators = np.sqrt(
+        np.sum(np.square(centered_target))
+        * np.sum(np.square(centered_residuals), axis=0)
+    )
+    correlations = np.full(len(residual_gene_names), np.nan, dtype=float)
+    np.divide(
+        centered_target @ centered_residuals,
+        denominators,
+        out=correlations,
+        where=denominators > 0,
+    )
+    correlations[target_position] = np.nan
+    correlation_table = pd.DataFrame({
+        "gene": residual_gene_names.astype(str),
+        "pearson_r": correlations,
+    }).dropna(subset=["pearson_r"])
+    correlation_table["absolute_pearson_r"] = correlation_table["pearson_r"].abs()
+    correlation_table = correlation_table.sort_values(
+        "absolute_pearson_r", ascending=False,
+    ).reset_index(drop=True)
+    top_positive = correlation_table.loc[correlation_table["pearson_r"] > 0].nlargest(
+        5, "pearson_r"
+    )
+    top_negative = correlation_table.loc[correlation_table["pearson_r"] < 0].nsmallest(
+        5, "pearson_r"
+    )
+    top_correlated = pd.concat([top_positive, top_negative], ignore_index=True)
+    top_correlated["correlation_direction"] = np.where(
+        top_correlated["pearson_r"] > 0, "positive", "negative"
+    )
+    top_residual_tables = []
+    for correlated in top_correlated.itertuples(index=False):
+        correlated_position = residual_gene_names.get_loc(correlated.gene)
+        sample_residuals = model_metadata.copy()
+        sample_residuals.insert(0, "pseudobulk_id", sample_residuals.index.astype(str))
+        sample_residuals["target_gene_pearson_residual"] = target_residuals
+        sample_residuals["correlated_gene"] = correlated.gene
+        sample_residuals["correlated_gene_pearson_residual"] = (
+            residual_matrix[:, correlated_position]
+        )
+        sample_residuals["pearson_r"] = correlated.pearson_r
+        top_residual_tables.append(sample_residuals)
+    top_correlated_residuals = (
+        pd.concat(top_residual_tables, ignore_index=True)
+        if top_residual_tables else pd.DataFrame()
+    )
+    return ResidualCorrelationTables(
+        target_residuals=target_residuals,
+        correlations=correlation_table,
+        top_correlated=top_correlated,
+        top_correlated_residuals=top_correlated_residuals,
+    )
 
 
 def _ols_result_table(fit, term_names: list[str]) -> pd.DataFrame:
@@ -1426,56 +1502,12 @@ def _fit_profile(
     residual_matrix = (
         counts[:, valid_residual_genes] - fitted_means[:, valid_residual_genes]
     ) / np.sqrt(all_gene_variances[:, valid_residual_genes])
-    target_residual_position = residual_gene_names.get_loc(gene)
-    target_residuals = residual_matrix[:, target_residual_position]
-    centered_residuals = residual_matrix - residual_matrix.mean(axis=0)
-    centered_target = target_residuals - target_residuals.mean()
-    denominators = np.sqrt(
-        np.sum(np.square(centered_target))
-        * np.sum(np.square(centered_residuals), axis=0)
+    residual_correlations = _summarize_residual_correlations(
+        residual_matrix, residual_gene_names, gene, model_metadata,
     )
-    correlations = np.full(len(residual_gene_names), np.nan, dtype=float)
-    np.divide(
-        centered_target @ centered_residuals,
-        denominators,
-        out=correlations,
-        where=denominators > 0,
-    )
-    correlations[target_residual_position] = np.nan
-    correlation_table = pd.DataFrame({
-        "gene": residual_gene_names.astype(str),
-        "pearson_r": correlations,
-    }).dropna(subset=["pearson_r"])
-    correlation_table["absolute_pearson_r"] = correlation_table["pearson_r"].abs()
-    correlation_table = correlation_table.sort_values(
-        "absolute_pearson_r", ascending=False,
-    ).reset_index(drop=True)
-    top_positive = correlation_table.loc[correlation_table["pearson_r"] > 0].nlargest(
-        5, "pearson_r"
-    )
-    top_negative = correlation_table.loc[correlation_table["pearson_r"] < 0].nsmallest(
-        5, "pearson_r"
-    )
-    top_correlated = pd.concat([top_positive, top_negative], ignore_index=True)
-    top_correlated["correlation_direction"] = np.where(
-        top_correlated["pearson_r"] > 0, "positive", "negative"
-    )
-    top_residual_tables = []
-    for correlated in top_correlated.itertuples(index=False):
-        correlated_position = residual_gene_names.get_loc(correlated.gene)
-        sample_residuals = model_metadata.copy()
-        sample_residuals.insert(0, "pseudobulk_id", sample_residuals.index.astype(str))
-        sample_residuals["target_gene_pearson_residual"] = target_residuals
-        sample_residuals["correlated_gene"] = correlated.gene
-        sample_residuals["correlated_gene_pearson_residual"] = (
-            residual_matrix[:, correlated_position]
-        )
-        sample_residuals["pearson_r"] = correlated.pearson_r
-        top_residual_tables.append(sample_residuals)
-    top_correlated_residuals = (
-        pd.concat(top_residual_tables, ignore_index=True)
-        if top_residual_tables else pd.DataFrame()
-    )
+    correlation_table = residual_correlations.correlations
+    top_correlated = residual_correlations.top_correlated
+    top_correlated_residuals = residual_correlations.top_correlated_residuals
     normalized = np.asarray(dds.layers["normed_counts"])
     vst_counts = np.asarray(dds.layers["vst_counts"])
     gene_samples = model_metadata.copy()

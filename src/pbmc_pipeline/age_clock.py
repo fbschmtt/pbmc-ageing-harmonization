@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from typing import TypedDict
 
 import joblib
 import numpy as np
@@ -97,6 +98,32 @@ class ClockFit:
     manifest: dict
     inclusion_counts: dict
     fitted_methods: list[dict]
+
+
+@dataclass(frozen=True)
+class CVRanking:
+    """Selected CV candidate and ordered candidate table."""
+
+    grid: pd.DataFrame
+    best_parameters: dict[str, object]
+    best_mae_years: float
+    best_row: pd.Series
+
+
+class CVFoldSummary(TypedDict):
+    held_out_study: str
+    mae_years: float
+    study: str
+    n_samples: int
+    n_model_genes: int
+    n_available_genes: int
+    n_missing_genes: int
+    fraction_available: float
+    iteration_limit_reached: bool
+    n_iterations: float | None
+    dual_gap: float | None
+    n_calibration_samples: int
+    n_evaluation_samples: int
 
 
 @dataclass(frozen=True)
@@ -925,6 +952,63 @@ def _crossfit_target_calibration_predictions(
     return pd.DataFrame(rows, columns=["sample_id", "study", "age", "predicted_age"])
 
 
+def _rank_cv_candidates(
+    cv_rows: list[dict[str, object]],
+    parameter_candidates: list[dict[str, object]],
+    training_studies: list[str],
+) -> CVRanking:
+    """Summarize candidate folds and select the lowest-MAE candidate stably."""
+    for row in cv_rows:
+        scores = [row[f"mae_{study}"] for study in training_studies]
+        row["mean_mae_years"] = float(np.mean(scores))
+        row["sd_mae_years"] = float(np.std(scores, ddof=1)) if len(scores) > 1 else 0.0
+        row["n_iteration_limit_folds"] = sum(
+            row[f"iteration_limit_reached_{study}"] for study in training_studies
+        )
+    grid = pd.DataFrame(cv_rows).sort_values(
+        ["mean_mae_years", "candidate_order"],
+        kind="stable",
+    ).reset_index(drop=True)
+    best_row = grid.iloc[0]
+    best_parameters = parameter_candidates[int(best_row["candidate_order"])]
+    return CVRanking(
+        grid=grid,
+        best_parameters=best_parameters,
+        best_mae_years=float(best_row["mean_mae_years"]),
+        best_row=best_row,
+    )
+
+
+def _summarize_cv_folds(
+    best_row: pd.Series,
+    training_studies: list[str],
+    fold_coverage: dict[str, dict],
+    fold_calibration: dict[str, list[dict]],
+    training_metadata: pd.DataFrame,
+) -> list[CVFoldSummary]:
+    """Build held-out fold summaries for the selected candidate."""
+    return [
+        {
+            "held_out_study": study,
+            "mae_years": float(best_row[f"mae_{study}"]),
+            **fold_coverage[study],
+            "iteration_limit_reached": bool(best_row[f"iteration_limit_reached_{study}"]),
+            "n_iterations": _optional_float(best_row[f"n_iterations_{study}"]),
+            "dual_gap": _optional_float(best_row[f"dual_gap_{study}"]),
+            "n_calibration_samples": (
+                fold_calibration[study][0]["n_calibration_samples"]
+                if fold_calibration[study] else 0
+            ),
+            "n_evaluation_samples": (
+                fold_calibration[study][0]["n_evaluation_samples"]
+                if fold_calibration[study]
+                else int((training_metadata["study"] == study).sum())
+            ),
+        }
+        for study in training_studies
+    ]
+
+
 def fit_age_clocks(
     input_path: Path,
     config_path: Path,
@@ -1224,39 +1308,18 @@ def fit_age_clocks(
                         diagnostics, "dual_gap"
                     )
 
-            for row in cv_rows:
-                scores = [row[f"mae_{study}"] for study in train_study_ids]
-                row["mean_mae_years"] = float(np.mean(scores))
-                row["sd_mae_years"] = float(np.std(scores, ddof=1)) if len(scores) > 1 else 0.0
-                row["n_iteration_limit_folds"] = sum(
-                    row[f"iteration_limit_reached_{study}"] for study in train_study_ids
-                )
-            cv_grid = pd.DataFrame(cv_rows).sort_values(
-                ["mean_mae_years", "candidate_order"],
-                kind="stable",
-            ).reset_index(drop=True)
-            best_row = cv_grid.iloc[0]
-            best_parameters = parameter_candidates[int(best_row["candidate_order"])]
-            cv_best_mae = float(best_row["mean_mae_years"])
-            cv_by_study = [
-                {
-                    "held_out_study": study,
-                    "mae_years": float(best_row[f"mae_{study}"]),
-                    **fold_coverage[study],
-                    "iteration_limit_reached": bool(best_row[f"iteration_limit_reached_{study}"]),
-                    "n_iterations": _optional_float(best_row[f"n_iterations_{study}"]),
-                    "dual_gap": _optional_float(best_row[f"dual_gap_{study}"]),
-                    "n_calibration_samples": (
-                        fold_calibration[study][0]["n_calibration_samples"]
-                        if fold_calibration[study] else 0
-                    ),
-                    "n_evaluation_samples": (
-                        fold_calibration[study][0]["n_evaluation_samples"]
-                        if fold_calibration[study] else int((train_meta["study"] == study).sum())
-                    ),
-                }
-                for study in train_study_ids
-            ]
+            ranking = _rank_cv_candidates(cv_rows, parameter_candidates, train_study_ids)
+            cv_grid = ranking.grid
+            best_row = ranking.best_row
+            best_parameters = ranking.best_parameters
+            cv_best_mae = ranking.best_mae_years
+            cv_by_study = _summarize_cv_folds(
+                best_row,
+                train_study_ids,
+                fold_coverage,
+                fold_calibration,
+                train_meta,
+            )
             cv_oof_frames = []
             fold_coefficient_coverage = {}
             for fold_index, (study, fold_genes, x_fit, y_fit, weights, x_valid, y_valid, held_out) in enumerate(

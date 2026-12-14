@@ -26,6 +26,42 @@ def test_study_selection_infers_tissue_merge_paths(tmp_path):
     assert study_merge_inputs(tmp_path, 'aida25') == [blood]
 
 
+def test_study_merge_selection_matches_configured_prefixes_and_available_tissues(tmp_path):
+    project = tmp_path / 'project'
+    (project / 'config').mkdir(parents=True)
+    pipeline = {
+        'studies_config': 'config/studies.json',
+        'tissues': {
+            'blood': {'merge_artifact_prefix': 'blood_'},
+            'brain': {'merge_artifact_prefix': 'custom_brain_'},
+        },
+    }
+    registry = {'studies': {
+        'fixture': {'tissue': 'blood'},
+        'fixture_brain': {'tissue': 'brain'},
+    }}
+    (project / 'config/pipeline.json').write_text(json.dumps(pipeline))
+    (project / 'config/studies.json').write_text(json.dumps(registry))
+    merged = tmp_path / 'output/harmonization/merged'
+    merged.mkdir(parents=True)
+    blood = merged / 'blood_pseudobulk_merged.h5ad'
+    brain = merged / 'custom_brain_pseudobulk_merged.h5ad'
+    blood.touch()
+    brain.touch()
+
+    assert study_merge_inputs(
+        tmp_path / 'output', 'fixture_brain,fixture', project_root=project,
+    ) == [blood, brain]
+    brain.unlink()
+    assert study_merge_inputs(
+        tmp_path / 'output', 'fixture_brain,fixture', project_root=project,
+    ) == [blood]
+    with pytest.raises(ValueError, match='Unknown studies:'):
+        study_merge_inputs(tmp_path / 'output', 'unknown', project_root=project)
+    with pytest.raises(ValueError, match='Study selection is empty'):
+        study_merge_inputs(tmp_path / 'output', ' ', project_root=project)
+
+
 def test_trace_summary_keeps_failed_tasks_visible_without_changing_successful_exit(tmp_path):
     trace = tmp_path / 'trace.tsv'
     trace.write_text('name\tstatus\texit\nfit (good)\tCOMPLETED\t0\nfit (bad)\tFAILED\t17\n')

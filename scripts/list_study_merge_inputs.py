@@ -6,12 +6,19 @@ import json
 from pathlib import Path
 
 
-def study_merge_inputs(outdir: Path, studies: str, *, artifact: str = "pseudobulk") -> list[Path]:
-    root = Path(__file__).resolve().parents[1]
+def study_merge_inputs(
+    outdir: Path,
+    studies: str,
+    *,
+    artifact: str = "pseudobulk",
+    project_root: Path | None = None,
+) -> list[Path]:
+    root = Path(project_root) if project_root is not None else Path(__file__).resolve().parents[1]
     pipeline = json.loads((root / "config/pipeline.json").read_text())
     registry = json.loads((root / pipeline["studies_config"]).read_text())
     configured = registry["studies"]
-    requested = sorted(configured) if studies.strip() == "all" else [
+    requested_text = studies.strip()
+    requested = sorted(configured) if requested_text == "all" else [
         value.strip() for value in studies.split(",") if value.strip()
     ]
     unknown = sorted(set(requested) - set(configured))

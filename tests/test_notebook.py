@@ -2,10 +2,45 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from pbmc_pipeline.notebook import render_notebook
+from pbmc_pipeline.report_monitoring import (
+    _report_cell_end,
+    _report_cell_start,
+    _report_object_summary,
+    report_phase,
+    start_report_monitoring,
+)
+
+
+def test_report_monitoring_is_reusable_and_stops_cleanly(tmp_path, monkeypatch):
+    log_path = tmp_path / "report-progress.log"
+    monkeypatch.setenv("DE_REPORT_PROGRESS_LOG", str(log_path))
+    monkeypatch.setenv("DE_REPORT_MEMORY_INTERVAL_SECONDS", "60")
+    monkeypatch.setenv("DE_REPORT_HEARTBEAT_INTERVAL_SECONDS", "30")
+    stop_event, threads = start_report_monitoring()
+    try:
+        with report_phase("unit", step=1):
+            _report_cell_start(SimpleNamespace(raw_cell="# heading\nprint('ready')"))
+            _report_cell_end(SimpleNamespace())
+    finally:
+        stop_event.set()
+        for thread in threads:
+            thread.join(timeout=2)
+
+    assert all(not thread.is_alive() for thread in threads)
+    log = log_path.read_text()
+    assert "phase_start name=unit step=1" in log
+    assert "cell_start cell_index=" in log
+    assert "cell_end cell_index=" in log
+    assert "memory_monitor_threads_started" in log
+    assert "global.report_array:ndarray:shape=3" in _report_object_summary({
+        "report_array": np.ones(3),
+    })
 
 
 def test_notebook_lifecycle_isolates_all_tool_phases_without_changing_parent_environment(tmp_path, monkeypatch):

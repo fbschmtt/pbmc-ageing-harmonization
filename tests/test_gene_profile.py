@@ -26,11 +26,43 @@ from scripts.profile_gene import (
     _fit_study_slope_profile,
     _prepare_model_for_cache,
     _resolve_cell_type_label,
+    _summarize_residual_correlations,
     main,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
 PIPELINE_PATH = ROOT / "config" / "pipeline.json"
+
+
+def test_residual_correlation_summary_preserves_rankings_and_sample_rows():
+    genes = pd.Index(["target", "positive", "negative", "constant", "partial"])
+    residuals = np.array([
+        [1.0, 2.0, 3.0, 1.0, 1.0],
+        [2.0, 4.0, 2.0, 1.0, 3.0],
+        [3.0, 6.0, 1.0, 1.0, 2.0],
+    ])
+    metadata = pd.DataFrame(
+        {"study": ["s1", "s1", "s2"]}, index=["001", "NA", "3"],
+    )
+
+    summary = _summarize_residual_correlations(
+        residuals, genes, "target", metadata,
+    )
+
+    assert summary.target_residuals.tolist() == [1.0, 2.0, 3.0]
+    assert summary.correlations["gene"].tolist() == [
+        "positive", "negative", "partial",
+    ]
+    np.testing.assert_allclose(
+        summary.correlations["pearson_r"], [1.0, -1.0, 0.5], atol=1e-12,
+    )
+    assert summary.top_correlated["correlation_direction"].tolist() == [
+        "positive", "positive", "negative",
+    ]
+    assert summary.top_correlated_residuals["pseudobulk_id"].unique().tolist() == [
+        "001", "NA", "3",
+    ]
+    assert len(summary.top_correlated_residuals) == 9
 
 
 @pytest.mark.parametrize("requested, available, expected", [

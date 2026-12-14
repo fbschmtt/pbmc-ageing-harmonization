@@ -15,6 +15,7 @@ from pbmc_pipeline.differential_expression import (
     _availability_mask,
     _center_continuous_design_columns,
     _design_with_covariates,
+    _fit_per_study_age_models,
     _maximal_per_study_covariates,
     _model_result_path,
     _prepare_developmental_metadata,
@@ -29,6 +30,55 @@ from pbmc_pipeline.differential_expression import (
 from pbmc_pipeline.differential_expression import (
     main as differential_expression_main,
 )
+
+
+def test_per_study_age_model_helper_preserves_order_and_covariate_decisions(
+    monkeypatch, tmp_path,
+):
+    metadata = pd.DataFrame({
+        "study": ["study_b", "study_b", "study_a", "study_a"],
+        "age": [50, 60, 30, 40],
+        "sex": ["female", "male", "female", "male"],
+        "log10_total_counts": [4.0, 5.0, 3.0, 4.0],
+        "bmi": [20.0, 25.0, 22.0, 27.0],
+    })
+    calls = []
+
+    def fake_run_model(**kwargs):
+        calls.append(kwargs)
+        return {"study": kwargs["study"], "covariates": kwargs["covariates"]}
+
+    monkeypatch.setattr(
+        "pbmc_pipeline.differential_expression._run_model", fake_run_model,
+    )
+    models = _fit_per_study_age_models(
+        adata=object(),
+        obs=pd.DataFrame(index=metadata.index),
+        metadata=metadata,
+        cell_type="CD14 monocyte",
+        spec={
+            "per_study_design": "~ study_site + age + sex + log10_total_counts",
+            "alpha": 0.05,
+        },
+        optional_covariates=["bmi", "cmv"],
+        selected_optional_covariates_by_study={"study_a": ["bmi"], "study_b": []},
+        optional_covariate_selection_by_study={
+            "study_a": [{"covariate": "bmi", "status": "included"}],
+        },
+        cpus=2,
+        output_dir=tmp_path,
+        test_mode=False,
+        synthetic_test_data=False,
+    )
+
+    assert [call["study"] for call in calls] == ["study_a", "study_b"]
+    assert models[0]["covariates"] == ["age", "sex", "log10_total_counts", "bmi"]
+    assert models[0]["optional_covariates"] == ["bmi"]
+    assert models[0]["optional_covariate_selection"] == [
+        {"covariate": "bmi", "status": "included"},
+    ]
+    assert models[1]["covariates"] == ["age", "sex", "log10_total_counts"]
+    assert models[1]["optional_covariates"] == []
 
 
 def test_combined_de_keeps_measured_zeros_and_preserves_study_sample_pairs(two_study_counts):

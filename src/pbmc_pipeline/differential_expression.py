@@ -996,6 +996,53 @@ def list_pseudobulk_cell_types(input_path: Path, pipeline: dict) -> list[tuple[s
         adata.file.close()
 
 
+def _fit_per_study_age_models(
+    *,
+    adata,
+    obs: pd.DataFrame,
+    metadata: pd.DataFrame,
+    cell_type: str,
+    spec: dict,
+    optional_covariates: list[str],
+    selected_optional_covariates_by_study: dict[str, list[str]],
+    optional_covariate_selection_by_study: dict[str, list[dict]],
+    cpus: int,
+    output_dir: Path,
+    test_mode: bool,
+    synthetic_test_data: bool,
+) -> list[dict]:
+    """Fit each study's maximal supported age model in stable study order."""
+    models = []
+    for study in sorted(metadata["study"].astype(str).unique()):
+        study_metadata = metadata.loc[metadata["study"].astype(str) == study].copy()
+        selected_optional = selected_optional_covariates_by_study.get(study, [])
+        covariates = _maximal_per_study_covariates(study_metadata, selected_optional)
+        model = _run_model(
+            adata=adata,
+            obs=obs,
+            metadata=study_metadata,
+            cell_type=cell_type,
+            model_name="per_study",
+            study=study,
+            design=_design_with_covariates(spec["per_study_design"], covariates),
+            covariates=covariates,
+            alpha=spec["alpha"],
+            cpus=cpus,
+            output_dir=output_dir,
+            test_mode=test_mode,
+            synthetic_test_data=synthetic_test_data,
+        )
+        model["optional_covariates"] = [
+            covariate for covariate in optional_covariates
+            if covariate in covariates
+        ]
+        model["optional_covariate_selection"] = optional_covariate_selection_by_study.get(
+            study, []
+        )
+        models.append(model)
+    return models
+
+
 def _run_cell_type_differential_expression(
     adata,
     spec: dict,
@@ -1091,35 +1138,20 @@ def _run_cell_type_differential_expression(
             f"{tissue!r} optional covariates are absent from pseudobulk metadata: "
             f"{sorted(missing_configured_covariates)}"
         )
-    for study in sorted(metadata["study"].astype(str).unique()):
-        study_metadata = metadata.loc[metadata["study"].astype(str) == study].copy()
-        selected_optional = selected_optional_covariates_by_study.get(study, [])
-        covariates = _maximal_per_study_covariates(
-            study_metadata, selected_optional,
-        )
-        model = _run_model(
-            adata=type_adata,
-            obs=type_obs,
-            metadata=study_metadata,
-            cell_type=cell_type,
-            model_name="per_study",
-            study=study,
-            design=_design_with_covariates(spec["per_study_design"], covariates),
-            covariates=covariates,
-            alpha=spec["alpha"],
-            cpus=cpus,
-            output_dir=output_dir,
-            test_mode=test_mode,
-            synthetic_test_data=synthetic_test_data,
-        )
-        model["optional_covariates"] = [
-            covariate for covariate in optional_covariates
-            if covariate in covariates
-        ]
-        model["optional_covariate_selection"] = optional_covariate_selection_by_study.get(
-            study, []
-        )
-        item["models"].append(model)
+    item["models"].extend(_fit_per_study_age_models(
+        adata=type_adata,
+        obs=type_obs,
+        metadata=metadata,
+        cell_type=cell_type,
+        spec=spec,
+        optional_covariates=optional_covariates,
+        selected_optional_covariates_by_study=selected_optional_covariates_by_study,
+        optional_covariate_selection_by_study=optional_covariate_selection_by_study,
+        cpus=cpus,
+        output_dir=output_dir,
+        test_mode=test_mode,
+        synthetic_test_data=synthetic_test_data,
+    ))
     core_covariates = [
         covariate for covariate in ("age", "sex", "log10_total_counts")
         if _has_covariate_variation(metadata, covariate)

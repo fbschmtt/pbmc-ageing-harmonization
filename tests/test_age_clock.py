@@ -24,7 +24,9 @@ from pbmc_pipeline.age_clock import (
     _gene_coverage,
     _log_cpm,
     _metadata_for_type,
+    _rank_cv_candidates,
     _sample_weights,
+    _summarize_cv_folds,
     _training_gene_intersection_diagnostics,
     _training_gene_names,
     predict_age_clock,
@@ -33,6 +35,67 @@ from pbmc_pipeline.age_clock import (
 )
 from pbmc_pipeline.age_clock_cross_type import aggregate_cross_type_clocks
 from pbmc_pipeline.age_clock_features import within_study_gene_zscore
+
+
+def test_cv_candidate_ranking_keeps_candidate_order_for_ties_and_summarizes_folds():
+    candidates = [
+        {"regression__alpha": 0.1},
+        {"regression__alpha": 1.0},
+    ]
+    rows = [
+        {
+            **candidates[0], "candidate_order": 0,
+            "mae_train_a": 3.0, "mae_train_b": 5.0,
+            "iteration_limit_reached_train_a": True,
+            "iteration_limit_reached_train_b": False,
+            "n_iterations_train_a": 100, "n_iterations_train_b": 20,
+            "dual_gap_train_a": 0.01, "dual_gap_train_b": 0.0,
+        },
+        {
+            **candidates[1], "candidate_order": 1,
+            "mae_train_a": 5.0, "mae_train_b": 3.0,
+            "iteration_limit_reached_train_a": False,
+            "iteration_limit_reached_train_b": False,
+            "n_iterations_train_a": 30, "n_iterations_train_b": 40,
+            "dual_gap_train_a": 0.0, "dual_gap_train_b": 0.0,
+        },
+    ]
+
+    ranking = _rank_cv_candidates(rows, candidates, ["train_a", "train_b"])
+
+    assert ranking.grid["candidate_order"].tolist() == [0, 1]
+    assert ranking.best_parameters == candidates[0]
+    assert ranking.best_mae_years == 4.0
+    assert ranking.grid.loc[0, "sd_mae_years"] == pytest.approx(np.sqrt(2.0))
+    assert ranking.grid.loc[0, "n_iteration_limit_folds"] == 1
+    summaries = _summarize_cv_folds(
+        ranking.best_row,
+        ["train_a", "train_b"],
+        {
+            "train_a": {
+                "study": "train_a", "n_samples": 3, "n_model_genes": 8,
+                "n_available_genes": 6, "n_missing_genes": 2,
+                "fraction_available": 0.75,
+            },
+            "train_b": {
+                "study": "train_b", "n_samples": 2, "n_model_genes": 8,
+                "n_available_genes": 8, "n_missing_genes": 0,
+                "fraction_available": 1.0,
+            },
+        },
+        {
+            "train_a": [{"n_calibration_samples": 2, "n_evaluation_samples": 1}],
+            "train_b": [],
+        },
+        pd.DataFrame({"study": ["train_a"] * 3 + ["train_b"] * 2}),
+    )
+
+    assert [row["held_out_study"] for row in summaries] == ["train_a", "train_b"]
+    assert summaries[0]["n_calibration_samples"] == 2
+    assert summaries[0]["n_evaluation_samples"] == 1
+    assert summaries[1]["n_calibration_samples"] == 0
+    assert summaries[1]["n_evaluation_samples"] == 2
+    assert summaries[1]["fraction_available"] == 1.0
 
 
 def test_cross_type_clock_mean_matches_donors_and_reports_residual_correlations(tmp_path):

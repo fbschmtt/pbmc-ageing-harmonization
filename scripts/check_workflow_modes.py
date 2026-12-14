@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shlex
@@ -43,7 +44,7 @@ def check_modes(nextflow: str) -> None:
     ]
     environment = {**os.environ, 'NXF_OFFLINE': 'true'}
 
-    def invoke(name, arguments):
+    def invoke(name, arguments, studies='fixture'):
         case = directory / name
         case.mkdir()
         command = [*shlex.split(nextflow), '-c', str(STRICT_CONFIG), '-log', str(case / 'nextflow.log'),
@@ -51,7 +52,7 @@ def check_modes(nextflow: str) -> None:
                    '-profile', 'standard', '-preview', '-ansi-log', 'false',
                    '-with-dag', str(case / 'graph.dot'), '-work-dir', str(case / 'work'),
                    '--outdir', str(project), '--project_dir', str(project),
-                   '--studies', 'fixture', *arguments]
+                   '--studies', studies, *arguments]
         result = subprocess.run(command, cwd=ROOT, env=environment, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
         (case / 'console.log').write_text(result.stdout)
@@ -82,6 +83,35 @@ def check_modes(nextflow: str) -> None:
         if result.returncode == 0 or message not in result.stdout:
             raise RuntimeError(f'{name}: expected preflight rejection {message!r}\n{result.stdout}')
         print(f'Passed mode preflight rejection: {name}', flush=True)
+
+    # Exercise selection and merge discovery with the same cases as the Python
+    # helper: configured custom prefixes, a selected tissue with no merge, and
+    # an unknown study.
+    settings = json.loads((project / 'config/pipeline.json').read_text())
+    settings['tissues']['brain']['merge_artifact_prefix'] = 'custom_brain_'
+    (project / 'config/pipeline.json').write_text(json.dumps(settings))
+    registry_path = project / settings['studies_config']
+    registry = json.loads(registry_path.read_text())
+    registry['studies']['fixture_brain'] = {
+        'input': 'input.h5ad', 'tissue': 'brain', 'annotation': {'method': 'existing'},
+    }
+    registry_path.write_text(json.dumps(registry))
+    # Blood is available and brain is selected but unavailable: analysis should
+    # continue with the available blood merge.
+    case, result = invoke('selected-unavailable-tissue', ['--mode', 'analysis'],
+                          studies='fixture,fixture_brain')
+    if result.returncode:
+        raise RuntimeError(f'selected-unavailable-tissue: expected available merge\n{result.stdout}')
+    (project / 'harmonization/merged/custom_brain_single_cell_merged.h5ad').touch()
+    (project / 'harmonization/merged/custom_brain_pseudobulk_merged.h5ad').touch()
+    case, result = invoke('custom-merge-prefix', ['--mode', 'analysis'],
+                          studies='fixture_brain')
+    if result.returncode:
+        raise RuntimeError(f'custom-merge-prefix: expected custom-prefixed merges\n{result.stdout}')
+    _, result = invoke('unknown-study', ['--mode', 'analysis'], studies='unknown')
+    if result.returncode == 0 or 'Unknown studies: [unknown]' not in result.stdout:
+        raise RuntimeError(f'unknown-study: expected selection rejection\n{result.stdout}')
+    print('Passed study selection and merge discovery parity cases', flush=True)
     case = directory / 'missing-merges'
     case.mkdir()
     command = [*shlex.split(nextflow), '-c', str(STRICT_CONFIG), '-log', str(case / 'nextflow.log'),

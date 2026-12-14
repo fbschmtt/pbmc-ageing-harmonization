@@ -12,9 +12,70 @@ from pbmc_pipeline.de_diagnostics import (
     read_table,
     validate_diagnostic_sources,
 )
+from pbmc_pipeline.de_report_plots import plot_residual_pca_and_pc_umaps
 from pbmc_pipeline.differential_expression_report import generate_differential_expression_report
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_residual_pca_plot_keeps_empty_data_messages():
+    messages = []
+    plot_residual_pca_and_pc_umaps(
+        None, pd.DataFrame(), display=messages.append, display_figure=lambda *_: None,
+    )
+    assert messages[0].data == "_Residual PCA scores are unavailable for these samples._"
+
+    messages.clear()
+    scores = pd.DataFrame({"sample_key": ["s1"], "residual_cluster": [0], "PC1": [1.0]})
+    plot_residual_pca_and_pc_umaps(
+        scores, pd.DataFrame(), display=messages.append, display_figure=lambda *_: None,
+    )
+    assert messages[0].data == "_Residual PCA scores are unavailable for these samples._"
+
+    messages.clear()
+    scores["PC2"] = 0.5
+    plot_residual_pca_and_pc_umaps(
+        scores,
+        pd.DataFrame(columns=["sample_key", "residual_cluster", "umap_1", "umap_2"]),
+        display=messages.append,
+        display_figure=lambda *_: None,
+    )
+    assert messages[0].data == "_At least two residual PCs are needed for PCA plots._"
+
+
+def test_residual_pca_plot_preserves_three_panel_order_and_caption():
+    import matplotlib.pyplot as plt
+
+    scores = pd.DataFrame({
+        "sample_key": ["s1", "s2", "s3"],
+        "residual_cluster": [0, 0, 1],
+        "PC1": [-1.0, 0.5, 1.0],
+        "PC2": [0.2, -0.5, 0.4],
+    })
+    coordinates = pd.DataFrame({
+        "sample_key": ["s1", "s2", "s3"],
+        "residual_cluster": [0, 0, 1],
+        "umap_1": [0.0, 1.0, 2.0],
+        "umap_2": [1.0, 0.0, -1.0],
+    })
+    figures = []
+
+    def capture(figure, caption):
+        figures.append((figure, caption))
+
+    plot_residual_pca_and_pc_umaps(
+        scores, coordinates, display=lambda _: None, display_figure=capture,
+    )
+
+    assert len(figures) == 1
+    figure, caption = figures[0]
+    assert [axis.get_title() for axis in figure.axes[:3]] == [
+        "Residual PCA: PC1 vs. PC2",
+        "Residual UMAP colored by PC1",
+        "Residual UMAP colored by PC2",
+    ]
+    assert caption == "Residual PCA and PC scores over UMAP"
+    plt.close(figure)
 
 
 @pytest.fixture
