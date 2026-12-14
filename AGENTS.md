@@ -5,13 +5,14 @@ See the [documentation index](docs/README.md); these rules take precedence over 
 ## Working style
 
 - Preserve existing user changes in a dirty worktree.
-- Ask before making an assumption that would materially change scientific
-  analysis, workflow behavior, or output semantics.
-- Before changing a cross-cutting identifier, output path, or metadata contract,
-  use `rg` to map its producers, consumers, tests, Make targets, and docs; update
-  the contract cohesively before running focused checks. If a check exposes an
-  unsearched caller, rescan the remaining references before making another
-  isolated fix.
+- Proceed with routine implementation, behavior-preserving refactors and fixes
+  to documented contracts. Ask before assuming a material change to sample
+  eligibility, statistical methods, interpretation, workflow or output semantics.
+- Before changing a shared identifier, CLI, path or artifact contract, use `rg`
+  to map producers, consumers, tests, Make targets and docs. Update them together
+  and preserve provenance. If a check reveals a missed caller, rescan before fixing.
+- Treat biological IDs as opaque strings across serialization and joins.
+  Test round trips with leading zeros and literal IDs such as `NA`.
 - Keep exploratory inputs, diagnostics, and reports under
   `output/experiments/<name>/` so they remain accessible in the shared workspace.
 
@@ -32,19 +33,23 @@ See the [documentation index](docs/README.md); these rules take precedence over 
 - Keep independent analysis/report failures isolated: allow siblings to finish,
   retain successful outputs, and record partial runs. Keep essential input/configuration
   and core-processing failures fatal. Verification may reject partial results after completion.
-- Preserve output contracts and provenance during refactors. When changing a CLI
-  argument or published artifact, find all invocations with `rg`, including Make,
-  Nextflow, tests, and documentation, and exercise the changed contract.
+- Compare [entry points](docs/development/orchestration.md#entry-points) when
+  changing input discovery, selection, model lookup or publication. Share helpers
+  and test both routes where standalone and composed workflows differ.
 
 ## Validation
 
+- For bugs, first reproduce the failure with a small regression test. Prefer
+  [synthetic fixtures](docs/development/testing.md#reusable-fixtures). Confirm
+  the test fails for the expected reason and passes after the fix.
 - Run the smallest tests that cover the changed behavior. Use the
   [code-to-test map](docs/development/test-map.md) to select files and contracts,
   and the [testing guide](docs/development/testing.md#choosing-validation-scope)
   to decide whether integration coverage is needed. Python changes normally use
   `make lint` and `make test-unit PYTEST_ARGS="tests/test_<area>.py"`; narrow to a
-  test node or add related files when appropriate. Documentation-only edits need
-  `make docs-check`, not scientific or frontend runs.
+  test node or add related files when appropriate. For quick iterations, use
+  [local checks](docs/development/README.md#local-development) with the same
+  `PYTEST_ARGS`. Documentation-only edits need just `make docs-check`.
 - Entry-point modes and Make routing use focused orchestration unit tests,
   `make test-workflow CHECKS=modes`, and `make docs-check`. Do not rerun calculations
   or reports unless the change also affects task inputs, dependencies, or outputs.
@@ -60,20 +65,19 @@ See the [documentation index](docs/README.md); these rules take precedence over 
 - Use synthetic DE checks for positive fitting coverage with production inclusion
   filters, and check that their artifacts reach the ordinary cell-type reports.
 - For producer/consumer wiring, publication ownership, or failure-policy changes,
-  run `make test-workflow CHECKS=failures`. Add only the affected scientific workflow
-  when changed runtime inputs/calculations need coverage beyond its stubs;
-  entry-point routing alone does not require scientific execution. For changes to
-  main-entry failure propagation or DE handoffs, also use
-  `make test-workflow CHECKS=main-failures` (stubs, no scientific fitting).
+  run `make test-workflow CHECKS=failures`. Add `main-failures` for main-entry
+  failure propagation, `main-handoffs` for DE handoffs, `main-selection` for
+  tissue selection or `main-benchmark` for benchmark routing as applicable.
+  Add scientific execution only for runtime changes the stubs cannot check.
 - Keep configuration preflight fatal and ahead of scientific fan-out, including
   conversion. For changes to validation or its gates, use focused preflight/config
   unit tests and `make test-workflow CHECKS=preflight`; use the main stub failure check
   when the dependency barrier changes.
 - For DE publication or staging changes, run `make test-workflow CHECKS=publication`
   and the focused scientific workflow when calculations or inputs also change.
-- Nextflow submission alone is not validation: confirm task `.exitcode` and
-  published deliverables. Use the artifact validators to detect ignored failures,
-  stale manifests, missing selections, and missing outputs.
+- Verify task `.exitcode`, expected selections and published outputs against
+  the current trace and manifests. Test a reused output directory when changing
+  publication or report discovery so stale files cannot mask failures.
 - For frontend changes, choose affected Vitest files with `make site-test-unit
   SITE_TEST_FILE=<path>` and, for browser behavior, a matching
   `make site-test-browser-focus SITE_BROWSER_FILTER=<journey>` or browser group.

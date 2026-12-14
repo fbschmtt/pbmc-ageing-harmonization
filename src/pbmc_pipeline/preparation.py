@@ -90,8 +90,16 @@ def read_prepared_cells(
     allow_cell_subset: bool = False,
 ) -> pd.DataFrame:
     """Read and recheck a materialized metadata table before attaching it to counts."""
-    prepared = pd.read_csv(path, index_col="cell_id")
-    prepared.index = pd.Index(prepared.index.astype(str), name="cell_id")
+    # Identifiers have already passed adapter validation. Read their literal
+    # text (including leading zeros and tokens such as "NA") before indexing.
+    identifiers = {"cell_id", "study", "sample", "subject"}
+    strings = {
+        name: "string" for name, kind in schema["required"].items()
+        if kind == "string" and name not in identifiers
+    }
+    prepared = pd.read_csv(
+        path, dtype=strings, converters={name: str for name in identifiers},
+    ).set_index("cell_id")
     return validate_prepared_cells(
         prepared,
         pd.Index(expression_ids.astype(str), name="cell_id"),

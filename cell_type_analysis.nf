@@ -5,7 +5,7 @@ include { discoverTissueMerges; tissuesForStudies; tissueFromSlug } from './modu
 
 include { CELL_TYPE_ANALYSIS } from './workflows/cell_type_analysis'
 
-include { parseCellTypeSelection; selectCellTypes; pairCellTypeInputs; tissueSlugPrefix; selectCellTypesAcrossTissues } from './modules/cell_type_selection'
+include { parseCellTypeSelection; cellTypeSpecs; selectCellTypeMerges; selectCellTypes; pairCellTypeInputs; tissueSlugPrefix; selectCellTypesAcrossTissues } from './modules/cell_type_selection'
 
 include {
     SPLIT_CELL_TYPES
@@ -21,6 +21,7 @@ workflow {
     def root = file(params.project_dir)
     def pipeline_config_file = file(root.resolve('config/pipeline.json'), checkIfExists: true)
     def pipeline = new groovy.json.JsonSlurper().parse(pipeline_config_file)
+    def tissue_spec_records = cellTypeSpecs(pipeline.tissues, selected_slugs)
     def selected_tissues = tissuesForStudies(root, pipeline, params.studies)
     def report_template = channel.value(file(root.resolve('reports/cell_type_report.py'), checkIfExists: true))
 
@@ -76,13 +77,7 @@ workflow {
         analysis_inputs = primitives
     } else {
         merged_records = discoverTissueMerges(root, params.outdir, pipeline, 'single_cell_merged.h5ad', selected_tissues)
-        if (selected_slugs) {
-            def qualified_tissues = pipeline.tissues.keySet().collect { tissue -> tissue.toString() }
-                .findAll { tissue -> selected_slugs.any { slug -> slug.startsWith("${tissue}-") } }
-            if (qualified_tissues) {
-                merged_records = merged_records.findAll { tissue, _input -> tissue in qualified_tissues }
-            }
-        }
+        merged_records = selectCellTypeMerges(merged_records, tissue_spec_records, selected_slugs)
         merged_input = channel.fromList(merged_records)
         if (!params.split_only) {
             def model_records = []
@@ -139,12 +134,7 @@ workflow {
                     tuple(current_tissue, directory.parent.name.substring(prefix.length()), directory)
                 }
             }
-            def tissue_specs = channel.fromList(merged_records.collect { current_tissue, _input ->
-                def specification = pipeline.tissues[current_tissue]
-                def prefix = tissueSlugPrefix(current_tissue)
-                def qualified = selected_slugs.collect { slug -> slug.startsWith(prefix) ? slug : "${prefix}${slug}" }
-                tuple(current_tissue, specification.cell_type_column, prefix, qualified)
-            })
+            def tissue_specs = channel.fromList(tissue_spec_records)
             CELL_TYPE_ANALYSIS(merged_input, pipeline_config, report_template, tissue_specs, models, channel.fromList(de_records))
         }
     }

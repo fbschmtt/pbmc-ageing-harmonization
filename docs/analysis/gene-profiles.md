@@ -1,6 +1,6 @@
 # Focused gene profiling
 
-[Documentation](../README.md)
+[Documentation](../README.md) · [Sample inclusion across analyses](differential-expression.md#sample-inclusion-across-analyses)
 
 `make profile-gene CELL_TYPE=<label-or-slug> GENE=<gene-id>` fits the configured
 merged DESeq2 model and a naive normalization linear model for one cell type

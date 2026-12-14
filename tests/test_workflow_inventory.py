@@ -9,6 +9,7 @@ import pytest
 from scripts.check_workflow_inventory import (
     ANALYSIS_PROCESSES,
     CORE_PROCESSES,
+    check_benchmarks,
     check_cell_type_selections,
     check_gene_profiles,
     require_branches,
@@ -41,6 +42,36 @@ def test_complete_run_cannot_hide_a_disconnected_branch(process):
 def test_analysis_mode_must_not_rebuild_core():
     with pytest.raises(ValueError, match='unexpectedly executed core'):
         require_branches(workflow_summary(), 'analysis')
+
+
+def test_benchmark_inventory_requires_current_tasks_and_matching_publication(tmp_path):
+    settings = {'tissues': {'blood': {}, 'brain': {}}, 'methods': [{'name': 'pca'}]}
+    tasks = []
+    for tissue in settings['tissues']:
+        work = tmp_path / 'work'
+        published = tmp_path / 'harmonization/integration_benchmark'
+        tasks.extend([
+            {'name': f'RUN_INTEGRATION_METHOD ({tissue} integration method pca)'},
+            {'name': f'AGGREGATE_INTEGRATION_METHODS (aggregate {tissue} integration benchmark methods)',
+             'workdir': str(work)},
+            {'name': f'RENDER_INTEGRATION_BENCHMARK_REPORT ({tissue} integration benchmark report)',
+             'workdir': str(work)},
+        ])
+        for root in (work, published):
+            (root / tissue).mkdir(parents=True)
+            (root / tissue / 'integration_benchmark.json').write_text(json.dumps({
+                'status': 'ok', 'tissue': tissue, 'methods': [{'name': 'pca'}],
+            }))
+            (root / tissue / 'report.html').write_text('current')
+    tissues = {'brain', 'blood'}
+    check_benchmarks(tasks, tmp_path, settings, tissues)
+    with pytest.raises(ValueError, match='missing=.*brain integration method'):
+        check_benchmarks(tasks[:3], tmp_path, settings, tissues)
+    with pytest.raises(ValueError, match='Missing current benchmark summary or report task for brain'):
+        check_benchmarks(tasks[:-1], tmp_path, settings, tissues)
+    (published / 'brain/report.html').write_text('old')
+    with pytest.raises(ValueError, match='differs from current task'):
+        check_benchmarks(tasks, tmp_path, settings, tissues)
 
 
 def test_cell_type_inventory_checks_tissue_qualified_selection_across_tissues(tmp_path):

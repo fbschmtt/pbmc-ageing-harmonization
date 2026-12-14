@@ -141,11 +141,8 @@ def render_report_index(
         (path, _read_json(path)) for path in cell_type_manifests if path.is_file()
     ]
     cell_type_manifest_exists = bool(cell_type_documents)
-    failed_cell_types = [
-        record
-        for _path, document in cell_type_documents
-        for record in document.get("failed_cell_types", [])
-    ]
+    failed_cell_types = []
+    failed_single_cell = set()
     per_type_entries: dict[str, dict[str, str]] = {}
 
     def add_per_type_entry(slug: str, label: str | None, tissue: str) -> None:
@@ -160,6 +157,10 @@ def render_report_index(
             manifest_tissue = str(
                 document.get("tissue") or manifest_path.stem.removeprefix("cell_type_manifest_")
             )
+            for failed in document.get("failed_cell_types", []):
+                if isinstance(failed, dict):
+                    failed_cell_types.append(failed)
+                    failed_single_cell.add((manifest_tissue, failed.get("slug")))
             for record in document.get("cell_types", []):
                 if isinstance(record, dict) and record.get("slug"):
                     add_per_type_entry(
@@ -197,7 +198,8 @@ def render_report_index(
     for report in per_type_root.glob("*/analysis/report.html"):
         slug = report.parent.parent.name
         tissue = tissue_for_slug(slug)
-        add_per_type_entry(slug, None, tissue)
+        if (tissue, slug) not in failed_single_cell:
+            add_per_type_entry(slug, None, tissue)
     if not cell_type_manifest_exists:
         for manifest_path in per_type_root.glob("*/ageing_clock/age_clock.json"):
             slug = manifest_path.parent.parent.name
@@ -295,6 +297,8 @@ def render_report_index(
         for slug in slugs:
             entry = per_type_entries[slug]
             residual_report = per_type_root / slug / "analysis" / "report.html"
+            # DE or clock entries can keep this row visible after a failed rerun.
+            has_single_cell = (entry["tissue"], slug) not in failed_single_cell and residual_report.is_file()
             de_report = per_type_root / slug / "differential_expression" / "report.html"
             clock_root = per_type_root / slug / "ageing_clock"
             clock_manifest = _read_json(clock_root / "age_clock.json")
@@ -311,9 +315,7 @@ def render_report_index(
             if clock_comparison.is_file():
                 clock_links.append(link(clock_comparison, "Comparison"))
             clock_links.extend(clock_method_reports)
-            report = next(
-                (path for path in (residual_report, de_report) if path.is_file()), None
-            )
+            report = residual_report if has_single_cell else (de_report if de_report.is_file() else None)
             cell_type = str(
                 entry.get("label")
                 or clock_manifest.get("cell_type")
@@ -322,7 +324,7 @@ def render_report_index(
             row = (
                 "<tr>"
                 f"<th scope=\"row\">{escape(cell_type)}</th>"
-                f"<td>{link(residual_report, 'Single-cell') if residual_report.is_file() else '—'}</td>"
+                f"<td>{link(residual_report, 'Single-cell') if has_single_cell else '—'}</td>"
                 f"<td>{link(de_report, 'DE & abundance') if de_report.is_file() else '—'}</td>"
                 f"<td>{' · '.join(clock_links) if clock_links else '—'}</td>"
                 f"<td><code>{escape(slug)}</code></td>"

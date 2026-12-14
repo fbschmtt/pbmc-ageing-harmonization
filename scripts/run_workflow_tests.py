@@ -9,10 +9,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+if __package__:
+    from scripts.workflow_test_support import MAIN_GROUPS, ROOT
+else:
+    from workflow_test_support import MAIN_GROUPS, ROOT
+
 CHECK_NAMES = (
     'publication', 'selection', 'tissues', 'benchmark', 'modes', 'preflight',
-    'failures', 'main-failures', 'resume', 'shards',
+    'failures', *MAIN_GROUPS, 'resume', 'shards',
 )
 
 
@@ -78,9 +82,9 @@ def run_checks(names: list[str], nextflow: str) -> None:
         elif name == 'failures':
             _run([sys.executable, '-m', 'scripts.check_workflow_failures',
                   '--nextflow', nextflow], env=test_env)
-        elif name == 'main-failures':
+        elif name in MAIN_GROUPS:
             _run([sys.executable, '-m', 'scripts.check_main_workflow_failures',
-                  '--nextflow', nextflow], env=test_env)
+                  '--nextflow', nextflow, '--group', name], env=test_env)
         elif name == 'resume':
             _run([sys.executable, '-m', 'scripts.check_workflow_resume',
                   '--nextflow', nextflow], env=test_env)

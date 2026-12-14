@@ -10,9 +10,9 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from scripts.check_workflow_inventory import task_identity
-from scripts.check_workflow_modes import ROOT, prepare_project
 from scripts.run_workflow import run_workflow
 from scripts.workflow_test_output import expected_failure_test
+from scripts.workflow_test_support import ROOT, prepare_project, stage_merges
 
 
 def check_preflight(nextflow: str) -> None:
@@ -35,10 +35,7 @@ def check_preflight(nextflow: str) -> None:
             if case in {'invalid-analysis', 'invalid-clock'}:
                 # Analysis-mode input discovery is synchronous during graph
                 # construction, so provide inert merge paths to reach config preflight.
-                merged = outdir / 'harmonization' / 'merged'
-                merged.mkdir(parents=True, exist_ok=True)
-                (merged / 'blood_single_cell_merged.h5ad').write_text('preflight-only placeholder')
-                (merged / 'blood_pseudobulk_merged.h5ad').write_text('preflight-only placeholder')
+                stage_merges(outdir)
             if case == 'invalid-analysis':
                 document = json.loads(original)
                 document['differential_expression']['alpha'] = 0

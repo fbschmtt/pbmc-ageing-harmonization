@@ -8,33 +8,26 @@ tasks, task caching, and publication. Python modules own the calculations.
 
 ## Entry points
 
-`main.nf` is the shared entry point. It selects named workflows under
-`workflows/` through `--mode`:
+[main.nf](../../main.nf) composes the workflows. `make run` selects
+`--mode harmonization` for study preparation, QC and pseudobulk merges.
+`make run-all` and `make run-analysis` select `full` and `analysis` respectively.
+`MERGE_SINGLE_CELL` controls the optional single-cell merge in harmonization mode.
 
-| Mode | Make target | Stages |
-|---|---|---|
-| `harmonization` | `make run` | Study preparation, harmonization, pseudobulk/optional single-cell merges, QC and provenance. |
-| `analysis` | `make run-analysis` | DE/diagnostics, top-gene profiles and cell-type analysis/reports from existing merges. |
-| `full` (default) | `make run-all` | Harmonization, downstream analyses and integration benchmarking. |
+| Decision | Full · `make run-all` | Analysis · `make run-analysis` | Focused targets |
+|---|---|---|---|
+| [Study selection and merges](../../modules/tissue_inputs.nf) | [Core](../../workflows/core.nf) ingests selected studies and produces both merges per tissue | Reads existing merges under `OUTDIR` | Downstream targets reuse published inputs |
+| [Cell types](../../modules/cell_type_selection.nf) | `CELL_TYPES` limits single-cell analysis and its manifests | Same as full | [Cell-type entry](../../cell_type_analysis.nf) also accepts existing splits or split/analysis pairs |
+| [DE input for cell reports](../../workflows/cell_type_analysis.nf) | Matching current fit, even if its DE report fails | Same as full | `make run-cell-type-analysis` looks for matching published DE |
+| [Integration benchmark](../../integration_benchmark.nf) | On by default, uses current trained references | Opt in with `RUN_BENCHMARK=true`, uses published references | `make run-integration-benchmark` uses published references |
+| [Age clocks](../../workflows/age_clocks.nf) | Opt in with `RUN_CLOCKS=true` | Same as full | `make run-age-clocks` uses the blood merge |
+| [Trajectory reports](../../make/workflows.mk) | Make renders after DE | Use `make run-trajectory-reports` separately | `make run-de` also renders after fitting |
+| [Task reuse](#sequential-clocks-and-resuming) | Production resumes | Production resumes | Check `NF_RESUME` in the recipe. Test runs are fresh. |
 
-Analysis mode discovers the configured single-cell and pseudobulk merge files
-under `OUTDIR`; it does not rebuild core processing. Full mode always creates the single-cell
-merge required by its downstream branches, even when the optional merge is
-disabled in configuration. Harmonization mode retains the existing merge setting.
-For downstream targets, `STUDIES` determines which tissues to discover; there is
-no separate tissue selector. Unknown modes and missing analysis inputs fail
-before task submission.
-
-In full mode, DE receives the pseudobulk merge channel from core and fans out
-by tissue as each merge becomes available. `make run-de` maps `STUDIES` through
-the study registry to determine tissues, then uses matching pseudobulk merges
-available under `OUTDIR`. Tissue identity is checked against configured merge
-prefixes.
-After `run-all` or `run-de` finishes, Make renders a trajectory report for each
-available tissue and a global report when at least two tissues are available.
-These reports wait for the selected DE run to finish; model fits across tissues
-do not depend on one another. The report step rediscovers merge inputs after
-`run-all` creates them.
+For existing merges, `STUDIES` selects **tissues** through the registry.
+It cannot remove other studies already in a tissue merge. `CELL_TYPES` leaves
+DE and benchmark selection unchanged. Each tissue can start DE as its merge
+arrives. The later trajectory step rediscovers merges and adds a global report
+when at least two tissues are available.
 
 ```mermaid
 flowchart LR
@@ -65,28 +58,10 @@ requests are separate: the `differential_expression` profile requests one CPU
 for each DE fit and passes that value to PyDESeq2. Processes without an explicit
 CPU request use the resolved Nextflow/executor defaults.
 
-Full mode includes integration benchmarking by default. Its methods run one at
-a time under the per-process cap; other analysis branches can still run
-concurrently. This does not impose a RAM limit or reserve the whole host for
-benchmarking. For constrained production runs, explicitly skip it and run the
-focused benchmark later:
-
-```bash
-make run-all RUN_BENCHMARK=false
-make run-integration-benchmark
-```
-
-Analysis mode skips benchmarking by default; enable it with
-`RUN_BENCHMARK=true`. Age clocks remain opt-in in either downstream mode with
-`RUN_CLOCKS=true`. Harmonization mode invokes neither branch.
-The corresponding Nextflow switches are `--run_benchmark true|false` and
-`--run_clocks true|false`.
-
-The standalone `.nf` entry scripts use these same named workflows. They accept
-existing inputs for focused work; targeted report commands never acquire an
-implicit prerequisite on the core workflow. Production runs are resumable;
-test aliases run fresh. Production/test Make targets share recipes and derive
-input and output paths from `OUTDIR`, unless an input path is explicitly supplied.
+On a constrained host, use `make run-all RUN_BENCHMARK=false` and run the
+focused benchmark later. For a brain benchmark from existing merges, keep
+`<outdir>/harmonization/reference/brain.pkl`. Missing required models are fatal.
+Direct Nextflow switches are `--run_benchmark true|false` and `--run_clocks true|false`.
 
 ## Configuration preflight
 
@@ -99,13 +74,8 @@ method IDs, search grids, worker counts, external-study IDs and calibration opti
 before fitting. Top-gene counts must be positive integers before dispatch. Eligibility that depends on actual samples is still assessed by
 the scientific task.
 
-A preflight failure is fatal. Independent scientific/report task failures retain
-the existing partial-run policy after validation succeeds. Preflight itself neither rebuilds core nor refits scientific inputs. Focused
-report commands continue to reuse prepared artifacts when they remain valid.
-`make test-workflow CHECKS=preflight` uses the locked `.venv` and real validators to test
-valid configuration, invalid analysis/clock settings and malformed core registries
-without fitting or notebook execution. CI's unit and main-workflow stub tests cover
-the validation rules and fatal dependency barrier separately.
+Preflight errors are fatal. The [preflight check](testing.md#workflow-contract-checks)
+exercises the real validators without fitting models or running notebooks.
 
 ## Dependencies and caching
 
@@ -159,96 +129,18 @@ An analysis run with ignored task failures exits successfully and records
 `partial`. Verification checks require `complete` and fail after the workflow
 has finished; old published artifacts cannot make a partial current run pass.
 
-The runner prints failed task names, exit codes, error messages and log paths
-after completion. It also lists failed DE models from current per-type metadata
-and the collector manifest, including their cell type, target covariate, sample
-count and fitting error. This exposes model failures inside otherwise successful
-tasks. Summaries retain these details in the additive `task_diagnostics` and
-`analysis_failures` fields, with bounded task-log excerpts.
-
-Inspect the latest saved run without executing tasks or modifying outputs:
-
-```bash
-make workflow-failures OUTDIR=output
-```
-
-For an older run, pass its archived summary:
-
-```bash
-python3 -m scripts.show_workflow_failures --summary output/provenance/workflows/<run>/summary.json
-```
-
-Older summaries without saved diagnostics can still be inspected while their
-work directories exist. Console output lists up to ten failed tasks and models;
-new JSON summaries retain the full diagnostic lists. Nextflow also supports inspecting its execution
-history directly, using the run name or session ID from the relevant invocation:
-
-```bash
-nextflow log
-nextflow log <run-name> -f name,status,exit,workdir -F 'status == "FAILED" || status == "ABORTED"'
-```
-
-The [Nextflow log reference](https://docs.seqera.io/nextflow/reference/cli/log/)
-also documents the `stderr` field. In a task's work directory, `.command.err`
-contains standard error, `.command.out` standard output and `.command.sh` the
-executed task script. Nextflow sees task exits; the repository's model summary
-adds scientific failures caught and recorded inside a task.
-
-To publish successful DE results and continue combined reporting after an
-individual fit fails, opt into partial collection:
-
-```bash
-make run-all ALLOW_PARTIAL_RESULTS=true
-```
-
-The failed fit remains marked `failed`, and the DE and workflow summaries remain
-`partial`. No model design, inclusion filter or numerical fitting rule changes.
-The default remains strict; verification rejects partial results. A run with no
-completed DE models still fails collection even when partial results are allowed.
-
-`make test-workflow CHECKS=failures` injects fitting failures, rendering failures, and
-an all-failed cell-type branch into the production process definitions. It
-asserts continued sibling work, retained scientific artifacts, and partial
-summaries. `make test-workflow CHECKS=main-failures` additionally invokes the actual
-`main.nf` entry point with one failed DE fit, DE report, or benchmark method per
-case. It checks that unrelated branches finish, cell reports consume current DE
-fits despite failed DE rendering, and queued benchmark methods continue after
-the first failure. CI runs these checks without scientific inputs or Docker.
-
-Failure-injection cases announce `[EXPECTED FAILURE TEST]` and describe the
-deliberate failure before starting. Their raw Nextflow output and detailed
-failure summaries are saved to the case's printed `console.log` path. A
-`[PASS]` line appears only after the harness checks the expected task exits,
-failure isolation and required outputs. An unexpected result prints `[FAIL]`,
-shows the diagnostic log tail and fails the check. Invalid-configuration cases
-use the same labels and verify that validation blocks scientific tasks.
-These labels describe test expectations; saved workflow states and exit codes
-retain their actual failed or partial values. Production error reporting is
-unchanged.
+Use [troubleshooting](troubleshooting.md) to inspect current or archived
+runs, including DE model errors inside successful tasks. See
+[DE model status and partial collection](../analysis/differential-expression.md#model-status-and-partial-results)
+for `ALLOW_PARTIAL_RESULTS` and [workflow checks](testing.md#workflow-contract-checks)
+for targeted failure injection.
 
 ## Integration tests and finalization
 
-`make test-workflow CHECKS=modes` previews the production entry point with placeholder
-inputs. It checks every mode, benchmark defaults and overrides, optional clocks,
-single-cell merge requirements, and preflight failures without executing tasks.
-
-`make run-all-test` exercises full mode with a fresh core run, then
-checks its scientific artifacts. It fits synthetic DE independently for every
-configured tissue and runs the same `ageing-trajectory-reports` command used by
-production, discovering synthetic inputs and reading tissue labels from H5AD
-metadata. The checker requires one report per configured tissue and a global
-report when multiple tissues are configured. The current trace must contain the required
-branches; selected gene requests must have matching fit/render tasks and published
-artifacts, with one model preparation per type. These checks reuse the existing
-run and do not launch additional calculations. It creates the synthetic pseudobulk once and
-shares it across DE, clocks, top-gene profiles, and an additional planted-gene
-profile. The benchmark and three cell-type reports use the real test merge.
-
-`make run-analysis-test` uses analysis mode with benchmarking and clocks enabled
-to run that same downstream graph against existing test
-merges. Use it while changing orchestration without rebuilding the core.
-`VERIFY_CELL_TYPES` selects its cell types; the verification clock defaults to
-`elastic_net` with the small configured search grid.
+[Composed tests](testing.md#running-and-verification) run the downstream graph
+with synthetic DE inputs and real fixture merges for single-cell reports and
+benchmarks. `VERIFY_CELL_TYPES` selects reports. The clock check defaults to
+`elastic_net` with a small search grid.
 
 The shared runner refreshes the workspace report index once after Nextflow
 finishes, including partial and failed runs. This is deliberately an uncached

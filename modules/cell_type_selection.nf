@@ -17,6 +17,26 @@ def namespaceCellTypeSelection(tissue, selected) {
     return selected.collect { slug -> slug.startsWith(prefix) ? slug : "${prefix}${slug}" }
 }
 
+// Keep tissue-qualified requests local to their tissue. Unqualified slugs
+// retain the existing per-tissue expansion.
+def cellTypeSpecs(tissues, selected) {
+    def prefixes = tissues.keySet().collect { tissue -> tissueSlugPrefix(tissue) }
+    tissues.collect { tissue, specification ->
+        def prefix = tissueSlugPrefix(tissue)
+        def local = selected.findAll { slug ->
+            slug.startsWith(prefix) || !prefixes.any { other -> slug.startsWith(other) }
+        }
+        tuple(tissue, specification.cell_type_column, prefix, namespaceCellTypeSelection(tissue, local))
+    }.findAll { record -> !selected || record[3] }
+}
+
+def selectCellTypeMerges(merges, specs, selected) {
+    def tissues = specs.collect { record -> record[0] }
+    def matching = merges.findAll { tissue, _input -> tissue in tissues }
+    if (!matching) error "No single-cell merges for requested cell types: ${selected}"
+    matching
+}
+
 def selectCellTypesAcrossTissues(entries, selected) {
     if (!selected) return [entries: entries]
     def chosen = entries.findAll { entry -> selected.any { requested ->

@@ -2,23 +2,12 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 import pytest
-from scipy import sparse
 
 from pbmc_pipeline.reference_expression import reference_expression
 
 
-def test_reference_expression_balances_studies_and_excludes_unavailable_genes():
-    obs = pd.DataFrame({
-        "study": ["a", "a", "b", "b", "a"],
-        "sample": ["1", "2", "3", "4", "5"],
-        "age": [20, 29, 25, 30, 22],
-        "n_cells": [10, 12, 20, 20, 2],
-        "total_counts": [100, 100, 100, 100, 100],
-        "sex": ["female", "not_provided", "male", "male", "male"],
-    }, index=["x1", "x2", "x3", "x4", "x5"])
-    var = pd.DataFrame({"available_in_a": [True, True], "available_in_b": [True, False]}, index=["G", "H"])
-    counts = sparse.csr_matrix([[10, 90], [0, 100], [40, 0], [90, 10], [80, 20]])
-    adata = ad.AnnData(counts, obs=obs, var=var)
+def test_reference_expression_balances_studies_and_excludes_unavailable_genes(two_study_counts):
+    adata = two_study_counts
     spec = {"age_trajectory": {"reference_bin_start_age": 20, "bin_width_years": 10},
             "sample_inclusion": {"minimum_cells_per_pseudobulk_inclusive": 10, "minimum_age_years_inclusive": 20}}
     per_study, combined = reference_expression(adata, spec, cell_type="T")

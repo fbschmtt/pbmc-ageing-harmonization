@@ -182,6 +182,31 @@ def check_cell_type_selections(
             raise ValueError(f'{process} selection differs: expected={sorted(expected)}, actual={sorted(actual)}')
 
 
+def check_benchmarks(tasks: list[dict], outdir: Path, settings: dict, tissues: set[str]) -> None:
+    """Verify every eligible tissue independently of the cell-report selection."""
+    eligible = tissues.intersection(settings['tissues'])
+    methods = {method['name'] for method in settings['methods']}
+    expected = {f'{tissue} integration method {method}' for tissue in eligible for method in methods}
+    actual = set(task_index(tasks, 'RUN_INTEGRATION_METHOD'))
+    if actual != expected:
+        raise ValueError(f'Benchmark tasks differ: missing={sorted(expected-actual)}, extra={sorted(actual-expected)}')
+    root = outdir / 'harmonization/integration_benchmark'
+    aggregates = task_index(tasks, 'AGGREGATE_INTEGRATION_METHODS')
+    reports = task_index(tasks, 'RENDER_INTEGRATION_BENCHMARK_REPORT')
+    for tissue in eligible:
+        summary = aggregates.get(f'aggregate {tissue} integration benchmark methods')
+        report = reports.get(f'{tissue} integration benchmark report')
+        if not summary or not report:
+            raise ValueError(f'Missing current benchmark summary or report task for {tissue}')
+        for task, filename in [(summary, 'integration_benchmark.json'), (report, 'report.html')]:
+            _same_file(Path(task['workdir']) / tissue / filename, root / tissue / filename)
+        document = json.loads((root / tissue / 'integration_benchmark.json').read_text())
+        if (document.get('tissue') != tissue or document.get('status') not in {'ok', 'complete'}
+                or document.get('failed_methods')
+                or sorted(row['name'] for row in document.get('methods', [])) != sorted(methods)):
+            raise ValueError(f'Incomplete benchmark summary for {tissue}')
+
+
 def check_inventory(outdir: Path, *, mode: str, cell_types: str, clock_cell_type: str,
                     config_path: Path = Path('config/pipeline.json'), studies: str = 'all') -> None:
     summary = json.loads((outdir / 'workflow_summary.json').read_text())
@@ -207,33 +232,24 @@ def check_inventory(outdir: Path, *, mode: str, cell_types: str, clock_cell_type
     }
     if unknown_prefixes:
         raise ValueError(f'Cell-type selections require configured tissue prefixes: {sorted(unknown_prefixes)}')
-    expected_tissues = None
-    core_tissues = None
     if mode == 'full':
         run_manifest = json.loads((outdir / 'run_manifest.json').read_text())
-        core_tissues = {
+        available = {
             str(record['tissue']) for record in run_manifest.get('study_shards', [])
             if record.get('tissue') is not None
         }
-    selected_tissues = {
-        tissue for tissue in configured_tissues
-        if any(slug.startswith(f'{tissue}-') for slug in selected)
-    }
-    if mode == 'analysis':
-        merged_root = outdir / 'harmonization' / 'merged'
-        inferred = set()
-        for tissue, specification in pipeline['tissues'].items():
-            prefix = specification.get('merge_artifact_prefix', f'{tissue}_')
-            if ((merged_root / f'{prefix}single_cell_merged.h5ad').is_file()
-                    and (merged_root / f'{prefix}pseudobulk_merged.h5ad').is_file()):
-                inferred.add(tissue)
-        expected_tissues = inferred & study_tissues
-    elif selected:
-        expected_tissues = selected_tissues if core_tissues is None else selected_tissues & core_tissues
-    elif core_tissues is not None:
-        expected_tissues = core_tissues
     else:
-        expected_tissues = configured_tissues
+        merged_root = outdir / 'harmonization' / 'merged'
+        available = set()
+        for tissue in study_tissues:
+            prefix = pipeline['tissues'][tissue].get('merge_artifact_prefix', f'{tissue}_')
+            if (merged_root / f'{prefix}single_cell_merged.h5ad').is_file():
+                available.add(tissue)
+    check_benchmarks(tasks, outdir, pipeline['integration_benchmark'], available)
+    expected_tissues = {
+        tissue for tissue in available
+        if not selected or any(slug.startswith(f'{tissue}-') for slug in selected)
+    }
     check_cell_type_selections(
         tasks, selected,
         expected_tissues=expected_tissues,

@@ -1,6 +1,6 @@
 # Age clocks
 
-[Documentation](../README.md)
+[Documentation](../README.md) · [Sample inclusion across analyses](differential-expression.md#sample-inclusion-across-analyses)
 
 `make run-age-clock` fits sample-weighted, study-balanced, within-sample rank, within-study
 gene z-score, age-aware study-offset, and age-and-sex-aware study-offset elastic-net clocks

@@ -319,3 +319,27 @@ def test_prepared_metadata_allows_declared_cell_subset(tmp_path):
     )
 
     assert prepared.index.tolist() == ["cell_a"]
+
+
+def test_prepared_ids_survive_csv_round_trip(tmp_path, literal_ids):
+    donors = literal_ids
+    source = ad.AnnData(X=np.ones((3, 1)), obs=pd.DataFrame({
+        "cell_type": "T cell", "donor_id": donors, "age": 54, "sex": "Female",
+        "pool_number": 1, "assay": "10x 3' v2",
+    }, index=["001", "1", "002"]))
+    expression = tmp_path / "source.h5ad"
+    source.write_h5ad(expression)
+    path = tmp_path / "prepared.csv.gz"
+    prepare_study(ROOT, "onek1k", {
+        "publication_doi": "10.1126/science.abf3041", "tissue": "blood",
+        "preparation": {"adapter": "onek1k"},
+    }, _schema(), expression, path, tmp_path / "report.json")
+    prepared = read_prepared_cells(path, source.obs_names, _schema())
+    assert prepared.index.tolist() == source.obs_names.tolist()
+    assert prepared["sample"].tolist() == prepared["subject"].tolist() == donors
+    assert prepared["sample"].nunique() == len(donors)
+    assert prepared["bmi"].isna().all()
+    prepared.loc["001", "subject"] = ""
+    prepared.to_csv(path, index_label="cell_id")
+    with pytest.raises(PreparationError, match="missing biological identifier subject"):
+        read_prepared_cells(path, source.obs_names, _schema())

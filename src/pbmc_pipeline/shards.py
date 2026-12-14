@@ -53,7 +53,8 @@ def validate_shard_metadata(study_id: str, shards: dict[str, Path]) -> dict:
     summary = []
     for shard_id, path in shards.items():
         metadata = pd.read_csv(
-            path, usecols=["cell_id", "sample", "subject", "study"], dtype="string"
+            path, usecols=["cell_id", "sample", "subject", "study"], dtype="string",
+            keep_default_na=False, na_values=[""],
         )
         if metadata.empty:
             raise ShardValidationError(f"{study_id}/{shard_id}: empty metadata")

@@ -2,6 +2,25 @@
 
 [Documentation](../README.md)
 
+## Artifact dependencies
+
+Use this map to find both ends of a change, then use the
+[code-to-test map](../development/test-map.md) for focused checks. Paths below
+identify the artifacts by filename. The [directory layout](#outputs) follows.
+
+| Artifact | Producer | Main consumers | Start validation with |
+|---|---|---|---|
+| Prepared `.cells.csv.gz` | Study adapters via [preparation.py](../../src/pbmc_pipeline/preparation.py) | Shard identity gate and harmonization | `test_preparation.py`, `test_shards.py` |
+| Harmonized H5AD per study or shard | [harmonize.py](../../src/pbmc_pipeline/harmonize.py) | QC, pseudobulk aggregation, on-disk single-cell merge | `test_harmonize.py`, `test_merge.py` |
+| Tissue pseudobulk merge | [pseudobulk.py](../../src/pbmc_pipeline/pseudobulk.py) | DE, clocks, gene profiles, trajectory reports | `test_merge.py` and the changed consumer |
+| Tissue single-cell merge and trained reference | [single_cell_merge.py](../../src/pbmc_pipeline/single_cell_merge.py) and [celltypist_reference.py](../../src/pbmc_pipeline/celltypist_reference.py) | Cell-type splits use the merge. Benchmarks also need a reference. | `CHECKS=tissues,main-benchmark` for routing |
+| Per-type DE fit, `merged.csv`, `run_metadata.json` | [differential_expression.py](../../src/pbmc_pipeline/differential_expression.py) | Diagnostics, cell reports, gene selection and collection | `test_differential_expression.py`, `CHECKS=main-handoffs` |
+| `diagnostics.json` and prepared tables | [de_diagnostics.py](../../src/pbmc_pipeline/de_diagnostics.py) | DE notebook and site export | `test_de_diagnostics.py`, `CHECKS=publication` |
+| `cell_type_manifest_<tissue>.json` | [cell_type_manifest.py](../../src/pbmc_pipeline/cell_type_manifest.py) | Report index, workflow inventory, single-cell export | `test_cell_type_manifest.py`, `test_report_index.py` |
+| `manifests/<tissue>.json` | [DE collector and publisher](../../modules/differential_expression.nf) | [Site DE reader](../../site/scripts/de-manifest.mjs) | `CHECKS=publication` and [export checks](../development/test-map.md#frontend-and-export) |
+| Clock prediction CSVs | [age_clock.py](../../src/pbmc_pipeline/age_clock.py) | Per-type reports and cross-type donor matching | `test_age_clock.py` |
+| `workflow_summary.json` | [run_workflow.py](../../scripts/run_workflow.py) from the current trace | Failure inspection and strict verification | `test_workflow_orchestration.py`, `test_workflow_inventory.py` |
+
 ## Outputs
 
 For `--outdir <outdir>`, the normal outputs are:

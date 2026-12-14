@@ -15,7 +15,9 @@ MIN_CELL_TYPES = 2
 
 
 def _read_predictions(path: Path, cell_type: str) -> pd.DataFrame:
-    frame = pd.read_csv(path, index_col=0)
+    frame = pd.read_csv(
+        path, index_col=0, converters={"study": str, "sample": str, "sample_id": str},
+    )
     required = {"study", "age", "predicted_age"}
     if not required.issubset(frame.columns):
         raise ValueError(f"{path} is missing prediction columns: {sorted(required - set(frame.columns))}")

@@ -12,6 +12,7 @@ from pbmc_pipeline.age_trajectory import prepare_age_trajectory_metadata
 from pbmc_pipeline.config import AgeTrajectorySettings, read_json
 from pbmc_pipeline.differential_expression import (
     _abundance_parent_map,
+    _availability_mask,
     _center_continuous_design_columns,
     _design_with_covariates,
     _maximal_per_study_covariates,
@@ -28,6 +29,16 @@ from pbmc_pipeline.differential_expression import (
 from pbmc_pipeline.differential_expression import (
     main as differential_expression_main,
 )
+
+
+def test_combined_de_keeps_measured_zeros_and_preserves_study_sample_pairs(two_study_counts):
+    adata = two_study_counts
+    assert adata.X[1, 0] == adata.X[2, 1] == 0
+    mask = _availability_mask(adata.var, ["a", "b"], context="combined")
+    assert adata.var_names[mask].tolist() == ["G"]
+    obs = adata.obs.assign(harmonized_celltype="T")
+    samples = _sample_abundance_input(obs, {"T": "parent"}, "T")
+    assert set(samples.loc[samples["sample"] == "1", "study"]) == {"a", "b"}
 
 
 def test_brain_abundance_accepts_harmonized_celltype_without_aifi_parent_mapping() -> None:

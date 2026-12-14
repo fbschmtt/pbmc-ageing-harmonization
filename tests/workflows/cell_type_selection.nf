@@ -1,8 +1,15 @@
 nextflow.enable.dsl = 2
 
-include { parseCellTypeSelection; selectCellTypes; pairCellTypeInputs } from '../../modules/cell_type_selection'
+include { parseCellTypeSelection; cellTypeSpecs; selectCellTypeMerges; selectCellTypes; pairCellTypeInputs } from '../../modules/cell_type_selection'
 
 workflow {
+    def tissues = [blood: [cell_type_column: 'blood_label'], brain: [cell_type_column: 'brain_label']]
+    def merges = [['blood', 'blood.h5ad'], ['brain', 'brain.h5ad']]
+    def selection = ['brain-astro']
+    def specs = cellTypeSpecs(tissues, selection)
+    assert selectCellTypeMerges(merges, specs, selection) == [merges[1]]
+    assert selectCellTypeMerges(merges, cellTypeSpecs(tissues, []), []) == merges
+
     def inputs = [['cd14-monocyte', 'monocyte.h5ad'], ['naive-cd4-t-cell', 't-cell.h5ad']]
     assert parseCellTypeSelection(null) == []
     assert parseCellTypeSelection(' cd14-monocyte,cd14-monocyte, naive-cd4-t-cell ') == inputs.collect { entry -> entry[0] }

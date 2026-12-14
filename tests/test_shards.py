@@ -105,3 +105,11 @@ def test_feature_preflight_compares_repaired_gene_sets_without_expression_reads(
     validate_feature_universes('study', {'a': paths['a'], 'b': paths['b']}, features, 'X')
     with pytest.raises(ShardValidationError, match='incompatible gene universes'):
         validate_feature_universes('study', {'a': paths['a'], 'c': paths['c']}, features, 'X')
+
+
+def test_shards_preserve_literal_identifiers_and_reject_empty_ids(tmp_path, literal_ids):
+    path = write(tmp_path / 'a.csv', literal_ids, literal_ids)
+    assert validate_shard_metadata('study', {'a': path})['shards'][0]['samples'] == 3
+    write(path, ['a'], [''])
+    with pytest.raises(ShardValidationError, match='missing identity|blank sample'):
+        validate_shard_metadata('study', {'a': path})

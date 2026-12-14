@@ -209,3 +209,27 @@ def test_index_lists_shared_workflow_shards_in_selected_study(tmp_path):
     assert page.index("Shard a") < page.index("Shard b")
     assert 'harmonization/harmonization_qc/study__a/report.html' in page
     assert 'harmonization/harmonization_qc/study__b/report.html' in page
+
+
+def test_failed_single_cell_rerun_suppresses_stale_link_only(tmp_path):
+    import json
+
+    per_type = tmp_path / "analysis/per_type"
+    slug = "blood-test-type"
+    for folder in ("analysis", "differential_expression"):
+        _write_report(per_type / slug / folder / "report.html", "Test type")
+    _write_report(per_type / "brain-astro/analysis/report.html", "Astro")
+    manifest = per_type / "cell_type_manifest_blood.json"
+    cell = {"slug": slug, "cell_type": "Test type"}
+    for stage in ("analysis", "report"):
+        manifest.write_text(json.dumps({
+            "tissue": "blood", "status": "partial", "cell_types": [],
+            "failed_cell_types": [{**cell, "failed_stage": stage}],
+        }))
+        html = render_report_index(tmp_path).read_text()
+        assert "Some cell-type reports were not produced" in html
+        assert f"{slug}/analysis/report.html" not in html
+        assert f"{slug}/differential_expression/report.html" in html
+        assert "brain-astro/analysis/report.html" in html
+    manifest.write_text(json.dumps({"tissue": "blood", "cell_types": [cell]}))
+    assert f"{slug}/analysis/report.html" in render_report_index(tmp_path).read_text()

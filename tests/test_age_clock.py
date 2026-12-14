@@ -611,3 +611,19 @@ def test_generic_method_parameters_and_report_templates(clock_input, tmp_path, m
     runpy.run_path(str(project_root / "reports/age_clock_report.py"))
     monkeypatch.setenv("AGE_CLOCK_REPORT_DIR", str(report_root))
     runpy.run_path(str(project_root / "reports/age_clock_comparison_report.py"))
+
+
+@pytest.mark.parametrize("column", ["sample", "sample_id"])
+def test_cross_type_clock_preserves_numeric_looking_identifiers(tmp_path, column):
+    from pbmc_pipeline.age_clock_cross_type import _combine_predictions, _read_predictions
+
+    frames = []
+    for label, donor, prediction in [("A", "001", 50), ("B", "1", 60)]:
+        path = tmp_path / f"{label}.csv"
+        pd.DataFrame({
+            "study": "009", column: [donor, "02"], "age": 54, "predicted_age": prediction,
+        }, index=[f"009::{donor}::{label}", f"009::02::{label}"]).to_csv(path)
+        frames.append(_read_predictions(path, label))
+    ensemble, _, _ = _combine_predictions(frames)
+    assert ensemble.index.tolist() == ["009::02"]
+    assert ensemble.loc["009::02", "predicted_age"] == 55

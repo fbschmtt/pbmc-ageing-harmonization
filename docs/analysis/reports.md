@@ -224,9 +224,11 @@ to the merged and per-study harmonization QC reports, integration benchmark,
 combined cross-cell-type analysis, and per-type residual, DE, and age-clock
 reports. Study QC reports are grouped by tissue, with all shards for a study
 listed together. When present, the run manifest maps shard artifacts to studies
-and limits QC links to its selected studies; the cell-type manifest defines
-the per-type list. Without a
-cell-type manifest, the index discovers types from available report files.
+and limits QC links to its selected studies. If the tissue manifest records
+a failed analysis or render, the index hides any older single-cell report for
+that type while keeping available DE links. The warning remains until a new
+manifest clears the failure. Standalone reports can still be discovered
+without a cell-type manifest.
 Age-clock entries include the merged method comparison and each method's report,
 based on the clock manifest. Core, integration-benchmark, DE, cell-type, and
 age-clock Make targets refresh it after publishing. To rebuild it manually

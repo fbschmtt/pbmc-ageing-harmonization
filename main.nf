@@ -9,8 +9,8 @@ include { INTEGRATION_BENCHMARK } from './workflows/integration_benchmark'
 include { TOP_GENE_PROFILES } from './workflows/gene_profiles'
 include { AGE_CLOCKS } from './workflows/age_clocks'
 include { GENERATE_SYNTHETIC_PSEUDOBULK } from './modules/synthetic_inputs'
-include { parseCellTypeSelection; tissueSlugPrefix } from './modules/cell_type_selection'
-include { discoverTissueMerges; tissuesForStudies } from './modules/tissue_inputs'
+include { parseCellTypeSelection; cellTypeSpecs; selectCellTypeMerges } from './modules/cell_type_selection'
+include { discoverTissueMerges; tissuesForStudies; benchmarkModelPath; existingBenchmarkInputs } from './modules/tissue_inputs'
 
 workflow {
     def mode = params.mode.toString()
@@ -46,9 +46,10 @@ workflow {
     def single_cell = null
     def pseudobulks = null
     def reference_models = channel.empty()
+    def single_records = []
     if (mode == 'analysis') {
         def selected_tissues = tissuesForStudies(root, settings, params.studies)
-        def single_records = discoverTissueMerges(root, params.outdir, settings, 'single_cell_merged.h5ad', selected_tissues)
+        single_records = discoverTissueMerges(root, params.outdir, settings, 'single_cell_merged.h5ad', selected_tissues)
         def pseudo_records = discoverTissueMerges(root, params.outdir, settings, 'pseudobulk_merged.h5ad', selected_tissues)
         single_cell = channel.fromList(single_records)
         pseudobulks = channel.fromList(pseudo_records)
@@ -79,26 +80,23 @@ workflow {
             params.top_age_gene_count as int, root,
         )
         def requested_cell_types = parseCellTypeSelection(params.cell_types)
-        def configured_tissues = settings.tissues.keySet().collect { tissue -> tissue.toString() }
-        def tissue_spec_records = settings.tissues.collect { tissue, specification ->
-            def slug_prefix = tissueSlugPrefix(tissue)
-            def tissue_selection = requested_cell_types.findAll { slug ->
-                slug.startsWith(slug_prefix) || !configured_tissues.any { other -> slug.startsWith("${other}-") }
-            }.collect { slug -> slug.startsWith(slug_prefix) ? slug : "${slug_prefix}${slug}" }
-            tuple(
-                tissue,
-                specification.cell_type_column,
-                slug_prefix,
-                tissue_selection,
-            )
-        }
-        if (requested_cell_types) {
-            tissue_spec_records = tissue_spec_records.findAll { record -> record[3] }
+        def tissue_spec_records = cellTypeSpecs(settings.tissues, requested_cell_types)
+        def cell_tissues = tissue_spec_records.collect { record -> record[0] }
+        def cell_merges = null
+        if (mode == 'analysis') {
+            // Validate known inputs synchronously. An ifEmpty handler can mask
+            // the actual input error when Nextflow closes channels on abort.
+            cell_merges = channel.fromList(selectCellTypeMerges(single_records, tissue_spec_records, requested_cell_types))
+        } else {
+            cell_merges = single_cell.filter { tissue, _input -> tissue in cell_tissues }
+                .ifEmpty { error "No single-cell merges for requested cell types: ${requested_cell_types}" }
         }
         def tissue_specs = channel.fromList(tissue_spec_records)
         def cell_type_models = channel.empty()
         settings.annotation_references.each { reference_name, reference ->
             def tissue = reference.tissue ?: reference_name
+            if (!(tissue in cell_tissues)) return
+            if (mode == 'analysis' && !single_records.any { record -> record[0] == tissue }) return
             if (reference.kind == 'pretrained') {
                 def model_levels = reference.cell_type_model_levels ?: reference.model_keys.keySet()
                 def model_paths = model_levels.collect { level ->
@@ -115,7 +113,7 @@ workflow {
             }
         }
         CELL_TYPE_ANALYSIS(
-            single_cell,
+            cell_merges,
             config,
             channel.value(file(root.resolve('reports/cell_type_report.py'), checkIfExists: true)),
             tissue_specs,
@@ -130,26 +128,24 @@ workflow {
         }
         if (switches.run_benchmark) {
             def benchmark_settings = settings.integration_benchmark.tissues
-            def benchmark_model_records = channel.empty()
-            benchmark_settings.each { tissue, benchmark_spec ->
-                def reference = settings.annotation_references[benchmark_spec.reference]
-                if (reference.kind == 'pretrained') {
-                    def model_path = root.resolve(settings.models[reference.model_keys[benchmark_spec.prediction_label]] as String)
-                    benchmark_model_records = benchmark_model_records.mix(
-                        channel.value(tuple(tissue, file(model_path, checkIfExists: true)))
-                    )
-                } else {
-                    benchmark_model_records = benchmark_model_records.mix(
-                        reference_models
-                            .filter { name, _model, _report -> name == benchmark_spec.reference }
-                            .map { _name, model, _report -> tuple(tissue, model) }
-                    )
+            def benchmark_inputs = null
+            if (mode == 'analysis') {
+                benchmark_inputs = channel.fromList(existingBenchmarkInputs(root, params.outdir, settings, single_records))
+            } else {
+                // Trained references must come from this run's core tasks, never a previous publication.
+                def eligible = single_cell.filter { tissue, _input -> benchmark_settings.containsKey(tissue) }
+                def pretrained = eligible.filter { tissue, _input ->
+                    settings.annotation_references[benchmark_settings[tissue].reference].kind == 'pretrained'
+                }.map { tissue, input ->
+                    tuple(tissue, input, benchmarkModelPath(root, params.outdir, settings, tissue))
                 }
+                def trained = eligible.filter { tissue, _input ->
+                    settings.annotation_references[benchmark_settings[tissue].reference].kind == 'train'
+                }.map { tissue, input -> tuple(benchmark_settings[tissue].reference, tissue, input) }
+                    .join(reference_models, by: 0)
+                    .map { _name, tissue, input, model, _report -> tuple(tissue, input, model) }
+                benchmark_inputs = pretrained.mix(trained)
             }
-            def benchmark_inputs = single_cell
-                .filter { tissue, _input -> benchmark_settings.containsKey(tissue) }
-                .join(benchmark_model_records, by: 0)
-                .map { tissue, input, model -> tuple(tissue, input, model) }
             INTEGRATION_BENCHMARK(
                 benchmark_inputs, config,
                 settings.integration_benchmark.methods,

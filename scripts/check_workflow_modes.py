@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
 import shlex
@@ -10,7 +9,11 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+if __package__:
+    from scripts.workflow_test_support import ROOT, prepare_project, stage_merges
+else:
+    from workflow_test_support import ROOT, prepare_project, stage_merges
+
 STRICT_CONFIG = ROOT / 'tests' / 'strict_config_validation.config'
 
 
@@ -20,35 +23,12 @@ def require_no_warnings(name: str, output: str) -> None:
         raise RuntimeError(f'{name}: Nextflow emitted warnings:\n' + '\n'.join(warnings))
 
 
-def prepare_project(project: Path) -> None:
-    settings = json.loads((ROOT / 'config/pipeline.json').read_text())
-    # Inert inputs for previews and process stubs; never use them for scientific execution.
-    paths = [settings['obs_schema'], settings['input_sources'], *settings['models'].values(),
-             'config/studies.schema.json', 'config/input_sources.schema.json',
-             'input.h5ad', 'merged.h5ad', 'pseudobulk.h5ad']
-    for folder in ('scripts', 'reports'):
-        paths.extend(str(path.relative_to(ROOT)) for path in (ROOT / folder).glob('*.py'))
-    for name in paths:
-        path = project / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('Graph preview placeholder; not scientific data.\n')
-    (project / 'input_data/go').mkdir(parents=True)
-    settings['merge']['single_cell']['enabled'] = False
-    (project / 'config/pipeline.json').write_text(json.dumps(settings))
-    (project / settings['studies_config']).write_text(json.dumps({
-        'studies': {'fixture': {'input': 'input.h5ad', 'tissue': 'blood', 'annotation': {'method': 'existing'}}},
-    }))
-    merged = project / 'harmonization' / 'merged'
-    merged.mkdir(parents=True)
-    (merged / 'blood_single_cell_merged.h5ad').write_text('preview placeholder')
-    (merged / 'blood_pseudobulk_merged.h5ad').write_text('preview placeholder')
-
-
 def check_modes(nextflow: str) -> None:
     (ROOT / 'output/tests').mkdir(parents=True, exist_ok=True)
     directory = Path(tempfile.mkdtemp(prefix='workflow-modes.', dir=ROOT / 'output/tests'))
     project = directory / 'project'
     prepare_project(project)
+    stage_merges(project)
     cases = [
         ('default', [], {'CORE', 'DIFFERENTIAL_EXPRESSION', 'TOP_GENE_PROFILES', 'CELL_TYPE_ANALYSIS', 'INTEGRATION_BENCHMARK'}, True),
         ('full', ['--mode', 'full', '--run_clocks', 'false'], {'CORE', 'DIFFERENTIAL_EXPRESSION', 'TOP_GENE_PROFILES', 'CELL_TYPE_ANALYSIS', 'INTEGRATION_BENCHMARK'}, True),

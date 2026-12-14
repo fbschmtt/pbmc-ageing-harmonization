@@ -436,3 +436,14 @@ def test_de_has_no_tissue_selection_argument():
     )
     invocation = next(line for line in result.stdout.splitlines() if 'nextflow run differential_expression.nf' in line)
     assert '--tissues' not in invocation
+
+
+def test_local_checks_share_the_locked_venv_and_forward_pytest_selection():
+    result = subprocess.run(
+        ['make', '-n', 'lint-local', 'test-unit-local', 'PYTEST_ARGS=tests/test_shards.py -k overlap'],
+        cwd=ROOT, text=True, capture_output=True, check=True,
+    )
+    assert 'docker ' not in result.stdout
+    assert '.venv/bin/python -m ruff check src scripts tests' in result.stdout
+    assert '.venv/bin/python -m ruff check --select F821 reports' in result.stdout
+    assert '.venv/bin/python -m pytest -q tests/test_shards.py -k overlap' in result.stdout
