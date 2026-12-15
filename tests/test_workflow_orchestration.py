@@ -353,12 +353,61 @@ def test_clock_aggregate_keeps_provenance_when_every_type_is_ineligible(tmp_path
                            existing=False, template=None, output=tmp_path/'summary.json')
     aggregate(args)
     summary = json.loads(args.output.read_text())
-    assert summary['status'] == 'complete'
+    assert summary['status'] == 'partial'
     assert summary['input'] == 'source/pseudobulk.h5ad'
     assert summary['external_studies'] == ['external']
     assert summary['timestamp_utc']
     assert len(summary['eligibility_skipped_cell_types']) == 1
     assert summary['failed_cell_types'] == []
+
+
+def test_partial_clock_method_failure_keeps_successful_type_in_aggregate(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from scripts.clock_task import aggregate
+
+    status_dir = tmp_path / 'statuses'
+    status_dir.mkdir()
+    (status_dir / 'type.json').write_text(json.dumps({
+        'cell_type': 'Astro', 'status': 'partial', 'failed_methods': [{'method': 'rank_elastic_net'}],
+        'skipped_methods': [{'method': 'age_aware_study_offset_elastic_net', 'reason': 'too few samples'}],
+    }))
+    expected = tmp_path / 'expected.json'
+    expected.write_text('["Astro"]')
+    seen = {}
+    def aggregate_stub(_root, cell_types):
+        seen['cell_types'] = cell_types
+        return {'methods': []}
+    monkeypatch.setattr('scripts.clock_task.aggregate_cross_type_clocks', aggregate_stub)
+    args = SimpleNamespace(input_root=tmp_path / 'types', status_dir=status_dir, expected=expected,
+                           existing=False, template=None, output=tmp_path / 'summary.json')
+    aggregate(args)
+    summary = json.loads(args.output.read_text())
+    assert seen['cell_types'] == ['Astro']
+    assert summary['status'] == 'partial'
+    assert summary['failed_cell_types'][0]['failed_methods'][0]['method'] == 'rank_elastic_net'
+    assert summary['method_skips'][0]['skipped_methods'][0]['reason'] == 'too few samples'
+
+
+def test_clock_task_publishes_successes_and_records_method_failure(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from scripts.clock_task import fit
+
+    manifest = {'status': 'partial', 'skipped_methods': [],
+                'failed_methods': [{'method': 'rank_elastic_net', 'message': 'failed'}]}
+    monkeypatch.setattr('scripts.clock_task.fit_age_clocks', lambda *args, **kwargs: SimpleNamespace(manifest=manifest))
+    published = []
+    monkeypatch.setattr('scripts.clock_task.publish_age_clock_fit', lambda *args, **kwargs: published.append(True))
+    args = SimpleNamespace(input=tmp_path / 'input', config=tmp_path / 'config', output_dir=tmp_path,
+                           cell_type='Astro', slug='brain-astro', input_identity='brain.h5ad',
+                           external_studies='rohani26', alphas='0.1', l1_ratios='0.5', methods='',
+                           calibration_samples=10, calibration_seed=42, n_jobs=1, status=tmp_path / 'status.json')
+    fit(args)
+    record = json.loads(args.status.read_text())
+    assert published == [True]
+    assert record['status'] == 'partial'
+    assert record['failed_methods'][0]['method'] == 'rank_elastic_net'
 
 
 @pytest.mark.parametrize(('target', 'mode', 'extra'), [

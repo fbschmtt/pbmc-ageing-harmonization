@@ -71,14 +71,14 @@ and artifacts remain under `output/tests/`.
 
 | Command | What it exercises | What it cannot establish |
 |---|---|---|
-| `make workflow-lint` | Syntax/structure of production and test entry points. | Runtime inputs, calculations or output publication. |
+| `make workflow-lint` | Syntax/structure of production and test entry points. Inspect warnings as well as the exit status; Nextflow can exit successfully with deprecation warnings. | Runtime inputs, calculations or output publication. |
 | `make test-workflow CHECKS=modes` | Production `main.nf` graph previews: harmonization/analysis/full branches, boolean overrides, benchmark defaults, required merges and preflight rejection. | Task execution, scientific results or notebook rendering. |
 | `make test-workflow CHECKS=preflight` | Real Python validators in the locked `.venv`: unchanged valid config reaches a tiny consumer; invalid analysis/clock settings or core registries are fatal before scientific tasks, including conversion. | Scientific calculations or data-dependent eligibility. Requires the local dev environment. |
 | `make test-workflow CHECKS=selection` | Valid cell-type subsets and production preflight rejection of empty, unknown, duplicate or unmatched inputs. | Cell-type fitting or rendering. |
 | `make test-workflow CHECKS=tissues` | One shared cell-type workflow dispatches blood and brain together, pairing each tissue's labels, model files, reports and manifest. | Real CellTypist inference or cell-type analysis. |
 | `make test-workflow CHECKS=benchmark` | The shared benchmark workflow dispatches all configured methods for blood and brain, aggregates them independently, and publishes tissue-specific stub reports. | CellTypist predictions or scientific integration results. |
 | `make test-workflow CHECKS=publication` | Checks actual copy destinations during fresh and resumed analysis stubs, detects overlapping directory or file owners, and verifies that standalone DE refreshes preserve raw tables. | The correctness of calculations inside those tasks. |
-| `make test-workflow CHECKS=failures` | Failed fits/renders and an all-failed cell-type branch: siblings continue, scientific artifacts survive, partial summaries remain visible; mixed blood/brain clock inputs select blood. | Real scientific/task input compatibility beyond stub outputs. |
+| `make test-workflow CHECKS=failures` | Failed fits/renders and an all-failed cell-type branch: siblings continue, scientific artifacts survive, partial summaries remain visible; mixed blood/brain clock inputs produce separate tissue outputs. | Real scientific/task input compatibility beyond stub outputs. |
 | `make test-workflow CHECKS=main-failures` | Fatal preflight, queued benchmark siblings, partial-run rejection | Stub tasks only |
 | `make test-workflow CHECKS=main-handoffs` | DE fit or render failure, current DE input to cell reports, independent gene and clock outputs | No scientific fitting |
 | `make test-workflow CHECKS=main-selection` | Blood-only, brain-only, mixed and invalid selections with both merges present | Placeholder labels |

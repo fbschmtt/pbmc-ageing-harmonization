@@ -1174,8 +1174,6 @@ def fit_age_clocks(
                 train_meta, external_meta, train_study_ids, cv=cv
             )
             if reason is not None:
-                if method_names is not None:
-                    raise ValueError(f"{method.name} cannot run: {reason}")
                 LOGGER.warning("Skipping age-clock method %s: %s", method.name, reason)
                 skipped_methods.append({"method": method.name, "reason": reason})
                 continue
@@ -1188,402 +1186,430 @@ def fit_age_clocks(
             "The age-aware study-offset clock needs AGE_CLOCK_CALIBRATION_SAMPLES >= 1"
         )
     fitted = []
+    failed_methods = []
+    manifest["failed_methods"] = failed_methods
 
     for method in methods:
-        LOGGER.info(
-            "Starting clock %s (%s) for %s",
-            method.display_name,
-            method.name,
-            selected_cell_type,
-        )
-        cv_rows = []
-        if cv:
-            fold_data = []
-            fold_coverage = {}
-            fold_calibration = {}
-            study_values = train_meta["study"].to_numpy(dtype=str)
-            for held_out_study in train_study_ids:
-                validation_mask = study_values == held_out_study
-                fit_indices = np.flatnonzero(~validation_mask)
-                validation_indices = np.flatnonzero(validation_mask)
-                fold_train_meta = train_meta.iloc[fit_indices]
-                fold_studies = sorted(fold_train_meta["study"].unique())
-                gene_selector = method.gene_selector or _training_gene_names
-                fold_genes = gene_selector(adata, fold_studies)
-                x_fit = _log_cpm(adata, train_positions[fit_indices], fold_genes)
-                x_validation = _log_cpm(
-                    adata, train_positions[validation_indices], fold_genes
-                )
-                validation_meta = train_meta.iloc[validation_indices].copy()
-                calibration_records = []
-                if method.within_study_zscore:
-                    x_fit, _ = within_study_gene_zscore(
-                        x_fit, fold_train_meta["study"].to_numpy()
+        try:
+            LOGGER.info(
+                "Starting clock %s (%s) for %s",
+                method.display_name,
+                method.name,
+                selected_cell_type,
+            )
+            cv_rows = []
+            if cv:
+                fold_data = []
+                fold_coverage = {}
+                fold_calibration = {}
+                study_values = train_meta["study"].to_numpy(dtype=str)
+                for held_out_study in train_study_ids:
+                    validation_mask = study_values == held_out_study
+                    fit_indices = np.flatnonzero(~validation_mask)
+                    validation_indices = np.flatnonzero(validation_mask)
+                    fold_train_meta = train_meta.iloc[fit_indices]
+                    fold_studies = sorted(fold_train_meta["study"].unique())
+                    gene_selector = method.gene_selector or _training_gene_names
+                    fold_genes = gene_selector(adata, fold_studies)
+                    x_fit = _log_cpm(adata, train_positions[fit_indices], fold_genes)
+                    x_validation = _log_cpm(
+                        adata, train_positions[validation_indices], fold_genes
                     )
-                    x_validation, _ = within_study_gene_zscore(
-                        x_validation,
-                        train_meta.iloc[validation_indices]["study"].to_numpy(),
-                    )
-                elif method.age_aware_study_offset:
-                    fold_train_sexes = (
-                        _sex_values(fold_train_meta)
-                        if method.sex_adjusted_study_offset else None
-                    )
-                    validation_sexes = (
-                        _sex_values(validation_meta)
-                        if method.sex_adjusted_study_offset else None
-                    )
-                    reference = _fit_age_reference_expression(
+                    validation_meta = train_meta.iloc[validation_indices].copy()
+                    calibration_records = []
+                    if method.within_study_zscore:
+                        x_fit, _ = within_study_gene_zscore(
+                            x_fit, fold_train_meta["study"].to_numpy()
+                        )
+                        x_validation, _ = within_study_gene_zscore(
+                            x_validation,
+                            train_meta.iloc[validation_indices]["study"].to_numpy(),
+                        )
+                    elif method.age_aware_study_offset:
+                        fold_train_sexes = (
+                            _sex_values(fold_train_meta)
+                            if method.sex_adjusted_study_offset else None
+                        )
+                        validation_sexes = (
+                            _sex_values(validation_meta)
+                            if method.sex_adjusted_study_offset else None
+                        )
+                        reference = _fit_age_reference_expression(
+                            x_fit,
+                            y_train[fit_indices],
+                            fold_train_meta["study"].to_numpy(dtype=str),
+                            sexes=fold_train_sexes,
+                        )
+                        if reference is None:
+                            raise ClockEligibilityError(
+                                f"Age-aware study-offset clock cannot estimate an age trend "
+                                f"for CV fold holding out {held_out_study}"
+                            )
+                        x_fit = _correct_training_study_offsets(
+                            x_fit, reference, fold_train_meta["study"].to_numpy(dtype=str)
+                        )
+                        x_validation, evaluation_mask, calibration_records = (
+                            _age_aware_target_correction(
+                                reference,
+                                x_validation,
+                                validation_meta["age"].to_numpy(dtype=float),
+                                validation_meta["study"].to_numpy(dtype=str),
+                                {held_out_study: _gene_availability_for_study(
+                                    adata, fold_genes, held_out_study
+                                )},
+                                target_sexes=validation_sexes,
+                                calibration_samples=calibration_samples,
+                                seed=calibration_seed,
+                            )
+                        )
+                        x_validation = x_validation[evaluation_mask]
+                        validation_meta = validation_meta.iloc[np.flatnonzero(evaluation_mask)].copy()
+                    fold_coverage[held_out_study] = _gene_coverage(
+                        adata, train_positions[validation_indices], fold_genes
+                    )[0]
+                    fold_weights = _sample_weights(fold_train_meta["study"], method)
+                    fold_calibration[held_out_study] = calibration_records
+                    fold_data.append((
+                        held_out_study,
+                        fold_genes,
                         x_fit,
                         y_train[fit_indices],
-                        fold_train_meta["study"].to_numpy(dtype=str),
-                        sexes=fold_train_sexes,
+                        fold_weights,
+                        x_validation,
+                        validation_meta["age"].to_numpy(dtype=float),
+                        validation_meta,
+                    ))
+
+                parameter_candidates = list(ParameterGrid(method.parameter_grid))
+                cv_rows = [
+                    {**parameters, "candidate_order": candidate_index}
+                    for candidate_index, parameters in enumerate(parameter_candidates)
+                ]
+                for fold_index, (study, _, x_fit, y_fit, weights, x_valid, y_valid, _) in enumerate(
+                    fold_data, start=1
+                ):
+                    LOGGER.info(
+                        "Fitting CV fold %d/%d with %s held out (%d validation, %d training samples; %d candidate workers)",
+                        fold_index,
+                        len(fold_data),
+                        study,
+                        len(y_valid),
+                        len(y_fit),
+                        min(n_jobs, len(parameter_candidates)),
                     )
-                    if reference is None:
-                        raise ClockEligibilityError(
-                            f"Age-aware study-offset clock cannot estimate an age trend "
-                            f"for CV fold holding out {held_out_study}"
+                    candidate_results = joblib.Parallel(n_jobs=n_jobs, prefer="threads")(
+                        joblib.delayed(_score_cv_candidate)(
+                            method, parameters, x_fit, y_fit, weights, x_valid, y_valid,
                         )
-                    x_fit = _correct_training_study_offsets(
-                        x_fit, reference, fold_train_meta["study"].to_numpy(dtype=str)
+                        for parameters in parameter_candidates
                     )
-                    x_validation, evaluation_mask, calibration_records = (
-                        _age_aware_target_correction(
-                            reference,
-                            x_validation,
-                            validation_meta["age"].to_numpy(dtype=float),
-                            validation_meta["study"].to_numpy(dtype=str),
-                            {held_out_study: _gene_availability_for_study(
-                                adata, fold_genes, held_out_study
-                            )},
-                            target_sexes=validation_sexes,
-                            calibration_samples=calibration_samples,
-                            seed=calibration_seed,
+                    for candidate_index, (score, diagnostics) in enumerate(candidate_results):
+                        cv_rows[candidate_index][f"mae_{study}"] = score
+                        cv_rows[candidate_index][f"iteration_limit_reached_{study}"] = diagnostics.get(
+                            "iteration_limit_reached", False
                         )
-                    )
-                    x_validation = x_validation[evaluation_mask]
-                    validation_meta = validation_meta.iloc[np.flatnonzero(evaluation_mask)].copy()
-                fold_coverage[held_out_study] = _gene_coverage(
-                    adata, train_positions[validation_indices], fold_genes
-                )[0]
-                fold_weights = _sample_weights(fold_train_meta["study"], method)
-                fold_calibration[held_out_study] = calibration_records
-                fold_data.append((
-                    held_out_study,
-                    fold_genes,
-                    x_fit,
-                    y_train[fit_indices],
-                    fold_weights,
-                    x_validation,
-                    validation_meta["age"].to_numpy(dtype=float),
-                    validation_meta,
-                ))
+                        cv_rows[candidate_index][f"n_iterations_{study}"] = _diagnostic_maximum(
+                            diagnostics, "n_iter"
+                        )
+                        cv_rows[candidate_index][f"dual_gap_{study}"] = _diagnostic_maximum(
+                            diagnostics, "dual_gap"
+                        )
 
-            parameter_candidates = list(ParameterGrid(method.parameter_grid))
-            cv_rows = [
-                {**parameters, "candidate_order": candidate_index}
-                for candidate_index, parameters in enumerate(parameter_candidates)
-            ]
-            for fold_index, (study, _, x_fit, y_fit, weights, x_valid, y_valid, _) in enumerate(
-                fold_data, start=1
-            ):
-                LOGGER.info(
-                    "Fitting CV fold %d/%d with %s held out (%d validation, %d training samples; %d candidate workers)",
-                    fold_index,
-                    len(fold_data),
-                    study,
-                    len(y_valid),
-                    len(y_fit),
-                    min(n_jobs, len(parameter_candidates)),
+                ranking = _rank_cv_candidates(cv_rows, parameter_candidates, train_study_ids)
+                cv_grid = ranking.grid
+                best_row = ranking.best_row
+                best_parameters = ranking.best_parameters
+                cv_best_mae = ranking.best_mae_years
+                cv_by_study = _summarize_cv_folds(
+                    best_row,
+                    train_study_ids,
+                    fold_coverage,
+                    fold_calibration,
+                    train_meta,
                 )
-                candidate_results = joblib.Parallel(n_jobs=n_jobs, prefer="threads")(
-                    joblib.delayed(_score_cv_candidate)(
-                        method, parameters, x_fit, y_fit, weights, x_valid, y_valid,
+                cv_oof_frames = []
+                fold_coefficient_coverage = {}
+                for fold_index, (study, fold_genes, x_fit, y_fit, weights, x_valid, y_valid, held_out) in enumerate(
+                    fold_data, start=1
+                ):
+                    estimator = _fit_estimator(method, best_parameters, x_fit, y_fit, weights)
+                    predicted = estimator.predict(x_valid)
+                    fold_coefficients = (
+                        getattr(estimator.named_steps[method.coefficient_step], "coef_", None)
+                        if method.coefficient_step else None
                     )
-                    for parameters in parameter_candidates
-                )
-                for candidate_index, (score, diagnostics) in enumerate(candidate_results):
-                    cv_rows[candidate_index][f"mae_{study}"] = score
-                    cv_rows[candidate_index][f"iteration_limit_reached_{study}"] = diagnostics.get(
-                        "iteration_limit_reached", False
+                    fold_coefficient_coverage[study] = _coefficient_coverage(
+                        adata, fold_genes, fold_coefficients, study
                     )
-                    cv_rows[candidate_index][f"n_iterations_{study}"] = _diagnostic_maximum(
-                        diagnostics, "n_iter"
-                    )
-                    cv_rows[candidate_index][f"dual_gap_{study}"] = _diagnostic_maximum(
-                        diagnostics, "dual_gap"
-                    )
+                    if len(held_out) != len(predicted):
+                        raise RuntimeError(f"CV prediction alignment failed for study {study}")
+                    held_out["predicted_age"] = predicted
+                    held_out["age_error_years"] = predicted - y_valid
+                    held_out["cv_fold"] = fold_index
+                    for name in ("n_model_genes", "n_available_genes", "fraction_available"):
+                        held_out[name] = fold_coverage[study][name]
+                    cv_oof_frames.append(held_out)
+                for record in cv_by_study:
+                    record.update(fold_coefficient_coverage[record["held_out_study"]])
+                cv_oof_predictions = pd.concat(cv_oof_frames).sort_index()
+            else:
+                cv_by_study = []
+                cv_oof_predictions = pd.DataFrame()
+                best_parameters = method.default_parameters
+                cv_best_mae = None
+                cv_grid = pd.DataFrame()
 
-            ranking = _rank_cv_candidates(cv_rows, parameter_candidates, train_study_ids)
-            cv_grid = ranking.grid
-            best_row = ranking.best_row
-            best_parameters = ranking.best_parameters
-            cv_best_mae = ranking.best_mae_years
-            cv_by_study = _summarize_cv_folds(
-                best_row,
-                train_study_ids,
-                fold_coverage,
-                fold_calibration,
-                train_meta,
+            # Final gene universe uses all development studies; external sites play no role.
+            gene_selector = method.gene_selector or _training_gene_names
+            final_genes = gene_selector(adata, train_study_ids)
+            final_gene_intersection = _training_gene_intersection_diagnostics(
+                adata, train_study_ids, final_genes
             )
-            cv_oof_frames = []
-            fold_coefficient_coverage = {}
-            for fold_index, (study, fold_genes, x_fit, y_fit, weights, x_valid, y_valid, held_out) in enumerate(
-                fold_data, start=1
-            ):
-                estimator = _fit_estimator(method, best_parameters, x_fit, y_fit, weights)
-                predicted = estimator.predict(x_valid)
-                fold_coefficients = (
-                    getattr(estimator.named_steps[method.coefficient_step], "coef_", None)
-                    if method.coefficient_step else None
+            x_final = _log_cpm(adata, train_positions, final_genes)
+            final_zscore_diagnostics = []
+            age_aware_reference = None
+            if method.within_study_zscore:
+                x_final, final_zscore_diagnostics = within_study_gene_zscore(
+                    x_final, train_meta["study"].to_numpy()
                 )
-                fold_coefficient_coverage[study] = _coefficient_coverage(
-                    adata, fold_genes, fold_coefficients, study
+            elif method.age_aware_study_offset:
+                train_sexes = (
+                    _sex_values(train_meta)
+                    if method.sex_adjusted_study_offset else None
                 )
-                if len(held_out) != len(predicted):
-                    raise RuntimeError(f"CV prediction alignment failed for study {study}")
-                held_out["predicted_age"] = predicted
-                held_out["age_error_years"] = predicted - y_valid
-                held_out["cv_fold"] = fold_index
-                for name in ("n_model_genes", "n_available_genes", "fraction_available"):
-                    held_out[name] = fold_coverage[study][name]
-                cv_oof_frames.append(held_out)
-            for record in cv_by_study:
-                record.update(fold_coefficient_coverage[record["held_out_study"]])
-            cv_oof_predictions = pd.concat(cv_oof_frames).sort_index()
-        else:
-            cv_by_study = []
-            cv_oof_predictions = pd.DataFrame()
-            best_parameters = method.default_parameters
-            cv_best_mae = None
-            cv_grid = pd.DataFrame()
+                age_aware_reference = _fit_age_reference_expression(
+                    x_final, y_train, train_meta["study"].to_numpy(dtype=str),
+                    sexes=train_sexes,
+                )
+                if age_aware_reference is None:
+                    raise ClockEligibilityError(
+                        "Age-aware study-offset clock cannot estimate the training age trend"
+                    )
+                x_final = _correct_training_study_offsets(
+                    x_final, age_aware_reference, train_meta["study"].to_numpy(dtype=str)
+                )
+            final_weights = _sample_weights(train_meta["study"], method)
+            estimator = _fit_estimator(
+                method, best_parameters, x_final, y_train, final_weights
+            )
+            fitted.append({
+                "method": method,
+                "genes": final_genes,
+                "estimator": estimator,
+                "best_parameters": best_parameters,
+                "cv_best_mae": cv_best_mae,
+                "cv_by_study": cv_by_study,
+                "cv_grid": cv_grid,
+                "cv_oof_predictions": cv_oof_predictions,
+                "training_gene_intersection": final_gene_intersection,
+                "within_study_zscore_diagnostics": final_zscore_diagnostics,
+                "age_aware_reference": age_aware_reference,
+            })
 
-        # Final gene universe uses all development studies; external sites play no role.
-        gene_selector = method.gene_selector or _training_gene_names
-        final_genes = gene_selector(adata, train_study_ids)
-        final_gene_intersection = _training_gene_intersection_diagnostics(
-            adata, train_study_ids, final_genes
-        )
-        x_final = _log_cpm(adata, train_positions, final_genes)
-        final_zscore_diagnostics = []
-        age_aware_reference = None
-        if method.within_study_zscore:
-            x_final, final_zscore_diagnostics = within_study_gene_zscore(
-                x_final, train_meta["study"].to_numpy()
-            )
-        elif method.age_aware_study_offset:
-            train_sexes = (
-                _sex_values(train_meta)
-                if method.sex_adjusted_study_offset else None
-            )
-            age_aware_reference = _fit_age_reference_expression(
-                x_final, y_train, train_meta["study"].to_numpy(dtype=str),
-                sexes=train_sexes,
-            )
-            if age_aware_reference is None:
-                raise ClockEligibilityError(
-                    "Age-aware study-offset clock cannot estimate the training age trend"
-                )
-            x_final = _correct_training_study_offsets(
-                x_final, age_aware_reference, train_meta["study"].to_numpy(dtype=str)
-            )
-        final_weights = _sample_weights(train_meta["study"], method)
-        estimator = _fit_estimator(
-            method, best_parameters, x_final, y_train, final_weights
-        )
-        fitted.append({
-            "method": method,
-            "genes": final_genes,
-            "estimator": estimator,
-            "best_parameters": best_parameters,
-            "cv_best_mae": cv_best_mae,
-            "cv_by_study": cv_by_study,
-            "cv_grid": cv_grid,
-            "cv_oof_predictions": cv_oof_predictions,
-            "training_gene_intersection": final_gene_intersection,
-            "within_study_zscore_diagnostics": final_zscore_diagnostics,
-            "age_aware_reference": age_aware_reference,
-        })
+        except ClockEligibilityError as error:
+            skipped_methods.append({"method": method.name, "reason": str(error)})
+            LOGGER.warning("Skipping age-clock method %s: %s", method.name, error)
+        except Exception as error:
+            LOGGER.exception("Age-clock method %s failed", method.name)
+            failed_methods.append({"method": method.name, "exception": type(error).__name__,
+                                   "message": str(error), "traceback": traceback.format_exc()})
 
     # Generate external features only after every method has completed tuning and fitting.
+    completed = []
     for item in fitted:
         method = item["method"]
-        estimator = item["estimator"]
-        genes = item["genes"]
-        model = estimator.named_steps[method.estimator_step]
-        coefficients = (
-            getattr(estimator.named_steps[method.coefficient_step], "coef_", None)
-            if method.coefficient_step else None
-        )
-        x_external = _log_cpm(adata, external_positions, genes)
-        external_zscore_diagnostics = []
-        age_aware_calibration = []
-        external_sexes = None
-        posthoc_calibration_predictions = pd.DataFrame(
-            columns=["sample_id", "study", "age", "predicted_age"]
-        )
-        posthoc_calibration_by_study = {}
-        posthoc_metrics_by_study = {}
-        external_evaluation_mask = np.ones(len(external_meta), dtype=bool)
-        if method.within_study_zscore:
-            x_external, external_zscore_diagnostics = within_study_gene_zscore(
-                x_external, external_meta["study"].to_numpy()
+        try:
+            method = item["method"]
+            estimator = item["estimator"]
+            genes = item["genes"]
+            model = estimator.named_steps[method.estimator_step]
+            coefficients = (
+                getattr(estimator.named_steps[method.coefficient_step], "coef_", None)
+                if method.coefficient_step else None
             )
-        elif method.age_aware_study_offset:
-            external_sexes = (
-                _sex_values(external_meta)
-                if method.sex_adjusted_study_offset else None
+            x_external = _log_cpm(adata, external_positions, genes)
+            external_zscore_diagnostics = []
+            age_aware_calibration = []
+            external_sexes = None
+            posthoc_calibration_predictions = pd.DataFrame(
+                columns=["sample_id", "study", "age", "predicted_age"]
             )
-            x_external, external_evaluation_mask, age_aware_calibration = (
-                _age_aware_target_correction(
-                    item["age_aware_reference"],
-                    x_external,
-                    external_meta["age"].to_numpy(dtype=float),
-                    external_meta["study"].to_numpy(dtype=str),
-                    {
+            posthoc_calibration_by_study = {}
+            posthoc_metrics_by_study = {}
+            external_evaluation_mask = np.ones(len(external_meta), dtype=bool)
+            if method.within_study_zscore:
+                x_external, external_zscore_diagnostics = within_study_gene_zscore(
+                    x_external, external_meta["study"].to_numpy()
+                )
+            elif method.age_aware_study_offset:
+                external_sexes = (
+                    _sex_values(external_meta)
+                    if method.sex_adjusted_study_offset else None
+                )
+                x_external, external_evaluation_mask, age_aware_calibration = (
+                    _age_aware_target_correction(
+                        item["age_aware_reference"],
+                        x_external,
+                        external_meta["age"].to_numpy(dtype=float),
+                        external_meta["study"].to_numpy(dtype=str),
+                        {
+                            study: _gene_availability_for_study(adata, genes, study)
+                            for study in external_meta["study"].astype(str).unique()
+                        },
+                        target_sexes=external_sexes,
+                        calibration_samples=calibration_samples,
+                        seed=calibration_seed,
+                    )
+                )
+            external_coverage = _gene_coverage(adata, external_positions, genes)
+            for coverage in external_coverage:
+                coverage.update(_coefficient_coverage(
+                    adata, genes, coefficients, coverage["study"]
+                ))
+                if coverage["missing_coefficient_weight_warning"]:
+                    LOGGER.warning(
+                        "Study %s is missing %.1f%% of absolute coefficient weight; "
+                        "predictions may be unreliable",
+                        coverage["study"],
+                        100 * coverage["missing_coefficient_weight_fraction"],
+                    )
+            predictions = external_meta.iloc[np.flatnonzero(external_evaluation_mask)].copy()
+            predicted = estimator.predict(x_external[external_evaluation_mask])
+            coverage_by_study = {record["study"]: record for record in external_coverage}
+            for name in (
+                "n_model_genes", "n_available_genes", "fraction_available",
+                "missing_coefficient_weight_fraction", "missing_coefficient_weight_warning",
+            ):
+                predictions[name] = predictions["study"].map(
+                    {study: record[name] for study, record in coverage_by_study.items()}
+                )
+            predictions["predicted_age"] = predicted
+            predictions["age_error_years"] = predicted - predictions["age"].to_numpy(float)
+            if method.posthoc_age_calibration:
+                posthoc_calibration_predictions = _crossfit_target_calibration_predictions(
+                    estimator=estimator,
+                    reference=item["age_aware_reference"],
+                    x_target=x_external,
+                    target_ages=external_meta["age"].to_numpy(dtype=float),
+                    target_studies=external_meta["study"].to_numpy(dtype=str),
+                    calibration_mask=~external_evaluation_mask,
+                    gene_availability_by_study={
                         study: _gene_availability_for_study(adata, genes, study)
                         for study in external_meta["study"].astype(str).unique()
                     },
                     target_sexes=external_sexes,
-                    calibration_samples=calibration_samples,
                     seed=calibration_seed,
+                    sample_ids=external_meta.index.to_numpy(dtype=str),
                 )
-            )
-        external_coverage = _gene_coverage(adata, external_positions, genes)
-        for coverage in external_coverage:
-            coverage.update(_coefficient_coverage(
-                adata, genes, coefficients, coverage["study"]
-            ))
-            if coverage["missing_coefficient_weight_warning"]:
-                LOGGER.warning(
-                    "Study %s is missing %.1f%% of absolute coefficient weight; "
-                    "predictions may be unreliable",
-                    coverage["study"],
-                    100 * coverage["missing_coefficient_weight_fraction"],
-                )
-        predictions = external_meta.iloc[np.flatnonzero(external_evaluation_mask)].copy()
-        predicted = estimator.predict(x_external[external_evaluation_mask])
-        coverage_by_study = {record["study"]: record for record in external_coverage}
-        for name in (
-            "n_model_genes", "n_available_genes", "fraction_available",
-            "missing_coefficient_weight_fraction", "missing_coefficient_weight_warning",
-        ):
-            predictions[name] = predictions["study"].map(
-                {study: record[name] for study, record in coverage_by_study.items()}
-            )
-        predictions["predicted_age"] = predicted
-        predictions["age_error_years"] = predicted - predictions["age"].to_numpy(float)
-        if method.posthoc_age_calibration:
-            posthoc_calibration_predictions = _crossfit_target_calibration_predictions(
-                estimator=estimator,
-                reference=item["age_aware_reference"],
-                x_target=x_external,
-                target_ages=external_meta["age"].to_numpy(dtype=float),
-                target_studies=external_meta["study"].to_numpy(dtype=str),
-                calibration_mask=~external_evaluation_mask,
-                gene_availability_by_study={
-                    study: _gene_availability_for_study(adata, genes, study)
-                    for study in external_meta["study"].astype(str).unique()
-                },
-                target_sexes=external_sexes,
-                seed=calibration_seed,
-                sample_ids=external_meta.index.to_numpy(dtype=str),
-            )
-            posthoc_predictions = np.full(len(predictions), np.nan, dtype=float)
-            for study, calibration_group in posthoc_calibration_predictions.groupby(
-                "study", observed=True, sort=True
-            ):
-                study_mask = predictions["study"].astype(str).to_numpy() == str(study)
-                study_positions = np.flatnonzero(study_mask)
-                status = {
-                    "study": str(study),
-                    "n_calibration_predictions": len(calibration_group),
-                }
-                if len(calibration_group) < 3:
-                    status["status"] = "skipped: fewer than three cross-fitted calibration predictions"
+                posthoc_predictions = np.full(len(predictions), np.nan, dtype=float)
+                for study, calibration_group in posthoc_calibration_predictions.groupby(
+                    "study", observed=True, sort=True
+                ):
+                    study_mask = predictions["study"].astype(str).to_numpy() == str(study)
+                    study_positions = np.flatnonzero(study_mask)
+                    status = {
+                        "study": str(study),
+                        "n_calibration_predictions": len(calibration_group),
+                    }
+                    if len(calibration_group) < 3:
+                        status["status"] = "skipped: fewer than three cross-fitted calibration predictions"
+                        posthoc_calibration_by_study[str(study)] = status
+                        continue
+                    calibration_x = calibration_group["predicted_age"].to_numpy(float)
+                    calibration_y = calibration_group["age"].to_numpy(float)
+                    if np.unique(calibration_x).size < 2:
+                        status["status"] = "skipped: calibration predictions have no variation"
+                        posthoc_calibration_by_study[str(study)] = status
+                        continue
+                    slope, intercept = np.polyfit(calibration_x, calibration_y, 1)
+                    calibrated = intercept + slope * predictions.iloc[
+                        study_positions
+                    ]["predicted_age"].to_numpy(float)
+                    posthoc_predictions[study_positions] = calibrated
+                    posthoc_metrics_by_study[str(study)] = _metrics(
+                        predictions.iloc[study_positions]["age"], calibrated
+                    )
+                    status.update({
+                        "status": "fitted",
+                        "slope": float(slope),
+                        "intercept_years": float(intercept),
+                        "external_metrics": posthoc_metrics_by_study[str(study)],
+                    })
                     posthoc_calibration_by_study[str(study)] = status
-                    continue
-                calibration_x = calibration_group["predicted_age"].to_numpy(float)
-                calibration_y = calibration_group["age"].to_numpy(float)
-                if np.unique(calibration_x).size < 2:
-                    status["status"] = "skipped: calibration predictions have no variation"
-                    posthoc_calibration_by_study[str(study)] = status
-                    continue
-                slope, intercept = np.polyfit(calibration_x, calibration_y, 1)
-                calibrated = intercept + slope * predictions.iloc[
-                    study_positions
-                ]["predicted_age"].to_numpy(float)
-                posthoc_predictions[study_positions] = calibrated
-                posthoc_metrics_by_study[str(study)] = _metrics(
-                    predictions.iloc[study_positions]["age"], calibrated
-                )
-                status.update({
-                    "status": "fitted",
-                    "slope": float(slope),
-                    "intercept_years": float(intercept),
-                    "external_metrics": posthoc_metrics_by_study[str(study)],
-                })
-                posthoc_calibration_by_study[str(study)] = status
-            if posthoc_calibration_by_study:
-                predictions["posthoc_calibrated_age"] = posthoc_predictions
-        metrics_by_study = {
-            str(study): _metrics(group["age"], group["predicted_age"].to_numpy(float))
-            for study, group in predictions.groupby("study", observed=True, sort=True)
-        }
-        training_age_coverage = [
-            {
-                "study": str(study),
-                "n_samples": len(group),
-                "minimum_age": float(group["age"].min()),
-                "median_age": float(group["age"].median()),
-                "maximum_age": float(group["age"].max()),
+                if posthoc_calibration_by_study:
+                    predictions["posthoc_calibrated_age"] = posthoc_predictions
+            metrics_by_study = {
+                str(study): _metrics(group["age"], group["predicted_age"].to_numpy(float))
+                for study, group in predictions.groupby("study", observed=True, sort=True)
             }
-            for study, group in train_meta.groupby("study", observed=True, sort=True)
-        ]
-        result = {
-            "method": method.name,
-            "method_name": method.display_name,
-            "method_description": method.description,
-            "feature_representation": method.feature_representation,
-            "training_weighting": "equal total weight per study" if method.equal_study_weight else "equal weight per sample",
-            "within_study_zscore": method.within_study_zscore,
-            "age_aware_study_offset": method.age_aware_study_offset,
-            "sex_adjusted_study_offset": method.sex_adjusted_study_offset,
-            "posthoc_age_calibration": method.posthoc_age_calibration,
-            "cell_type": selected_cell_type,
-            "n_genes": len(genes),
-            "n_training_samples": len(train_meta),
-            "n_external_samples": len(predictions),
-            "n_nonzero_coefficients": (
-                int(np.count_nonzero(coefficients)) if coefficients is not None else None
-            ),
-            "training_studies_present": train_study_ids,
-            "training_gene_intersection": item["training_gene_intersection"],
-            "within_study_zscore_diagnostics": item["within_study_zscore_diagnostics"],
-            "external_within_study_zscore_diagnostics": external_zscore_diagnostics,
-            "age_aware_target_calibration": age_aware_calibration,
-            "training_age_coverage_by_study": training_age_coverage,
-            "best_parameters": item["best_parameters"],
-            "best_training_cv_mae_years": item["cv_best_mae"],
-            "cv_mae_by_held_out_study": item["cv_by_study"],
-            "fit_diagnostics": _fit_diagnostics(estimator, method),
-            "external_gene_coverage_by_study": external_coverage,
-            "external_metrics_by_study": metrics_by_study,
-            "external_metrics_pooled": _metrics(predictions["age"], predicted),
-            "external_metrics_macro_study_mae_years": _mean_study_mae(predictions),
-            "posthoc_age_calibration_by_study": posthoc_calibration_by_study,
-            "posthoc_external_metrics_by_study": posthoc_metrics_by_study,
-        }
-        item.update({
-            "predictions": predictions,
-            "age_aware_calibration": age_aware_calibration,
-            "posthoc_calibration_predictions": posthoc_calibration_predictions,
-            "coefficients": coefficients,
-            "model": model,
-            "result": result,
-        })
-        manifest["methods"].append(result)
+            training_age_coverage = [
+                {
+                    "study": str(study),
+                    "n_samples": len(group),
+                    "minimum_age": float(group["age"].min()),
+                    "median_age": float(group["age"].median()),
+                    "maximum_age": float(group["age"].max()),
+                }
+                for study, group in train_meta.groupby("study", observed=True, sort=True)
+            ]
+            result = {
+                "method": method.name,
+                "method_name": method.display_name,
+                "method_description": method.description,
+                "feature_representation": method.feature_representation,
+                "training_weighting": "equal total weight per study" if method.equal_study_weight else "equal weight per sample",
+                "within_study_zscore": method.within_study_zscore,
+                "age_aware_study_offset": method.age_aware_study_offset,
+                "sex_adjusted_study_offset": method.sex_adjusted_study_offset,
+                "posthoc_age_calibration": method.posthoc_age_calibration,
+                "cell_type": selected_cell_type,
+                "n_genes": len(genes),
+                "n_training_samples": len(train_meta),
+                "n_external_samples": len(predictions),
+                "n_nonzero_coefficients": (
+                    int(np.count_nonzero(coefficients)) if coefficients is not None else None
+                ),
+                "training_studies_present": train_study_ids,
+                "training_gene_intersection": item["training_gene_intersection"],
+                "within_study_zscore_diagnostics": item["within_study_zscore_diagnostics"],
+                "external_within_study_zscore_diagnostics": external_zscore_diagnostics,
+                "age_aware_target_calibration": age_aware_calibration,
+                "training_age_coverage_by_study": training_age_coverage,
+                "best_parameters": item["best_parameters"],
+                "best_training_cv_mae_years": item["cv_best_mae"],
+                "cv_mae_by_held_out_study": item["cv_by_study"],
+                "fit_diagnostics": _fit_diagnostics(estimator, method),
+                "external_gene_coverage_by_study": external_coverage,
+                "external_metrics_by_study": metrics_by_study,
+                "external_metrics_pooled": _metrics(predictions["age"], predicted),
+                "external_metrics_macro_study_mae_years": _mean_study_mae(predictions),
+                "posthoc_age_calibration_by_study": posthoc_calibration_by_study,
+                "posthoc_external_metrics_by_study": posthoc_metrics_by_study,
+            }
+            item.update({
+                "predictions": predictions,
+                "age_aware_calibration": age_aware_calibration,
+                "posthoc_calibration_predictions": posthoc_calibration_predictions,
+                "coefficients": coefficients,
+                "model": model,
+                "result": result,
+            })
+            manifest["methods"].append(result)
 
+            completed.append(item)
+        except ClockEligibilityError as error:
+            skipped_methods.append({"method": method.name, "reason": str(error)})
+            LOGGER.warning("Skipping age-clock method %s: %s", method.name, error)
+        except Exception as error:
+            LOGGER.exception("Age-clock method %s failed during prediction", method.name)
+            failed_methods.append({"method": method.name, "exception": type(error).__name__,
+                                   "message": str(error), "traceback": traceback.format_exc()})
+    fitted = completed
+    if not fitted:
+        if failed_methods:
+            raise ClockFitFailuresError(f"No clock methods succeeded; failures: {failed_methods}")
+        raise ClockEligibilityError(f"No clock methods succeeded; skipped: {skipped_methods}")
+    manifest['status'] = 'partial' if failed_methods else 'complete'
     return ClockFit(manifest, inclusion_counts, fitted)
 
 
@@ -1595,6 +1621,8 @@ def publish_age_clock_fit(fit: ClockFit, output_dir: Path, *, slug: str | None =
     output_type_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = output_type_dir / "age_clock.json"
     newly_fitted_methods = {item["method"].name for item in fit.fitted_methods}
+    unsuccessful_methods = {item['method'] for key in ('skipped_methods', 'failed_methods')
+                            for item in manifest.get(key, [])}
     manifest["newly_fitted_methods"] = sorted(newly_fitted_methods)
     if manifest_path.is_file():
         previous = json.loads(manifest_path.read_text())
@@ -1607,7 +1635,7 @@ def publish_age_clock_fit(fit: ClockFit, output_dir: Path, *, slug: str | None =
         if compatible:
             previous_methods = {
                 item["method"]: item for item in previous.get("methods", [])
-                if item.get("method") not in newly_fitted_methods
+                if item.get("method") not in newly_fitted_methods | unsuccessful_methods
             }
             if previous_methods and not _previous_clock_predictions_match(
                 output_type_dir, previous_methods, fit.fitted_methods
@@ -1777,6 +1805,7 @@ def train_all_age_clocks(
         "successful_cell_types": [],
         "eligibility_skipped_cell_types": [],
         "failed_cell_types": [],
+        "method_skips": [],
     }
     for cell_type in cell_types:
         LOGGER.info("Starting all-cell-type age-clock run for %s", cell_type)
@@ -1808,6 +1837,15 @@ def train_all_age_clocks(
             continue
         results[cell_type] = publish_age_clock_fit(fit, output_dir)
         summary["successful_cell_types"].append(cell_type)
+        if fit.manifest.get('skipped_methods'):
+            summary['method_skips'].append({
+                'cell_type': cell_type, 'skipped_methods': fit.manifest['skipped_methods'],
+            })
+        if fit.manifest.get('failed_methods'):
+            summary['failed_cell_types'].append({
+                'cell_type': cell_type, 'exception': 'ClockMethodFailure',
+                'message': 'One or more methods failed', 'failed_methods': fit.manifest['failed_methods'],
+            })
 
     output_dir.mkdir(parents=True, exist_ok=True)
     summary["cross_cell_type_ensemble"] = aggregate_cross_type_clocks(

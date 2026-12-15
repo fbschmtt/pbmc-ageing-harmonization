@@ -412,6 +412,65 @@ def test_brain_clock_fits_three_training_studies_and_holds_out_rohani26(clock_in
     assert (tmp_path / 'brain-astro/ageing_clock/elastic_net/external_predictions.csv').is_file()
 
 
+def test_ineligible_calibration_method_preserves_baseline(clock_input):
+    from pbmc_pipeline.age_clock import fit_age_clocks
+
+    _, _, input_path, config_path = clock_input
+    result = fit_age_clocks(input_path, config_path, ['external_a', 'external_b'],
+                            cell_type_filter='CD14 monocyte', alphas=[0.1], l1_ratios=[0.5],
+                            method_names=['elastic_net', 'age_aware_study_offset_elastic_net'],
+                            calibration_samples=4)
+    assert [item['method'] for item in result.manifest['methods']] == ['elastic_net']
+    assert result.manifest['skipped_methods'][0]['method'] == 'age_aware_study_offset_elastic_net'
+    assert 'more than 4' in result.manifest['skipped_methods'][0]['reason']
+
+
+def test_unexpected_method_failure_preserves_successful_method(clock_input, monkeypatch):
+    import pbmc_pipeline.age_clock as clock
+
+    original = clock._fit_estimator
+    def failing(method, *args, **kwargs):
+        if method.name == 'rank_elastic_net':
+            raise RuntimeError('injected fitting error')
+        return original(method, *args, **kwargs)
+
+    monkeypatch.setattr(clock, '_fit_estimator', failing)
+    _, _, input_path, config_path = clock_input
+    result = clock.fit_age_clocks(input_path, config_path, ['external_a', 'external_b'],
+                                  cell_type_filter='CD14 monocyte', alphas=[0.1], l1_ratios=[0.5],
+                                  method_names=['elastic_net', 'rank_elastic_net'])
+    assert [item['method'] for item in result.manifest['methods']] == ['elastic_net']
+    assert result.manifest['failed_methods'][0]['method'] == 'rank_elastic_net'
+    assert 'injected fitting error' in result.manifest['failed_methods'][0]['message']
+
+
+def test_all_methods_ineligible_is_explicit(clock_input):
+    from pbmc_pipeline.age_clock import ClockEligibilityError, fit_age_clocks
+
+    _, _, input_path, config_path = clock_input
+    with pytest.raises(ClockEligibilityError, match='No clock methods succeeded'):
+        fit_age_clocks(input_path, config_path, ['external_a', 'external_b'],
+                       cell_type_filter='CD14 monocyte', alphas=[0.1], l1_ratios=[0.5],
+                       method_names=['age_aware_study_offset_elastic_net'], calibration_samples=4)
+
+
+def test_failed_method_is_not_reused_from_previous_publication(clock_input, tmp_path, monkeypatch):
+    import pbmc_pipeline.age_clock as clock
+
+    output = tmp_path / 'clock'
+    _train_fixture(clock_input, output, method_names=['elastic_net', 'rank_elastic_net'], cv=False)
+    original = clock._fit_estimator
+    def failing(method, *args, **kwargs):
+        if method.name == 'rank_elastic_net':
+            raise RuntimeError('injected fitting error')
+        return original(method, *args, **kwargs)
+    monkeypatch.setattr(clock, '_fit_estimator', failing)
+    manifest = _train_fixture(clock_input, output, method_names=['elastic_net', 'rank_elastic_net'], cv=False)
+    assert [item['method'] for item in manifest['methods']] == ['elastic_net']
+    assert manifest['status'] == 'partial'
+    assert manifest['failed_methods'][0]['method'] == 'rank_elastic_net'
+
+
 def test_clock_publication_uses_tissue_qualified_workflow_slug(tmp_path):
     from pbmc_pipeline.age_clock import ClockFit, publish_age_clock_fit
 

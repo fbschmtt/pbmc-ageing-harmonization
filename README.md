@@ -48,7 +48,9 @@ make run-all STUDIES=cima
 This runs the full pipeline, including integration benchmarking, in one Nextflow
 run. Benchmark methods run one at a time. On a constrained machine, use
 `RUN_BENCHMARK=false` and run `make run-integration-benchmark` later. Age clocks
-are optional: enable them with `RUN_CLOCKS=true`.
+are optional: enable them with `RUN_CLOCKS=true`. Blood and brain clocks run
+separately; the default brain holdout is `rohani26`. See [age clocks](docs/analysis/age-clocks.md)
+for eligibility and holdout settings.
 
 Replace `cima` with your study ID or a comma-separated list. This runs
 harmonization, pseudobulk differential expression, focused gene profiles, and

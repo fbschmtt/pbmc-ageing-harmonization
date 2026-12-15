@@ -4,7 +4,8 @@
 
 `make run-age-clock` fits sample-weighted, study-balanced, within-sample rank, within-study
 gene z-score, age-aware study-offset, and age-and-sex-aware study-offset elastic-net clocks
-for one type selected with `CELL_TYPE` (default `cd14-monocyte`; label or slug). Set
+for one type selected with `CELL_TYPE` (default `cd14-monocyte`; blood label or slug,
+or a tissue-prefixed brain slug). Set
 `AGE_CLOCK_METHODS=<comma-separated IDs>` to fit a subset; omit it to fit all eligible
 methods.
 
@@ -23,8 +24,7 @@ remain in its expression features. Its reference fit includes a sex main effect 
 a shared age slope across sexes. It requires canonical female/male labels in the external
 samples and both sexes in training and every leave-one-study-out training fold. If all
 methods are requested and this metadata or overlap is unavailable, the method is recorded
-under `skipped_methods` in the clock manifest while other methods continue; explicitly
-requesting this method raises an error.
+under `skipped_methods` in the clock manifest while other methods continue.
 
 The age-aware method assumes stable age effects, additive site shifts, and reasonably
 comparable calibration and evaluation populations. The standard
@@ -34,7 +34,7 @@ separately from the original external predictions and metrics. Both age-aware me
 pooled training-derived elastic-net feature scaling, not target-study SD scaling.
 
 Training and held-out external evaluation apply the shared adult inclusion rule (age ≥20);
-juvenile pseudobulks are excluded and counted in the inclusion diagnostics. The low-level
+prenatal and juvenile pseudobulks are excluded and counted in the inclusion diagnostics. The low-level
 raw-pseudobulk prediction helper can technically score juveniles, but those predictions are
 outside this adult clock's validated domain.
 Configured study-specific positive diagnoses are excluded from both training and held-out
@@ -47,6 +47,15 @@ type-specific fit failure is recorded in
 `analysis/per_type/age_clock_all_types_summary.json` and the workflow trace, while
 successful types are still reported. The Nextflow run continues and its summary
 records `partial`; strict verification rejects partial runs after completion.
+Within each type, methods that lack the required calibration samples or other
+method-specific eligibility are recorded under `skipped_methods`; unexpected method
+failures are recorded under `failed_methods` and mark the run partial. Other methods
+continue and their successful models are published. If no method succeeds, the type
+is recorded as ineligible or failed, and a run with no successful types is partial.
+The tissue summary lists method skips and failures. Calibration size is never reduced
+automatically. Every training study and configured held-out study must have at least
+one eligible pseudobulk for that cell type; age-aware methods additionally need more
+eligible samples than the calibration count in each validation and held-out study.
 Fitting, per-type reporting, and cross-type aggregation are separate tasks.
 Age-clock models are fitted separately on each available blood and brain pseudobulk.
 Each tissue needs at least three studies. Select a brain type using its tissue-prefixed
@@ -73,13 +82,18 @@ the component clocks share the same input, configuration, and study splits.
 Brain's separate aggregate and run summary are written to
 `analysis/per_type/brain_age_clock_cross_type/` and
 `analysis/per_type/brain_age_clock_all_types_summary.json`.
+An existing clock directory can remain on disk when a later run marks the entire
+cell type ineligible. Check the current workflow trace and tissue summary before
+using or exporting results from a reused output directory.
 To build the aggregate and diagnostics from already fitted per-type clocks without
 refitting them, run `make aggregate-age-clocks`; then run `make site-export` to publish
 the selector option. The aggregate report remains in the analysis outputs;
 it is not copied into the site's HTML report bundle.
 
-Smoke-test with `make run-age-clock-synthetic-test` and check that expected output files
-exist with `make check-age-clock-synthetic-test`. The composed `make run-all-test`
+Smoke-test blood fitting with `make run-age-clock-synthetic-test` and check that expected
+output files exist with `make check-age-clock-synthetic-test`. For the synthetic brain
+fit and holdout test, run `make test-unit PYTEST_ARGS="tests/test_age_clock.py -k brain_clock"`.
+The composed `make run-all-test`
 and `make verify` exercise the same clock workflow against their shared synthetic input.
 
 ## Synthetic age-clock experiments

@@ -6,7 +6,12 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from pbmc_pipeline.age_clock import ClockEligibilityError, fit_age_clocks, publish_age_clock_fit
+from pbmc_pipeline.age_clock import (
+    ClockEligibilityError,
+    ClockFitFailuresError,
+    fit_age_clocks,
+    publish_age_clock_fit,
+)
 from pbmc_pipeline.age_clock_cross_type import aggregate_cross_type_clocks
 from pbmc_pipeline.age_clock_report import generate_cross_type_age_clock_report
 
@@ -28,10 +33,14 @@ def fit(args) -> None:
         )
     except ClockEligibilityError as error:
         status.update(status="ineligible", reason=str(error), exception=type(error).__name__, message=str(error))
+    except ClockFitFailuresError as error:
+        status.update(status="failed", exception=type(error).__name__, message=str(error))
     else:
         # Staging paths differ per task; the cohort identity belongs to the shared source.
         fitted.manifest['input'] = args.input_identity
         publish_age_clock_fit(fitted, args.output_dir, slug=args.slug)
+        status.update(status=fitted.manifest['status'], skipped_methods=fitted.manifest['skipped_methods'],
+                      failed_methods=fitted.manifest['failed_methods'])
     args.status.write_text(json.dumps(status, indent=2) + '\n')
 
 
@@ -44,12 +53,15 @@ def aggregate(args) -> None:
         ]
     else:
         statuses = [json.loads(p.read_text()) for p in args.status_dir.glob('*.json')]
-    completed = [r['cell_type'] for r in statuses if r['status'] == 'complete']
+    completed = [r['cell_type'] for r in statuses if r['status'] in {'complete', 'partial'}]
     ineligible = [r for r in statuses if r['status'] == 'ineligible']
     observed = {r['cell_type'] for r in statuses}
     expected = completed if args.existing else json.loads(args.expected.read_text())
     failed = [{'cell_type': name, 'exception': 'WorkflowTaskFailure', 'message': 'Clock task failed; see the workflow trace.'}
               for name in expected if name not in observed]
+    failed.extend(r for r in statuses if r['status'] in {'failed', 'partial'})
+    method_skips = [{'cell_type': r['cell_type'], 'skipped_methods': r['skipped_methods']}
+                    for r in statuses if r.get('skipped_methods')]
     summary = aggregate_cross_type_clocks(args.input_root, cell_types=completed)
     if summary['methods'] and args.template:
         generate_cross_type_age_clock_report(
@@ -62,7 +74,8 @@ def aggregate(args) -> None:
         'input': cohort.get('input'), 'external_studies': cohort.get('external_studies', []),
         'kind': 'all_cell_type_age_clock_run', 'successful_cell_types': completed,
         'eligibility_skipped_cell_types': ineligible, 'failed_cell_types': failed,
-        'status': 'partial' if failed else 'complete', 'cross_cell_type_ensemble': summary,
+        'method_skips': method_skips,
+        'status': 'partial' if failed or (expected and not completed) else 'complete', 'cross_cell_type_ensemble': summary,
     }, indent=2) + '\n')
 
 

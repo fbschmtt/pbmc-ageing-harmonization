@@ -12,12 +12,12 @@ workflow AGE_CLOCKS {
     main:
     def clock_inputs = pseudobulk_input.toList().flatMap { records ->
         def unsupported = records.findAll { tissue, _input -> !(tissue in ['blood', 'brain']) }
-        if (unsupported) error "Unsupported age-clock tissues: ${unsupported.collect { it[0] }}"
+        if (unsupported) error "Unsupported age-clock tissues: ${unsupported.collect { record -> record[0] }}"
         def selected = records.findAll { tissue, _input ->
             !selection || (selection.startsWith('brain-') ? tissue == 'brain' : tissue == 'blood')
         }
         if (!selected) error "No pseudobulk input matches clock selection '${selection}'"
-        if (selected.collect { it[0] }.unique().size() != selected.size()) error 'Duplicate age-clock pseudobulk tissue inputs'
+        if (selected.collect { record -> record[0] }.unique().size() != selected.size()) error 'Duplicate age-clock pseudobulk tissue inputs'
         selected
     }
     LIST_CLOCK_CELL_TYPES(
@@ -43,16 +43,16 @@ workflow AGE_CLOCKS {
     def publication = FIT_AGE_CLOCK.out.model.join(RENDER_AGE_CLOCK.out.bundle, remainder: true)
         .map { slug, model, rendered -> tuple(slug, rendered ?: model) }
     PUBLISH_AGE_CLOCK(publication)
-    def aggregate_inputs = LIST_CLOCK_CELL_TYPES.out.expected.toList().map { [records: it] }
-        .combine(FIT_AGE_CLOCK.out.model.toList().map { [records: it] })
-        .combine(FIT_AGE_CLOCK.out.status.toList().map { [records: it] })
+    def aggregate_inputs = LIST_CLOCK_CELL_TYPES.out.expected.toList().map { records -> [records: records] }
+        .combine(FIT_AGE_CLOCK.out.model.toList().map { records -> [records: records] })
+        .combine(FIT_AGE_CLOCK.out.status.toList().map { records -> [records: records] })
         .flatMap { expected_box, model_box, status_box ->
             expected_box.records.collect { tissue, expected ->
                 def models = model_box.records
                 def statuses = status_box.records
                 def tissue_models = models.findAll { slug, _model -> tissue == 'brain' ? slug.startsWith('brain-') : !slug.startsWith('brain-') }
                 def tissue_statuses = statuses.findAll { status_tissue, _status -> status_tissue == tissue }.collect { _tissue, status -> status }
-                tuple(tissue, tissue_models.collect { it[0] }, tissue_models.collect { it[1] }, tissue_statuses,
+                tuple(tissue, tissue_models.collect { record -> record[0] }, tissue_models.collect { record -> record[1] }, tissue_statuses,
                     new groovy.json.JsonSlurper().parse(expected))
             }
         }

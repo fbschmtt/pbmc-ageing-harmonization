@@ -42,13 +42,35 @@ export async function files(dir) {
 }
 export async function sourceInventory(input, onSlowHash) {
   const result = []
+  const addClockFile = async (directory, name) => {
+    const path = resolve(directory, name)
+    const rel = relative(directory, path)
+    if (rel.startsWith('..') || rel.startsWith('/')) throw new Error(`Unsafe clock source path: ${name}`)
+    if (await exists(path)) {
+      const source = relative(input, path)
+      result.push({ path: source, sha256: await hashFile(path, (bytesRead) => onSlowHash?.(source, bytesRead)) })
+    }
+  }
   const entries = await readdir(input, { withFileTypes: true })
+  const { cells, manifestPaths } = await readDifferentialExpressionIndex(input, { required: false })
+  const clockCellIds = new Set(cells.map((cell) => cell.id))
   for (const entry of entries.filter((item) => item.isFile() && /^cell_type_manifest_[a-z0-9_-]+\.json$/.test(item.name))) {
     const path = join(input, entry.name)
     result.push({ path: entry.name, sha256: await hashFile(path) })
   }
   for (const entry of entries) {
     if (!entry.isDirectory()) continue
+    const clock = join(input, entry.name, 'ageing_clock')
+    const manifestPath = join(clock, 'age_clock.json')
+    if (clockCellIds.has(entry.name) && await exists(manifestPath)) {
+      await addClockFile(clock, 'age_clock.json')
+      const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+      for (const method of manifest.methods ?? []) {
+        if (typeof method.method !== 'string') continue
+        for (const name of ['cv_oof_predictions.csv', 'external_predictions.csv'])
+          await addClockFile(clock, join(method.method, name))
+      }
+    }
     for (const file of ['report.json', 'executed.ipynb', 'markers.tsv']) {
       const path = join(input, entry.name, 'analysis', file)
       if (await exists(path)) {
@@ -65,7 +87,19 @@ export async function sourceInventory(input, onSlowHash) {
       }
     }
   }
-  const { cells, manifestPaths } = await readDifferentialExpressionIndex(input, { required: false })
+  for (const name of ['age_clock_cross_type', 'brain_age_clock_cross_type']) {
+    const directory = join(input, name)
+    const summaryPath = join(directory, 'summary.json')
+    if (!(await exists(summaryPath))) continue
+    await addClockFile(directory, 'summary.json')
+    const summary = JSON.parse(await readFile(summaryPath, 'utf8'))
+    for (const method of summary.methods ?? []) {
+      for (const split of ['training', 'held_out']) {
+        const path = method[split]?.predictions_file
+        if (typeof path === 'string') await addClockFile(directory, path)
+      }
+    }
+  }
   for (const path of manifestPaths)
     result.push({ path: relative(input, path), sha256: await hashFile(path) })
   for (const cell of cells) {

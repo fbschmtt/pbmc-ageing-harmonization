@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { exportClocks } from './export-clocks.mjs'
+import { sourceInventory } from './release-sources.mjs'
+import { writeDeManifest } from '../tests/de-manifest-fixture.mjs'
 
 it('exports tissue-specific clock models and independent cross-type means', async () => {
   const root = await mkdtemp(join(tmpdir(), 'clock-tissues-'))
@@ -44,4 +46,27 @@ it('exports tissue-specific clock models and independent cross-type means', asyn
     expect(model.heldOut.predictions[0].study).toBe(cell.tissue === 'brain' ? 'rohani26' : 'blood-study')
     expect(model.heldOut.predictions[0].predictedAge).toBe(cell.tissue === 'brain' ? 44 : 42)
   }
+})
+
+it('tracks both per-type and aggregate clock inputs in the release snapshot', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'clock-snapshot-'))
+  for (const dir of ['brain-astro/ageing_clock/elastic_net', 'brain_age_clock_cross_type/elastic_net'])
+    await mkdir(join(root, dir), { recursive: true })
+  await mkdir(join(root, 'brain-astro/differential_expression'), { recursive: true })
+  await writeDeManifest(root, [{ id: 'brain-astro', label: 'Astro', tissue: 'brain',
+    directory: 'brain-astro/differential_expression' }])
+  await writeFile(join(root, 'brain-astro/differential_expression/run_metadata.json'), JSON.stringify({
+    cell_type: 'Astro', tissue: 'brain', models: [],
+  }))
+  await writeFile(join(root, 'brain-astro/ageing_clock/age_clock.json'), JSON.stringify({ methods: [{ method: 'elastic_net' }] }))
+  await writeFile(join(root, 'brain-astro/ageing_clock/elastic_net/external_predictions.csv'), 'first')
+  await writeFile(join(root, 'brain_age_clock_cross_type/summary.json'), JSON.stringify({ methods: [{
+    training: { predictions_file: 'elastic_net/train.csv' }, held_out: { predictions_file: 'elastic_net/held.csv' },
+  }] }))
+  await writeFile(join(root, 'brain_age_clock_cross_type/elastic_net/train.csv'), 'first')
+  const before = await sourceInventory(root)
+  expect(before.map((item) => item.path)).toContain('brain_age_clock_cross_type/elastic_net/train.csv')
+  expect(before.map((item) => item.path)).toContain('brain-astro/ageing_clock/elastic_net/external_predictions.csv')
+  await writeFile(join(root, 'brain-astro/ageing_clock/elastic_net/external_predictions.csv'), 'changed')
+  expect(await sourceInventory(root)).not.toEqual(before)
 })

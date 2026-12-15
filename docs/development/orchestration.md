@@ -98,12 +98,13 @@ released when the DE result channel closes. Per-type profile context is
 collected independently of cross-type DE reporting, so an aggregation failure
 does not prevent successful types from producing gene profiles.
 
-Clock fitting uses the blood pseudobulk when blood and other tissues are both
-available; non-blood inputs are ignored, and a brain-only clock run fails before
-fitting. Fits run per cell type, followed by independent method/comparison
-reporting and cross-type aggregation of successful fits. Eligible skips remain
-explicit records. `PUBLISH_AGE_CLOCK` publishes each `ageing_clock/` directory
-once, with its reports on success or just the current fit if rendering fails.
+Clock fitting dispatches each available blood and brain pseudobulk separately,
+with tissue-specific held-out studies. Fits run per cell type, followed by
+method/comparison reporting and cross-type aggregation within each tissue.
+Method eligibility skips and unexpected failures remain explicit records;
+successful methods can still be published. `PUBLISH_AGE_CLOCK` publishes each
+`ageing_clock/` directory once, with its reports on success or just the current
+fit if rendering fails.
 
 `make test-workflow CHECKS=resume`
 checks that two genes share one preparation task, identical runs reuse all tasks,
