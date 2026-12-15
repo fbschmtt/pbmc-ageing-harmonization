@@ -587,6 +587,45 @@ def test_inclusion_uses_actual_library_sizes_and_finite_ages(clock_input):
     assert counts["by_study"]["train_a"]["excluded_invalid_or_below_minimum_age"] == 1
 
 
+def test_clock_inclusion_excludes_configured_positive_diagnoses(clock_input):
+    adata, config, _, _ = clock_input
+    adata.obs['diagnosis_a'] = [' Yes ', 'No', 'Not assessed', None] * 4
+    adata.obs['diagnosis_b'] = ['no', 'TRUE', '0', None] * 4
+    config['differential_expression']['sample_inclusion']['exclude_positive_diagnosis_fields_by_study'] = {
+        'train_a': ['diagnosis_a', 'diagnosis_b', 'missing_column'],
+        'external_a': ['diagnosis_a', 'diagnosis_b'],
+    }
+    metadata, counts = _metadata_for_type(adata, config, 'CD14 monocyte')
+    assert metadata.index.tolist() == [
+        'bulk_2', 'bulk_3', 'bulk_4', 'bulk_5', 'bulk_6', 'bulk_7',
+        'bulk_10', 'bulk_11', 'bulk_12', 'bulk_13', 'bulk_14', 'bulk_15',
+    ]
+    assert counts['excluded_positive_diagnosis'] == 4
+    assert counts['by_study']['train_a']['excluded_positive_diagnosis'] == 2
+    assert counts['by_study']['external_a']['excluded_positive_diagnosis'] == 2
+
+
+def test_clock_fitting_excludes_positive_diagnoses_from_training_and_holdout(clock_input):
+    from pbmc_pipeline.age_clock import fit_age_clocks
+
+    adata, config, input_path, config_path = clock_input
+    adata.obs['diagnosis'] = 'No'
+    adata.obs.loc[['bulk_0', 'bulk_8'], 'diagnosis'] = 'Yes'
+    config['differential_expression']['sample_inclusion']['exclude_positive_diagnosis_fields_by_study'] = {
+        'train_a': ['diagnosis'], 'external_a': ['diagnosis'],
+    }
+    adata.write_h5ad(input_path)
+    config_path.write_text(json.dumps(config))
+    fitted = fit_age_clocks(input_path, config_path, ['external_a', 'external_b'],
+                            cell_type_filter='CD14 monocyte', alphas=[0.1], l1_ratios=[0.5],
+                            method_names=['elastic_net'])
+    predictions = fitted.fitted_methods[0]['predictions']
+    cv_predictions = fitted.fitted_methods[0]['cv_oof_predictions']
+    assert 'bulk_0' not in cv_predictions.index
+    assert 'bulk_8' not in predictions.index
+    assert fitted.inclusion_counts['excluded_positive_diagnosis'] == 2
+
+
 def test_partial_gene_coverage_aligns_and_zero_fills_but_zero_overlap_fails(clock_input):
     adata, _, _, _ = clock_input
     partial = adata[:, ["gene_0", "gene_2"]].copy()

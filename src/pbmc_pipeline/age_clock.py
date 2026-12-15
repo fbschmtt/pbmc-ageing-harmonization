@@ -31,6 +31,7 @@ from pbmc_pipeline.age_clock_features import (
     within_study_gene_zscore,
 )
 from pbmc_pipeline.config import config_digest, load_analysis_configuration
+from pbmc_pipeline.sample_inclusion import positive_diagnosis_mask
 from pbmc_pipeline.utils import slugify
 
 LOGGER = logging.getLogger(__name__)
@@ -323,6 +324,11 @@ def _metadata_for_type(adata, pipeline: dict, cell_type: str) -> tuple[pd.DataFr
                 excluded_subjects |= keep & excluded
                 keep &= ~excluded
         excluded_masks["excluded_configured_subject_prefix"] = excluded_subjects
+    diagnosis_excluded = positive_diagnosis_mask(
+        obs, obs['study'], inclusion.get('exclude_positive_diagnosis_fields_by_study', {})
+    )
+    excluded_masks['excluded_positive_diagnosis'] = keep & diagnosis_excluded
+    keep &= ~diagnosis_excluded
     counts.update({name: int(mask.sum()) for name, mask in excluded_masks.items()})
     counts["n_eligible_samples"] = int(keep.sum())
     counts["by_study"] = {}

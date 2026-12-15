@@ -32,6 +32,7 @@ from .covariates import (
 )
 from .pydeseq2_diagnostics import cook_replacement_counts, fitted_means_from_final_coefficients
 from .reference_expression import reference_expression
+from .sample_inclusion import positive_diagnosis_mask
 from .utils import slugify
 
 LOGGER = logging.getLogger(__name__)
@@ -143,16 +144,7 @@ def _prepare_metadata(
                     excluded_by_subject_prefix |= study_mask & subject.str.startswith(
                         normalized_prefixes, na=False
                     )
-    excluded_by_positive_diagnosis = pd.Series(False, index=metadata.index)
-    for study, columns in diagnosis_fields.items():
-        study_mask = metadata["study"] == study
-        for column in columns:
-            if column not in obs:
-                continue
-            diagnosis = obs[column].astype("string").str.strip().str.casefold()
-            excluded_by_positive_diagnosis |= study_mask & diagnosis.isin(
-                {"yes", "positive", "true", "1"}
-            )
+    excluded_by_positive_diagnosis = positive_diagnosis_mask(obs, metadata['study'], diagnosis_fields)
     minimum_age = inclusion["minimum_age_years_inclusive"]
     minimum_cells = inclusion["minimum_cells_per_pseudobulk_inclusive"]
     valid_study = metadata["study"].notna() & ~metadata["study"].str.lower().isin(_UNKNOWN)
@@ -302,13 +294,9 @@ def _select_study_optional_covariates(
         for prefix in prefixes:
             matching |= subjects.str.startswith(prefix, na=False)
         valid &= ~((metadata["study"] == study) & matching)
-    for study, columns in inclusion.get("exclude_positive_diagnosis_fields_by_study", {}).items():
-        study_mask = metadata["study"] == study
-        for column in columns:
-            if column not in metadata:
-                continue
-            diagnosis = metadata[column].astype("string").str.strip().str.casefold()
-            valid &= ~(study_mask & diagnosis.isin({"yes", "positive", "true", "1"}))
+    valid &= ~positive_diagnosis_mask(
+        metadata, metadata['study'], inclusion.get('exclude_positive_diagnosis_fields_by_study', {})
+    )
 
     eligible = metadata.loc[valid]
     selected_by_study = {}

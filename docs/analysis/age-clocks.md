@@ -37,6 +37,8 @@ Training and held-out external evaluation apply the shared adult inclusion rule 
 juvenile pseudobulks are excluded and counted in the inclusion diagnostics. The low-level
 raw-pseudobulk prediction helper can technically score juveniles, but those predictions are
 outside this adult clock's validated domain.
+Configured study-specific positive diagnoses are excluded from both training and held-out
+evaluation using the same rule as DE; missing or unassessed diagnoses are retained.
 
 CV candidates run with `AGE_CLOCK_N_JOBS=20` by default; lower it to limit CPU use. Use
 `make run-age-clocks` to fit every cell type present in the pseudobulk. It logs and skips
