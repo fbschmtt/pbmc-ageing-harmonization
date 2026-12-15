@@ -64,8 +64,8 @@ make run-all STUDIES=cima
 
 Replace `cima` with your selected IDs. `run-all` runs core harmonization and
 the analysis branches for tissues represented in the selected studies. For
-example, `make run-all STUDIES=fullard26,catching26` runs the brain studies
-only. When at least two tissue merges are present, it refreshes the combined
+example, `make run-all STUDIES=fullard26,catching26,mathys23,rohani26` runs the
+brain studies only. When at least two tissue merges are present, it refreshes the combined
 cross-tissue comparison after DE completes.
 The workflow generates top age-associated gene profiles, cell-type reports,
 and integration benchmarks for each represented tissue with the required inputs.
@@ -74,8 +74,8 @@ Benchmark methods run one at a time; set
 harmonization only, and `make run-analysis` reuses existing merges for downstream
 analysis. Downstream targets infer tissues from `STUDIES`, then discover the
 matching configured merges under `OUTDIR`; there is no tissue selector. For
-example, `make run-de STUDIES=fullard26,catching26` uses the brain merge if it
-is available. Production stages resume completed tasks.
+example, `make run-de STUDIES=fullard26,catching26,mathys23,rohani26` uses the
+brain merge if it is available. Production stages resume completed tasks.
 For `make run`, an explicit list is
 strict about missing inputs; `STUDIES=all` instead selects available studies and
 records omissions. Review `output/run_manifest.json` to see what was included.

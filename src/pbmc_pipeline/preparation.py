@@ -35,11 +35,28 @@ def prepare_study(
     source_obs.index = source_ids
 
     adapter_name = study["preparation"]["adapter"]
+    allow_cell_subset = study["preparation"].get("allow_cell_subset", False)
     module = importlib.import_module(f"pbmc_pipeline.studies.{adapter_name}")
+    enrich_source_obs = getattr(module, "enrich_source_obs", None)
+    adapter_report = {}
+    if enrich_source_obs is not None:
+        source_obs = enrich_source_obs(source_obs, root)
+        source_obs.index = pd.Index(source_obs.index.astype(str), name="cell_id")
+        adapter_report = source_obs.attrs.get("sample_selection", {})
+        extra_ids = source_obs.index.difference(source_ids)
+        selected_source_ids = source_ids[source_ids.isin(source_obs.index)]
+        valid_subset = (
+            source_obs.index.is_unique
+            and len(extra_ids) == 0
+            and selected_source_ids.equals(source_obs.index)
+        )
+        if not source_obs.index.equals(source_ids) and (
+            not allow_cell_subset or not valid_subset
+        ):
+            raise PreparationError("Adapter source-metadata enrichment changed cell identity or order")
     prepared = module.prepare_cells(source_obs, root)
     prepared["study_doi"] = study["publication_doi"]
     prepared["tissue"] = study["tissue"]
-    allow_cell_subset = study["preparation"].get("allow_cell_subset", False)
     prepared = validate_prepared_cells(
         prepared, source_ids, schema, allow_cell_subset=allow_cell_subset
     )
@@ -65,6 +82,7 @@ def prepare_study(
         "source_n_cells": len(source_ids),
         "n_cells": len(prepared),
         "excluded_n_cells": len(source_ids) - len(prepared),
+        "adapter_selection": adapter_report,
         "columns": list(prepared.columns),
         "technical_batch": {
             "n_batches": int(sample_batches["batch_single_cell"].nunique()),

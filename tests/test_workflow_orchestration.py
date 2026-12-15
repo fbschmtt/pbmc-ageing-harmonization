@@ -236,7 +236,7 @@ def test_verify_does_not_launch_the_separate_workflow_contract_suite():
         ['make', '-n', 'verify'], cwd=ROOT, text=True, capture_output=True, check=True,
     )
     assert 'run-de-synthetic-test OUTDIR=output/test TISSUE=brain' not in result.stdout
-    assert 'run-all-test OUTDIR="output" STUDIES="aida25,cima,terekhova26,fullard26,catching26"' in result.stdout
+    assert 'run-all-test OUTDIR="output" STUDIES="aida25,cima,terekhova26,fullard26,catching26,mathys23,rohani26"' in result.stdout
     assert 'site-test-workflow OUTDIR="output"' in result.stdout
     for check in (
         'check_workflow_modes.py', 'check_configuration_preflight', 'check_workflow_failures',

@@ -1,6 +1,7 @@
 import pandas as pd
+import pytest
 
-from pbmc_pipeline.studies import catching26, fullard26
+from pbmc_pipeline.studies import catching26, fullard26, mathys23, rohani26
 
 
 def test_fullard_maps_open_ended_age_to_85_without_capping_exact_age(tmp_path):
@@ -22,6 +23,7 @@ def test_fullard_maps_open_ended_age_to_85_without_capping_exact_age(tmp_path):
     assert result["age"].iloc[1] == 85
     assert pd.isna(result["age"].iloc[2])
     assert result["alzheimer_disease_status"].tolist() == ["No", "Yes", "No"]
+    assert "AD_status" not in result.columns
     assert result["study_celltype"].tolist() == ["Micro", "Astro_WIF1", "Micro"]
     assert result["diagnosis_summary"].tolist() == ["normal"] * 3
     assert result["genetic_ancestry"].tolist() == ["African", "European", "African"]
@@ -66,3 +68,77 @@ def test_fullard_mixed_year_and_month_stages(tmp_path):
                  "development_stage": ["48-year-old stage", "6-month-old stage", "89-year-old stage"]})
     result = fullard26.prepare_cells(pd.DataFrame(data), tmp_path)
     assert result["age"].tolist() == [48.0, 0.5, 89.0]
+
+
+def test_mathys_maps_ad_pathology_to_shared_diagnosis_fields(tmp_path):
+    source = pd.DataFrame({
+        "Cell_Type": ["Micro", "Astro"],
+        "Individual": ["d1", "d2"],
+        "msex": ["0", "1"],
+        "race": ["1", "2"],
+        "Batch": ["b1", "b1"],
+        "age_death": ["(70,75]", "90+"],
+        "pmi": ["5", "6"],
+        "Pathologic_diagnosis_of_AD": ["yes", "no"],
+    })
+    result = mathys23.prepare_cells(source, tmp_path)
+    assert result["alzheimer_disease_status"].tolist() == ["Yes", "No"]
+    assert result["diagnosis_summary"].tolist() == [
+        "Alzheimer's disease pathology: positive",
+        "Alzheimer's disease pathology: negative",
+    ]
+    assert "Pathologic_diagnosis_of_AD" not in result.columns
+    assert result["ethnicity"].tolist() == ["white", "black or african-american"]
+
+
+def test_rohani_converts_post_conceptional_weeks_to_negative_years(tmp_path):
+    source = pd.DataFrame({
+        "celltype_v2": ["OPC", "OPC", "OPC"],
+        "library": ["a", "b", "c"],
+        "Age": [0.0, 38.0, 5.0],
+        "Age_Unit": ["PCW", "PCW", "Years"],
+        "batch": ["run1", "run1", "run2"],
+    }, index=["cell1", "cell2", "cell3"])
+    workbook = tmp_path / "input_data" / "rohani26" / "media-6.xlsx"
+    workbook.parent.mkdir(parents=True)
+    donors = pd.DataFrame({
+        "SubjectID": ["donor-a", "donor-b", "donor-c"],
+        "Age": [0.0, 38.0, 5.0],
+        "AgeUnits": ["PCW", "PCW", "Years"],
+        "AgeDays": [0, 266, 1826],
+        "Period": [1, 8, 10],
+        "Epoch": [0, 2, 3],
+        "AncestryReported": ["Caucasian"] * 3,
+        "PMI_hours": [5.0, 6.0, 7.0],
+        "pH": [6.4, 6.5, 6.6],
+        "RIN": [7.0, 7.1, 7.2],
+        "SexReported": ["XX", "XY", "XX"],
+        "SexForAnalysis": ["XX", "XY", "XX"],
+        "XIST_depth_RNA": [1.0, 2.0, 3.0],
+        "AncestryPCA": ["Caucasian", "African American", "Hispanic"],
+        "has_snRNA": ["Yes"] * 3,
+        "Usable_sn_eQTL": ["Yes"] * 3,
+        "paired_snRNA_libraries": ["a_GEX", "b_GEX", "c_GEX"],
+    })
+    libraries = pd.DataFrame({
+        "LibraryID": ["a_GEX", "b_GEX", "c_GEX"],
+        "LibraryModality": ["GEX"] * 3,
+        "SubjectID": ["donor-a", "donor-b", "donor-c"],
+        "BioSampleID": ["a", "b", "c"],
+    })
+    with pd.ExcelWriter(workbook) as writer:
+        donors.to_excel(writer, sheet_name="Table S1", index=False, startrow=1)
+        libraries.to_excel(writer, sheet_name="Table S2", index=False, startrow=1)
+
+    enriched = rohani26.enrich_source_obs(source, tmp_path)
+    result = rohani26.prepare_cells(enriched, tmp_path)
+    assert result["age"].iloc[0] == pytest.approx(-38 / (365.2425 / 7))
+    assert result["age"].iloc[1] == pytest.approx(0.0)
+    assert result["age"].iloc[2] == 5.0
+    assert result["sample"].tolist() == ["a", "b", "c"]
+    assert result["subject"].tolist() == ["donor-a", "donor-b", "donor-c"]
+    assert result["sex"].tolist() == ["female", "male", "female"]
+    assert result["pmi"].tolist() == [5.0, 6.0, 7.0]
+    assert result["genetic_ancestry"].tolist() == ["Caucasian", "African American", "Hispanic"]
+    assert result["ethnicity"].tolist() == ["caucasian", "caucasian", "caucasian"]
+    assert result["ethnicity_fine"].tolist() == ["caucasian", "caucasian", "caucasian"]

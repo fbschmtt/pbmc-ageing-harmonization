@@ -14,13 +14,14 @@ the selected type unless the row specifies a denominator.
 | [DE](../../src/pbmc_pipeline/differential_expression.py) | ≥20 for adult fits. Developmental comparison includes ages 0 to <20. Adult trajectories also require age <90 and supported bins. | ≥10 cells, valid site and sex, positive total counts and usable counts over the fitted genes. Complete cases for selected terms. | Subject prefix and positive diagnosis | Measured within study, intersected across studies in each combined fit. |
 | [Reference expression](../../src/pbmc_pipeline/reference_expression.py) | 20 to <30 | ≥10 cells and positive counts. Site and sex may be missing. | Subject prefix only | Measured per study. |
 | [Blood clocks](../../src/pbmc_pipeline/age_clock.py) | ≥20 | ≥10 cells and positive raw library size. Sex requirements depend on the method. | Subject prefix only | Default feature selection uses the training studies in each fold. See [external scoring](age-clocks.md). |
-| [Gene profiles](../../scripts/profile_gene.py) | ≥20 for continuous age. Exploratory age bins also admit juvenile samples. | DE metadata and cell rules, without tissue-specific optional covariates. | Subject prefix and positive diagnosis | Genes measured in every study included in the fit. |
+| [Gene profiles](../../scripts/profile_gene.py) | ≥20 for continuous age. Exploratory age bins admit eligible negative prenatal ages in `-10-0` and juvenile samples below 20. | DE metadata and cell rules, without tissue-specific optional covariates. | Subject prefix and positive diagnosis | Genes measured in every study included in the fit. |
 | [Abundance](#per-type-abundance-in-de-reports) | ≥20 for continuous age, 20 to <90 for age bins | ≥10 denominator cells. Zero cells of the target type are allowed. Complete cases for selected terms. | Reuses DE covariate choices without directly filtering by prefix or diagnosis. | Uses cell counts. |
 
 The subject rule excludes `aida25` subjects starting with `LONZA`. An explicit
-positive (`yes`, `positive`, `true` or `1`) in any configured `fullard26`
-diagnosis field triggers the diagnosis exclusion. Missing, negative and unassessed entries alone do not. Harmonization
-retains these samples. [DE test mode](../development/testing.md#de-test-fixtures)
+positive (`yes`, `positive`, `true` or `1`) in any configured Fullard diagnosis
+field, or in Mathys23 `alzheimer_disease_status`, triggers the diagnosis
+exclusion. Missing, negative and unassessed entries alone do not.
+Harmonization retains these samples. [DE test mode](../development/testing.md#de-test-fixtures)
 bypasses the minimum-cell cutoff for DE and reference expression.
 
 ## Reference expression

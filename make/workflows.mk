@@ -22,8 +22,8 @@ test-data: $(TEST_DATA_CONTAINER_PREREQS) ## Create missing 200-cell H5AD and RD
 download-inputs: image-python ## Best-effort public input download; never runs implicitly
 	$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python scripts/download_inputs.py --project-root /work --studies "$(STUDIES)" $(if $(filter 1 true yes,$(DOWNLOAD_FORCE)),--force,)
 
-download-gene-set-inputs: image-python ## Download GO enrichment inputs and static atlas example pathways
-	$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python scripts/download_inputs.py --project-root /work --artifacts "go_biological_process_gene_sets,go_ontology" $(if $(filter 1 true yes,$(DOWNLOAD_FORCE)),--force,)
+download-gene-set-inputs: image-python ## Download GO, Ensembl gene annotations, and static atlas example pathways
+	$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python scripts/download_inputs.py --project-root /work --artifacts "go_biological_process_gene_sets,go_ontology,ensembl_human_grch38_gtf" $(if $(filter 1 true yes,$(DOWNLOAD_FORCE)),--force,)
 	python3 scripts/download_site_pathways.py --output-dir "$(SITE_PATHWAY_DIR)" $(if $(filter 1 true yes,$(DOWNLOAD_FORCE)),--force,)
 
 download-inputs-strict: image-python ## Explicit download preflight; fail unless every selected artifact is present and valid

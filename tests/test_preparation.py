@@ -66,6 +66,45 @@ def test_onek_adapter_materializes_exactly_one_canonical_row_per_cell(tmp_path):
     assert summary["source_obs_output"] == str(source_obs_output)
 
 
+def test_mathys_donor_metadata_is_joined_into_source_audit_and_canonical_obs(tmp_path):
+    metadata_dir = tmp_path / "input_data/mathys23"
+    metadata_dir.mkdir(parents=True)
+    pd.DataFrame({
+        "subject": ["D1", "D2"], "msex": ["0", "1"],
+        "age_death": ["(70,75]", "90+"], "pmi": ["10", "20"],
+        "race": ["1", "2"], "Pathologic_diagnosis_of_AD": ["no", "yes"],
+    }).to_csv(metadata_dir / "individual_metadata_deidentified.tsv", sep="\t", index=False)
+    source = ad.AnnData(X=np.ones((2, 1)))
+    source.obs = pd.DataFrame({
+        "Cell_Type": ["Astro", "Neuron"], "Major_Cell_Type": ["Glia", "Excitatory"],
+        "Individual": ["D1", "D2"], "Batch": ["B1", "B2"],
+    }, index=["cell_a", "cell_b"])
+    expression = tmp_path / "source.h5ad"
+    source.write_h5ad(expression)
+    output = tmp_path / "mathys.cells.csv.gz"
+    source_obs_output = tmp_path / "mathys.source_obs.csv.gz"
+    report = tmp_path / "mathys.prepare.json"
+
+    prepared = prepare_study(
+        tmp_path, "mathys23", {
+            "publication_doi": "10.1016/j.cell.2023.08.039",
+            "tissue": "brain", "preparation": {"adapter": "mathys23"},
+        }, _schema(), expression, output, report,
+        source_obs_output_path=source_obs_output,
+    )
+
+    source_obs = pd.read_csv(source_obs_output, dtype=str).set_index("cell_id")
+    canonical = read_prepared_cells(output, source.obs_names, _schema())
+    assert prepared["n_cells"] == 2
+    assert source_obs["age_death"].tolist() == ["(70,75]", "90+"]
+    assert source_obs["msex"].tolist() == ["0", "1"]
+    assert source_obs["race"].tolist() == ["1", "2"]
+    assert source_obs["Pathologic_diagnosis_of_AD"].tolist() == ["no", "yes"]
+    assert canonical["age"].tolist() == [72.5, 95.0]
+    assert canonical["sex"].tolist() == ["female", "male"]
+    assert canonical["pmi"].tolist() == [10.0, 20.0]
+
+
 def test_fachrul_adapter_uses_embedded_metadata():
     source = pd.DataFrame(
         {

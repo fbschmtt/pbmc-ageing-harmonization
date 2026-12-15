@@ -41,6 +41,19 @@ as named, checksummed QC figures. The optional published AIFI color table and
 the deterministic fallback are described in the
 [AIFI model setup](../../aifi_models/README).
 
+Each study QC report also compares available Ensembl gene ID/source-symbol pairs
+with the configured Ensembl 116 GRCh38 reference. It reports the number of
+unique pairs, IDs found in the reference, symbol differences and examples, and
+IDs absent from the reference. A difference means the source symbol differs
+from the current Ensembl gene name; it can reflect a source annotation release
+or alias and is not by itself proof of an incorrect source annotation. The
+comparison is recorded in the harmonization provenance JSON and displayed in
+the report's **Ensembl gene ID–symbol comparison** section. If the supplemental
+GTF is unavailable, the report records that the comparison was skipped.
+For sources that provide Ensembl IDs but no symbols, the report instead shows
+the number of IDs mapped by the GTF and examples of IDs it could not map; it
+does not present a self-comparison as a source-symbol discrepancy check.
+
 To generate a report for an existing harmonized output without rerunning the
 study:
 
@@ -209,12 +222,12 @@ analysis or report rendering. Nextflow logs contain the underlying error.
 For a complete production run, `make run-all` executes the core workflow,
 then dispatches differential expression, gene profiles, and cell-type analysis
 for each tissue represented by the selected studies. It also runs detailed
-profiles for the ten lowest-adjusted-p-value age-DE genes in each cell type and
+profiles for the five lowest-adjusted-p-value age-DE genes in each cell type and
 tissue. The profiles are written under
 `<outdir>/analysis/per_gene/<tissue>-<cell-type-slug>/<gene-slug>/`. Run
-`make profile-top-age-genes TOP_AGE_GENE_COUNT=5` to change the number or to
-rerun profiling from existing merged DE results and pseudobulk data. The
-workflow is resumable. It uses the configured `STUDIES`, `OUTDIR`, and
+`make profile-top-age-genes TOP_AGE_GENE_COUNT=10` to override the default of
+five or to rerun profiling from existing merged DE results and pseudobulk data.
+The workflow is resumable. It uses the configured `STUDIES`, `OUTDIR`, and
 `WORK_DIR` values. For test output, run `make run-test`
 first, then `make run-cell-type-analysis-test` to consume the test merge under
 `output/test/`. All test targets publish only beneath `output/test/`.

@@ -304,6 +304,22 @@ def test_optional_age_bin_fit_retains_estimable_results() -> None:
     np.testing.assert_allclose(result.samples['naive_log_expression'], np.log1p(np.arange(2, 8)))
 
 
+def test_optional_age_bin_fit_retains_prenatal_negative_bin() -> None:
+    prepared = age_bin_profile_inputs(
+        [-0.5, -0.3, 0.1, 1.0, 20, 21, 30, 31],
+        ['female', 'male', 'female', 'male'] * 2,
+    )
+
+    result = _fit_age_bin_profile(prepared, 'GENE1')
+
+    assert result.summary['status'] == 'complete'
+    assert result.summary['bins'] == ['-10-0', '0-10', '20-30', '30-40']
+    prenatal = result.predictions.set_index('age_bin').loc['-10-0']
+    assert prenatal['age_bin_start'] == -10
+    assert prenatal['age_bin_end'] == 0
+    assert prenatal['n_samples'] == 2
+
+
 def test_optional_age_bin_fit_keeps_invalid_counts_fatal() -> None:
     prepared = age_bin_profile_inputs([20, 21], ['female', 'male'], counts=np.full((2, 2), 1.5))
 

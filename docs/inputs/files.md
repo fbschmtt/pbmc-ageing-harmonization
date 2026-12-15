@@ -39,6 +39,8 @@ development subsample. To deliberately replace existing files, pass
 | Fullard26 | `input_data/fullard26/e1fd8b32-0855-4ab2-b1c4-3e9dae6fd3b2.h5ad` | CELLxGENE PsychAD; R source | 6,282,532,559 bytes |
 | Fullard26 | `input_data/fullard26/83bb53d2-7eb5-44e1-997e-4875050e104a.h5ad` | CELLxGENE PsychAD; M source | 36,092,670,231 bytes |
 | Catching26 | `input_data/catching26/final_rna_data.h5ad` | [Zenodo RNA matrix](https://zenodo.org/records/18394349) | 18,439,154,935 bytes |
+| Mathys23 | `input_data/mathys23/ad430_matrix.mtx.gz` plus matching barcode, feature, and metadata files | [AD/Aging Brain Atlas](https://cells.ucsc.edu/?ds=ad-aging-brain+ad-aging-brain); direct files from the UCSC Cell Browser | Local development subset |
+| Rohani26 | `input_data/rohani26/matrix.mtx.gz` plus matching barcode, feature, and metadata files | [BrainVar all-cells RNA](https://cells.ucsc.edu/?ds=brainvar+rna); direct files from the UCSC Cell Browser | Local development subset |
 | AIDA25 | `input_data/aida25/3a8a77a6-f069-479c-a2c1-252feafd0106.h5ad` | [CELLxGENE AIDA Phase 1 Data Freeze v2](https://cellxgene.cziscience.com/collections/ced320a1-29f3-47c1-a735-513c7084d508), raw-count H5AD | 14,266,895,920 bytes expected |
 | AIFI | `input_data/aifi/human_immune_health_atlas_full.h5ad` | [Allen Institute Immune Health Atlas download](https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/downloads/scrna/), H5AD | 42,826,405,062 bytes expected |
 | CIMA | `input_data/CIMA/CIMA_RNA_6484974cells_36326genes_compressed.h5ad` | [TrueBlood CIMA resource](https://db.cngb.org/trueblood/cima/resource), directly downloadable scRNA-seq H5AD; raw counts are in `layers["counts"]` and required metadata is embedded in `obs` | 47,611,600,946 bytes published full-file size; the local 2,000-cell subset is intentionally accepted |
@@ -73,6 +75,8 @@ copy can appear present without proving that the complete source was acquired.
 
 | Study | Required path | Role | SHA-256 |
 |---|---|---|---|
+| Mathys23 | `input_data/mathys23/individual_metadata_deidentified.tsv` | [Deidentified individual-level ROSMAP metadata](https://personal.broadinstitute.org/cboix/ad427_data/Data/Metadata/individual_metadata_deidentified.tsv), linked by the source README; supplies sex, binned age, PMI, race, and AD pathology | SHA-256 recorded in the input manifest |
+| Rohani26 | `input_data/rohani26/media-6.xlsx` | [biorxiv supplementary workbook](https://www.biorxiv.org/content/biorxiv/early/2026/11/17/2026.11.15.766341/DC6/embed/media-6.xlsx?download=true); Table S1 supplies donor metadata, Table S2 maps GEX BioSampleID to SubjectID. Browser download is required because the endpoint returns HTTP 403 to the downloader. | SHA-256 and expected size recorded in the input manifest |
 | AIDA25 | `input_data/aida25/mmc1.xlsx` | [Supplementary Table 1 attachment](https://www.cell.com/cms/10.1016/j.cell.2025.02.017/attachment/9a67479a-652f-43f5-8f44-30359d9541d5/mmc1.xlsx); download in a browser because non-browser requests receive a Cloudflare bot challenge (HTTP 403, checked 2026-09-30) | `7610edd1105181e7fecb9e61e25e2668d57433524cc801838ed9c76f92bb4eef` |
 | Terekhova23 | `input_data/terekhova23/mmc2.xlsx` | Donor, visit, BMI, and ethnicity metadata; obtain manually from the publisher study materials | `af8da63efbaf6800da79f4660412ea3100aac88b18748b01679593e29b4444a2` |
 | Terekhova23 | `input_data/terekhova23/cell_to_tube.csv.gz` | Cell ID to demultiplexed tube mapping, generated from manually obtained Synapse metadata | `bf0dede2434136b6f5515210c6c48fb2a7105c60e836ad007b7407856705df5a` |
@@ -96,7 +100,19 @@ compact lookup, first place the original file at
 
 These are pipeline-wide immutable inputs, not study-specific files. They are
 included in every `STUDIES=` selection. `make download-gene-set-inputs` acquires them
-along with the Tissue Ageing Explorer example pathways described below, without study data.
+along with the Ensembl mapping below and the Tissue Ageing Explorer example pathways described below, without study data.
+
+## Ensembl gene annotation
+
+| Required path | Role and source | Integrity handling |
+|---|---|---|
+| `input_data/ensembl/Homo_sapiens.GRCh38.116.gtf.gz` | [Ensembl 116 human GRCh38 GTF](https://ftp.ensembl.org/pub/release-116/gtf/homo_sapiens/Homo_sapiens.GRCh38.116.gtf.gz); maps Rohani26 Ensembl gene IDs to gene symbols | Retrieved by `make download-gene-set-inputs`; the download manifest records the observed SHA-256. Ensembl's 2026-07 platform release includes the latest genesets from Ensembl 116. |
+
+Ensembl 116 is the latest legacy human annotation and its genesets are included
+in the 2026-07 platform release. The versioned GTF URL keeps the mapping
+reproducible across later Ensembl updates. Rohani's source feature IDs remain
+available in `gene_id`; symbols are mapped from GTF `gene_id` and `gene_name`
+attributes. IDs absent from the reference are retained as their original names.
 
 ## Tissue Ageing Explorer example pathways
 

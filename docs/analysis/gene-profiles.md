@@ -35,6 +35,8 @@ table and residual plots against age and library depth. The age-bin model uses
 the configured decade width, includes samples below age 20, adjusts for the
 other varying design terms, and plots standardized fitted levels alongside the
 sample expression values, with residual plots against age and library depth.
+Negative prenatal ages are assigned to a signed `-10-0` bin. This does not
+change the continuous adult-age model or the DE juvenile comparison.
 
 A further model allows a separate linear age slope and intercept per study,
 adjusting for sex and library depth. `age * study` estimates study-specific
@@ -95,7 +97,7 @@ required merged model still fail the profile.
 genes from each tissue's cell-type merged model results. Ranking uses finite
 adjusted p-values in
 `<outdir>/analysis/per_type/<tissue>-<cell-type>/differential_expression/merged.csv`;
-it profiles up to ten genes per type and tissue by default, using each tissue's
+it profiles up to five genes per type and tissue by default, using each tissue's
 merged pseudobulk H5AD. The report paths follow the same
 `analysis/per_gene/<tissue>-<cell-type>/<gene>/` layout as the single-gene target.
 When `run_metadata.json` records a skipped merged model, the selector emits an

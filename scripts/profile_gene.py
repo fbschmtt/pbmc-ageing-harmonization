@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import warnings
 from dataclasses import dataclass
@@ -32,6 +33,16 @@ from pbmc_pipeline.pydeseq2_diagnostics import (
     fitted_means_from_final_coefficients,
 )
 from pbmc_pipeline.utils import slugify
+
+_AGE_BIN_PATTERN = re.compile(r"(-?\d+)-(-?\d+)")
+
+
+def _age_bin_bounds(value: str) -> tuple[int, int]:
+    """Parse signed age-bin bounds, including prenatal bins such as ``-10-0``."""
+    match = _AGE_BIN_PATTERN.fullmatch(str(value))
+    if match is None:
+        raise ValueError(f"Invalid age-bin label: {value!r}")
+    return int(match.group(1)), int(match.group(2))
 
 
 @dataclass(frozen=True)
@@ -244,9 +255,9 @@ def _fit_study_age_bin_trajectories(
         )
     data["_expression"] = values
     data["_study"] = data["study"].astype(str)
-    data["_age_bin_start"] = data["age_bin"].astype(str).str.split(
-        "-", n=1,
-    ).str[0].astype(int)
+    data["_age_bin_start"] = data["age_bin"].astype(str).map(
+        lambda value: _age_bin_bounds(value)[0]
+    )
     observed_starts = data["_age_bin_start"].astype(int)
     all_age_bin_starts = list(range(
         int(observed_starts.min()), int(observed_starts.max()) + bin_width,
@@ -439,7 +450,9 @@ def _collect_cross_cell_type_trajectories(
         if trajectories else pd.DataFrame(columns=_CROSS_TRAJECTORY_COLUMNS)
     )
     if not trajectory_table.empty:
-        starts = trajectory_table["age_bin"].str.split("-", n=1).str[0].astype(int)
+        starts = trajectory_table["age_bin"].map(
+            lambda value: _age_bin_bounds(value)[0]
+        )
         trajectory_table = trajectory_table.assign(_age_bin_start=starts).sort_values(
             ["cell_type", "_age_bin_start"], kind="stable",
         ).drop(columns="_age_bin_start")
@@ -856,7 +869,7 @@ def _fit_age_bin_profile(prepared, gene: str):
 
     observed_age_bins = sorted(
         age_bin_metadata["age_bin"].astype(str).unique(),
-        key=lambda value: int(value.split("-", maxsplit=1)[0]),
+        key=lambda value: _age_bin_bounds(value)[0],
     )
     age_bin_model_metadata = age_bin_metadata.copy()
     age_bin_model_metadata["age_bin"] = pd.Categorical(
@@ -1033,8 +1046,8 @@ def _fit_age_bin_profile(prepared, gene: str):
         interval = np.asarray(prediction.conf_int(), dtype=float)[0]
         age_bin_predictions.append({
             "age_bin": age_bin,
-            "age_bin_start": int(age_bin.split("-", maxsplit=1)[0]),
-            "age_bin_end": int(age_bin.split("-", maxsplit=1)[1]),
+            "age_bin_start": _age_bin_bounds(age_bin)[0],
+            "age_bin_end": _age_bin_bounds(age_bin)[1],
             "n_samples": int((age_bin_samples["age_bin"].astype(str) == age_bin).sum()),
             "fitted_expression": float(np.asarray(prediction.effect).reshape(-1)[0]),
             "ci_lower": float(interval[0]),

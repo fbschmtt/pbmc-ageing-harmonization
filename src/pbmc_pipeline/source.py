@@ -13,11 +13,15 @@ import anndata as ad
 import pandas as pd
 from scipy.io import mmread
 
+from .gene_annotations import read_ensembl_gtf
+
 LOGGER = logging.getLogger(__name__)
 
 
 def read_study_input(root: Path, path: Path, study: dict) -> ad.AnnData:
     """Return an AnnData object without extracting an archive to disk."""
+    if study.get("input_format") == "10x_mtx" and path.suffix != ".h5ad":
+        return _read_10x_mtx(root, study)
     if path.suffix != ".tar":
         return ad.read_h5ad(path)
     return _read_10x_tar(path)
@@ -25,6 +29,8 @@ def read_study_input(root: Path, path: Path, study: dict) -> ad.AnnData:
 
 def read_study_obs(root: Path, path: Path, study: dict) -> pd.DataFrame:
     """Read cell metadata without materializing an H5AD expression matrix."""
+    if study.get("input_format") == "10x_mtx" and path.suffix != ".h5ad":
+        return _read_10x_mtx_obs(root, study)
     del root, study
     if path.suffix == ".tar":
         return _read_10x_tar_obs(path)
@@ -42,6 +48,8 @@ def read_study_counts_as_x(root: Path, path: Path, study: dict) -> ad.AnnData:
     loading X, raw, and every layer before selecting counts.
     """
     counts_source = study["counts_source"]
+    if study.get("input_format") == "10x_mtx" and path.suffix != ".h5ad":
+        return _read_10x_mtx(root, study)
     if path.suffix == ".tar":
         return read_study_input(root, path, study)
 
@@ -216,6 +224,61 @@ def _read_10x_tar(path: Path) -> ad.AnnData:
     return result
 
 
+def _read_10x_mtx_obs(root: Path, study: dict) -> pd.DataFrame:
+    """Read a configured standalone 10x triplet and align its cell metadata."""
+    config = study["input_files"]
+    barcodes = pd.read_csv(root / config["barcodes"], sep="\t", header=None,
+                           dtype="string", keep_default_na=False).iloc[:, 0]
+    barcode_column = config.get("metadata_barcode_column", "cell_id")
+    metadata = pd.read_csv(
+        root / config["metadata"], sep="\t", keep_default_na=False,
+        converters={barcode_column: str},
+    )
+    if barcode_column not in metadata:
+        raise ValueError(f"10x metadata is missing barcode column {barcode_column!r}")
+    if metadata[barcode_column].duplicated().any():
+        raise ValueError(f"10x metadata has duplicate cell IDs in {barcode_column!r}")
+    metadata = metadata.set_index(barcode_column, drop=True)
+    missing = barcodes[~barcodes.isin(metadata.index)]
+    if not missing.empty:
+        raise ValueError(f"10x metadata is missing {len(missing)} matrix barcodes")
+    obs = metadata.loc[barcodes.tolist()].copy()
+    obs.index = pd.Index(barcodes.astype(str), name="cell_id")
+    return obs
+
+
+def _read_10x_mtx(root: Path, study: dict) -> ad.AnnData:
+    """Load one standalone 10x Matrix Market triplet using its source metadata."""
+    config = study["input_files"]
+    obs = _read_10x_mtx_obs(root, study)
+    features = pd.read_csv(root / config["features"], sep="\t", header=None,
+                           dtype="string", keep_default_na=False)
+    matrix_path = root / config["matrix"]
+    opener = gzip.open if matrix_path.suffix == ".gz" else open
+    with opener(matrix_path, "rb") as handle:
+        matrix = mmread(handle).tocsr().transpose().tocsr()
+    if matrix.shape != (len(obs), len(features)):
+        raise ValueError(
+            f"10x matrix dimensions {matrix.shape} do not match "
+            f"{len(obs)} barcodes and {len(features)} features"
+        )
+    feature_ids = features.iloc[:, 0].astype(str)
+    symbols = features.iloc[:, 1].astype(str) if features.shape[1] > 1 else feature_ids
+    annotation = config.get("feature_annotation")
+    if annotation:
+        if annotation.get("format") != "ensembl_gtf":
+            raise ValueError(f"Unsupported feature annotation format: {annotation.get('format')!r}")
+        symbol_map = read_ensembl_gtf(root / annotation["path"])
+        mapped = feature_ids.map(symbol_map).astype("string")
+        # Use the triplet's own symbol when it has one; otherwise map stable
+        # IDs and preserve unmatched identifiers as source IDs.
+        use_reference = symbols.eq(feature_ids)
+        symbols = symbols.mask(use_reference, mapped.fillna(feature_ids))
+    var = pd.DataFrame({"gene_id": feature_ids.to_numpy(), "feature_name": symbols.to_numpy()},
+                       index=pd.Index(feature_ids.to_numpy(), name="gene_id"))
+    return ad.AnnData(X=matrix, obs=obs, var=var)
+
+
 def _archive_prefixes(archive: tarfile.TarFile) -> list[tuple[str, str]]:
     """Find complete GEX triplets and warn about non-GEX/incomplete candidates."""
     barcode_suffix = "_barcodes.tsv.gz"
@@ -240,6 +303,13 @@ def _archive_prefixes(archive: tarfile.TarFile) -> list[tuple[str, str]]:
     return complete
 
 
+def iter_10x_tar_features(path: Path):
+    """Yield feature tables from complete 10x expression triplets in a tar."""
+    with tarfile.open(path) as archive:
+        for _prefix, feature_member in _archive_prefixes(archive):
+            yield _read_tsv_gz(archive, feature_member)
+
+
 def _subject_id(prefix: str) -> str:
     match = re.search(r"_(JB\d+)$", Path(prefix).name)
     if match is None:
@@ -252,4 +322,5 @@ def _read_tsv_gz(archive: tarfile.TarFile, member: str) -> pd.DataFrame:
     if source is None:
         raise ValueError(f"Archive member is not a file: {member}")
     with source, gzip.GzipFile(fileobj=source) as compressed:
-        return pd.read_csv(compressed, sep="\t", header=None)
+        return pd.read_csv(compressed, sep="\t", header=None, dtype="string",
+                           keep_default_na=False)

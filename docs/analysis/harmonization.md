@@ -61,9 +61,10 @@ Per-cell preparation artifacts are generated under
 `<outdir>/harmonization/prepared/`; they are reproducible from the expression
 object plus the declared study dependencies.
 Each study also publishes `<study>.source_obs.csv.gz`, the retained source
-observation metadata keyed by `cell_id`. This sidecar is an audit trail for
-adapter mappings; the harmonized H5AD continues to expose only the canonical
-metadata schema.
+observation metadata keyed by `cell_id`. Adapters may join sample- or
+individual-level source tables before writing this sidecar so both the original
+metadata and its canonical mappings remain auditable. The harmonized H5AD
+continues to expose only the canonical metadata schema.
 
 ### Sample selection gate
 
@@ -72,8 +73,18 @@ so ingestion must retain at most one sample per donor. Study adapters apply any
 source-backed selection before writing harmonized cells; the pseudobulk stage
 checks the resulting one-to-one sample/subject mapping and fails if it is
 violated. Terekhova23 keeps each donor's earliest available visit and filters
-cells to that visit's `Tube_id`. Do not pass repeated visits downstream as
-independent samples; adding them requires a donor-aware analysis design.
+cells to that visit's `Tube_id`. Rohani26 keeps the BioSampleID with the most
+cells per donor; ties go to the alphabetically first BioSampleID. Its paper
+describes same-experiment suffixes as technical replicates and other repeat
+captures as replicates from the same donor, with capture dates helping
+distinguish them. Since the sample is preserved postmortem brain tissue, age
+does not change between capture dates. We therefore use cell count as a simple
+proxy for capture quality and retain one donor sample for DE and residual
+calculations. Table S2 lists 147 GEX BioSampleIDs across 115 donors; 28 donors
+have multiple BioSampleIDs (25 with two, two with three, and one with four).
+The local 2,000-cell input metadata covers 137 of those BioSampleIDs. Do not
+pass repeated samples from one donor downstream as independent observations;
+adding repeated measures requires a donor-aware analysis design.
 
 ### Annotation semantics
 
@@ -92,8 +103,8 @@ them one at a time, and caps training at 100,000 cells. CellTypist feature
 selection retains up to 100 genes per class and trains with `with_mean=True`.
 This cap applies to model training; each shard is still harmonized in full.
 
-Both tissues use the shared core workflow. `make run STUDIES=fullard26,catching26`
-selects the brain studies; `make run` selects all available studies.
+Both tissues use the shared core workflow. `make run STUDIES=fullard26,catching26,mathys23,rohani26`
+selects the configured brain studies; `make run` selects all available studies.
 Fullard shards are checked for overlapping sample/cell identities and matching
 repaired gene universes before annotation. QC and harmonized files remain per
 shard, while their pseudobulks join other brain studies in the brain merge.
@@ -103,20 +114,21 @@ cell-type analysis. Model-specific predictions such as `aifi_l1_majority` and
 available pseudobulk merges; selection and output paths are documented in the
 [differential-expression guide](differential-expression.md).
 
-All Fullard cells are retained through harmonization. At brain DE inclusion,
-Fullard samples are excluded only when a configured diagnosis field has an
-explicit positive value; negative, missing, and “Not assessed” values remain
-eligible. Catching has no disease-diagnosis fields in its source metadata, so
-its samples remain eligible. The diagnosis fields are retained for future
-disease models. The adapters use fields from the source H5ADs; the clinical
-metadata files discussed in the notebooks are not workflow inputs. Fullard's
-putative 10x run assignment was not reliable enough to use as a canonical
-batch field. The local 5,000-cell source copies are development subsets, not
-production data.
+No diagnosis-based filtering occurs during harmonization. At brain DE
+inclusion, Fullard samples are excluded when any configured
+diagnosis field is explicitly positive, and Mathys23 samples are excluded when
+`alzheimer_disease_status` is positive. Negative, missing, and unassessed
+statuses remain eligible. Catching and Rohani26 have no harmonized disease
+status, so their samples remain eligible. Diagnosis metadata remains available
+for disease-focused models. Fullard's putative 10x run assignment was not
+reliable enough to use as a canonical batch field. The local 5,000-cell source
+copies are development subsets, not production data.
 
-Generate per-shard development fixtures with
-`make test-data STUDIES=fullard26,catching26`, then exercise the shared workflow
-with `make run-test STUDIES=fullard26,catching26`. `make test-workflow CHECKS=shards`
+Generate brain development fixtures with
+`make test-data STUDIES=fullard26,catching26,mathys23,rohani26`, then exercise
+the shared workflow with
+`make run-test STUDIES=fullard26,catching26,mathys23,rohani26`.
+`make test-workflow CHECKS=shards`
 checks that overlapping samples, duplicate cells and incompatible gene sets
 block fan-out. `make run-multi-tissue-test` combines blood and brain
 harmonization with the two tissue-specific DE label paths. Test workflows start

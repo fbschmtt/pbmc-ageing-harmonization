@@ -20,12 +20,22 @@ reported for best-effort acquisition:
 make download-inputs STUDIES=aifi
 make download-inputs STUDIES=nehar_belaid26
 make download-inputs STUDIES=fullard26,catching26
+make download-inputs STUDIES=mathys23,rohani26
 make download-gene-set-inputs
 ```
 
+Mathys23 and Rohani26 use direct UCSC Cell Browser file URLs. The Rohani26
+selection also checks for its biorxiv supplementary workbook, which must be
+downloaded in a browser because the file endpoint returns HTTP 403 to the
+downloader. Its local size and SHA-256 are verified. The expression matrices
+are large; local development subsets are recognized by size, and
+`DOWNLOAD_FORCE=true` is required to replace them with the complete sources.
+
 Study selections include the small pipeline-wide GO enrichment inputs in
-`input_data/go/`. Use `make download-gene-set-inputs` to retrieve those files and
-the Tissue Ageing Explorer's example pathways, without downloading study data. Study
+`input_data/go/`; Rohani26 also selects the Ensembl reference under
+`input_data/ensembl/`. Use `make download-gene-set-inputs` to retrieve the GO
+files, the Ensembl 116 GRCh38 human gene annotation used by Rohani26, and the Tissue
+Ageing Explorer's example pathways, without downloading study data. Study
 selections do not download the explorer pathways. GO source files can change upstream, so the
 registry intentionally has no fixed checksum or release requirement; the
 download manifest and each report's enrichment provenance record the exact

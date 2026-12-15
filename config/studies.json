@@ -6,7 +6,7 @@
       "test_input": "3a8a77a6-f069-479c-a2c1-252feafd0106.h5ad",
       "publication_doi": "10.1016/j.cell.2025.02.017",
       "publication_title": "Asian diversity in human immune cells",
-      "publication_citation": "Kock KH et al. Cell. 2025;188(8):2288\u20132306.e24.",
+      "publication_citation": "Kock KH et al. Cell. 2025;188(8):2288–2306.e24.",
       "counts_source": "raw",
       "features": {
         "source_column": "feature_name",
@@ -43,7 +43,7 @@
       "test_input": "human_immune_health_atlas_full.h5ad",
       "publication_doi": "10.1038/s41586-025-09686-5",
       "publication_title": "Multi-omic profiling reveals age-related immune dynamics in healthy adults",
-      "publication_citation": "Gong Q et al. Nature. 2025;648:696\u2013706.",
+      "publication_citation": "Gong Q et al. Nature. 2025;648:696–706.",
       "counts_source": "raw",
       "features": {
         "duplicate_policy": "error"
@@ -260,7 +260,7 @@
       },
       "provenance": {
         "metadata": "embedded H5AD obs fields; no supplementary dependency",
-        "selection": "embedded obs.disease normalized as normal\u2192healthy and systemic lupus erythematosus\u2192systemic_lupus_erythematosus; retain healthy cells only",
+        "selection": "embedded obs.disease normalized as normal→healthy and systemic lupus erythematosus→systemic_lupus_erythematosus; retain healthy cells only",
         "disease_status": "obs.disease; source-backed mapping and healthy-only selection in adapter",
         "sample": "obs.sample_uuid",
         "subject": "obs.donor_id",
@@ -278,8 +278,8 @@
       "input": "input_data/terekhova23/pbmc_gex_raw_with_var_obs.h5ad",
       "test_input": "pbmc_gex_raw_with_var_obs.h5ad",
       "publication_doi": "10.1016/j.immuni.2023.10.013",
-      "publication_title": "Single-cell atlas of healthy human blood unveils age-related loss of NKG2C+GZMB\u2212CD8+ memory T cells and accumulation of type 2 memory T cells",
-      "publication_citation": "Terekhova M et al. Immunity. 2023;56(12):2836\u20132854.e9.",
+      "publication_title": "Single-cell atlas of healthy human blood unveils age-related loss of NKG2C+GZMB−CD8+ memory T cells and accumulation of type 2 memory T cells",
+      "publication_citation": "Terekhova M et al. Immunity. 2023;56(12):2836–2854.e9.",
       "counts_source": "X",
       "features": {
         "duplicate_policy": "error"
@@ -472,6 +472,109 @@
         "study_site": "obs.cohort and obs.Brain_bank are combined as catching26_<cohort>_<brain_bank>; this distinguishes HBCC and the NABEC brain banks (SH, UKY, UMARY). The source cohort is not retained as a separate field.",
         "batch_single_cell": "obs.batch, with sample-nested fallback for inconsistent assignments",
         "disease_status": "Not inferred per cell; all input cells are retained"
+      }
+    },
+    "mathys23": {
+      "input": "input_data/mathys23/ad430_matrix.mtx.gz",
+      "test_input": "brain/mathys23/test.h5ad",
+      "publication_doi": "10.1016/j.cell.2023.08.039",
+      "publication_title": "Single-cell atlas reveals correlates of high cognitive function, dementia, and resilience to Alzheimer’s disease pathology",
+      "tissue": "brain",
+      "input_format": "10x_mtx",
+      "input_files": {
+        "matrix": "input_data/mathys23/ad430_matrix.mtx.gz",
+        "barcodes": "input_data/mathys23/ad430_barcodes.tsv.gz",
+        "features": "input_data/mathys23/ad430_features.tsv.gz",
+        "metadata": "input_data/mathys23/meta.tsv",
+        "metadata_barcode_column": "cellName"
+      },
+      "counts_source": "X",
+      "features": {
+        "source_column": "feature_name",
+        "duplicate_policy": "sum"
+      },
+      "preparation": {
+        "adapter": "mathys23",
+        "dependencies": [
+          "input_data/mathys23/ad430_barcodes.tsv.gz",
+          "input_data/mathys23/ad430_features.tsv.gz",
+          "input_data/mathys23/meta.tsv",
+          "input_data/mathys23/individual_metadata_deidentified.tsv"
+        ]
+      },
+      "annotation": {
+        "method": "celltypist",
+        "reference": "brain"
+      },
+      "provenance": {
+        "metadata": "Cell-level meta.tsv plus deidentified donor table joined by Individual/subject; unmatched donor metadata is fatal",
+        "study_celltype": "meta.tsv Cell_Type; Major_Cell_Type retained in source metadata sidecar",
+        "sample": "Individual; one postmortem specimen per donor",
+        "subject": "Individual",
+        "batch_single_cell": "meta.tsv Batch is used where each Individual maps to one batch. If a donor spans multiple Batch values, shared preparation assigns that donor a sample-specific fallback.",
+        "age": "individual_metadata_deidentified.tsv age_death bins converted to bin midpoints; 90+ uses an inferred 95-year proxy",
+        "pmi": "individual_metadata_deidentified.tsv pmi, hours",
+        "sex": "individual_metadata_deidentified.tsv msex (0 female, 1 male)",
+        "diagnosis_summary": "Pathologic_diagnosis_of_AD is mapped to the shared alzheimer_disease_status Yes/No field and a descriptive diagnosis summary; AD-positive donors are excluded from healthy-age DE fits, while AD-negative donors remain eligible.",
+        "cell_qc": "n_counts, percent_ribo, percent_mito, n_genes, Dataset retained in source observation audit",
+        "ethnicity": "Canonical ethnicity uses the source race coding (1=White, 2=Black or African American); the source variable is race, not a separately reported ethnicity.",
+        "technology": "The associated study reports single-nucleus multiome profiling; this expression input contains its RNA modality. Platform/chemistry is not available in the processed metadata."
+      }
+    },
+    "rohani26": {
+      "input": "input_data/rohani26/matrix.mtx.gz",
+      "test_input": "brain/rohani26/test.h5ad",
+      "publication_doi": "10.64898/2026.11.15.766341",
+      "tissue": "brain",
+      "input_format": "10x_mtx",
+      "input_files": {
+        "matrix": "input_data/rohani26/matrix.mtx.gz",
+        "barcodes": "input_data/rohani26/barcodes.tsv.gz",
+        "features": "input_data/rohani26/features.tsv.gz",
+        "metadata": "input_data/rohani26/meta.tsv",
+        "metadata_barcode_column": "Cell",
+        "feature_annotation": {
+          "format": "ensembl_gtf",
+          "path": "input_data/ensembl/Homo_sapiens.GRCh38.116.gtf.gz"
+        }
+      },
+      "counts_source": "X",
+      "features": {
+        "source_column": "feature_name",
+        "duplicate_policy": "sum"
+      },
+      "preparation": {
+        "adapter": "rohani26",
+        "allow_cell_subset": true,
+        "dependencies": [
+          "input_data/rohani26/barcodes.tsv.gz",
+          "input_data/rohani26/features.tsv.gz",
+          "input_data/rohani26/meta.tsv",
+          "input_data/rohani26/media-6.xlsx",
+          "input_data/ensembl/Homo_sapiens.GRCh38.116.gtf.gz"
+        ]
+      },
+      "annotation": {
+        "method": "celltypist",
+        "reference": "brain"
+      },
+      "provenance": {
+        "study_celltype": "meta.tsv celltype_v2; alternate celltype_v1 and majorclass_v1 labels retained in source audit",
+        "sample": "Table S2 BioSampleID joined to per-cell meta.tsv library; retain the BioSampleID with the largest number of input cells per SubjectID, breaking ties by alphabetically smallest BioSampleID",
+        "subject": "Table S2 BioSampleID maps to SubjectID, which Table S1 identifies as the unique donor ID; Table S1 paired_snRNA_libraries corroborates the donor-library relationship",
+        "sample_selection": "For each donor, retain the BioSampleID represented by the most cells in the aligned input metadata/expression matrix; ties resolve to the alphabetically smallest BioSampleID. Multiple captures are not counted as independent donors. Selection uses cell count as a practical quality proxy because postmortem brain tissue is preserved and biological age does not change between capture dates.",
+        "batch_single_cell": "meta.tsv batch is the source processing batch; sample-specific fallback applies if missing",
+        "age": "Table S1 Age/AgeUnits are canonical and checked against cell metadata; Years are retained directly and PCW is converted to years relative to birth at 38 PCW: (Age - 38) / 52.1775. Inferred from a 40-week gestation with the 2-week LMP offset. Original source and donor age units remain in the source observation audit.",
+        "sex": "Table S1 SexForAnalysis maps genetically validated XX/XY to female/male; SexReported and XIST_depth_RNA remain in the source observation audit",
+        "genetic_ancestry": "Table S1 AncestryPCA is retained as genetically inferred ancestry; AncestryReported maps to the shared ethnicity and ethnicity_fine fields as best-effort reported-ancestry metadata and remains in the source observation audit",
+        "pmi": "Table S1 PMI_hours is canonicalized as pmi in hours; missing donor values remain missing",
+        "technology": "Single-nucleus Multiome (RNA and ATAC); this input contains the RNA modality",
+        "aligner": "Paper methods report Cell Ranger 6.0.1",
+        "genome": "Paper methods report the GRCh38 reference",
+        "include_intronic": "Paper methods report intronic reads included",
+        "donor_covariates": "Table S1 Period, Epoch, AgeDays, pH, RIN, ancestry, sex-validation, and analysis-inclusion fields are retained in the source observation audit",
+        "cell_qc": "nCount_RNA, nFeature_RNA, percent_mt, percent_ribo, low_quality_score, LISI flags and clustering fields retained in source observation audit",
+        "feature_names": "The supplied 10x features contain Ensembl IDs in both columns. Map IDs to gene_name using the Ensembl 116 GRCh38 GTF downloaded as a supplemental input; unmatched identifiers are retained as source IDs."
       }
     }
   }

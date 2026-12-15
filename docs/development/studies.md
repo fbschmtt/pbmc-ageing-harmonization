@@ -29,6 +29,18 @@ workflow stages dispatch configured tissues through the same processes; their
 pseudobulk and optional single-cell merges remain separate. Per-cell-type
 outputs retain tissue identity in their slug and in the shared site export.
 
+## Standalone 10x Matrix Market inputs
+
+For standalone 10x Matrix Market inputs, set `input_format` to `10x_mtx` and
+declare the matrix, barcode, feature, and cell-metadata paths under
+`input_files`. Set `metadata_barcode_column` to the metadata column that matches
+the barcode file. The reader aligns metadata to matrix barcode order and keeps
+cell and feature identifiers as literal strings. If feature IDs need a
+versioned gene-symbol lookup, declare `feature_annotation` there and include
+the annotation file in `preparation.dependencies` and `config/input_sources.json`.
+The configured `input` remains the matrix path; a generated H5AD `test_input`
+continues through the ordinary H5AD reader.
+
 ## Multi-file studies
 
 A study can declare `shards`, an ordered list of objects with stable, unique

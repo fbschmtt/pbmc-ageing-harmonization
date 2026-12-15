@@ -114,12 +114,14 @@ under `analysis/combined/differential_expression/`; other tissues use
 reports are written to `analysis/<tissue>/combined/trajectory/`, and the global
 cross-type comparison is written to `analysis/combined/trajectory/`; it can show
 each tissue's tests in one view without pooling samples or FDR values. The shared site export
-preserves tissue in its records. Fullard diagnosis fields remain in harmonized
-cell metadata; all input cells are retained through harmonization. Explicitly
-positive diagnosis samples are excluded later by the brain DE sample filter,
-while missing and “Not assessed” statuses remain eligible. Catching has no
-source diagnosis fields and remains included. Open-ended age categories remain
-missing rather than being imputed.
+preserves tissue in its records. Study-specific sample selection is applied
+during preparation; diagnosis fields remain in harmonized cell metadata and do
+not filter cells during harmonization. Explicitly
+positive Fullard diagnoses and Mathys23 AD pathology status are excluded later
+by the brain DE sample filter, while missing, negative, and unassessed statuses
+remain eligible. Catching and Rohani26 have no harmonized diagnosis status and
+remain included. Open-ended age categories remain missing rather than being
+imputed.
 
 ### Harmonized expression contract
 

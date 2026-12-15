@@ -244,6 +244,16 @@
       "note": "Pipeline-wide GO Biological Process gene-set input for DE report enrichment. The downloader records the retrieved file hash in input_data/download_manifest.json; report provenance records the hash actually used."
     },
     {
+      "id": "ensembl_human_grch38_gtf",
+      "studies": [
+        "rohani26"
+      ],
+      "path": "input_data/ensembl/Homo_sapiens.GRCh38.116.gtf.gz",
+      "url": "https://ftp.ensembl.org/pub/release-116/gtf/homo_sapiens/Homo_sapiens.GRCh38.116.gtf.gz",
+      "source_page": "https://useast.ensembl.org/Homo_sapiens/Info/Index",
+      "note": "Ensembl 116 GRCh38 human gene annotations, the latest human geneset included in Ensembl's 2026-07 platform release. Used to map Rohani26 Ensembl gene IDs to gene symbols. The downloader records the observed SHA-256."
+    },
+    {
       "id": "go_ontology",
       "studies": [
         "aida25",
@@ -310,6 +320,122 @@
       "expected_size_bytes": 18439154935,
       "local_subset_allowed": true,
       "note": "The local 5,000-cell development subset is not the full published dataset."
+    },
+    {
+      "id": "mathys23_expression",
+      "studies": [
+        "mathys23"
+      ],
+      "path": "input_data/mathys23/ad430_matrix.mtx.gz",
+      "url": "https://cells.ucsc.edu/ad-aging-brain/ad-aging-brain/ad430_matrix.mtx.gz",
+      "source_page": "https://cells.ucsc.edu/?ds=ad-aging-brain+ad-aging-brain",
+      "expected_size_bytes": 20919156983,
+      "local_subset_allowed": true,
+      "note": "Direct UCSC Cell Browser matrix; the checked-in local Matrix Market file is a development subset."
+    },
+    {
+      "id": "mathys23_barcodes",
+      "studies": [
+        "mathys23"
+      ],
+      "path": "input_data/mathys23/ad430_barcodes.tsv.gz",
+      "url": "https://cells.ucsc.edu/ad-aging-brain/ad-aging-brain/ad430_barcodes.tsv.gz",
+      "source_page": "https://cells.ucsc.edu/?ds=ad-aging-brain+ad-aging-brain",
+      "expected_size_bytes": 14275934,
+      "local_subset_allowed": true,
+      "note": "Direct UCSC Cell Browser barcode file; the checked-in local file is a development subset."
+    },
+    {
+      "id": "mathys23_features",
+      "studies": [
+        "mathys23"
+      ],
+      "path": "input_data/mathys23/ad430_features.tsv.gz",
+      "url": "https://cells.ucsc.edu/ad-aging-brain/ad-aging-brain/ad430_features.tsv.gz",
+      "source_page": "https://cells.ucsc.edu/?ds=ad-aging-brain+ad-aging-brain",
+      "expected_size_bytes": 62732
+    },
+    {
+      "id": "mathys23_cell_metadata",
+      "studies": [
+        "mathys23"
+      ],
+      "path": "input_data/mathys23/meta.tsv",
+      "url": "https://cells.ucsc.edu/ad-aging-brain/ad-aging-brain/meta.tsv",
+      "source_page": "https://cells.ucsc.edu/?ds=ad-aging-brain+ad-aging-brain",
+      "expected_size_bytes": 272994015,
+      "local_subset_allowed": true,
+      "note": "Direct UCSC Cell Browser metadata; the checked-in local file is a development subset."
+    },
+    {
+      "id": "mathys23_deidentified_metadata",
+      "studies": [
+        "mathys23"
+      ],
+      "path": "input_data/mathys23/individual_metadata_deidentified.tsv",
+      "url": "https://personal.broadinstitute.org/cboix/ad427_data/Data/Metadata/individual_metadata_deidentified.tsv",
+      "source_page": "https://personal.broadinstitute.org/cboix/ad427_data/Data/Metadata/individual_metadata_deidentified.tsv",
+      "expected_size_bytes": 12571,
+      "sha256": "428a2aaa581a83ea3694c93f2b84e2239ada1b3318926c58ebd54a49ab06113a",
+      "note": "Deidentified Mathys23 donor metadata linked from the source README. The adapter joins subject, sex, age bin, PMI, race, and AD pathology to cells, and the source metadata sidecar retains the original donor fields."
+    },
+    {
+      "id": "rohani26_expression",
+      "studies": [
+        "rohani26"
+      ],
+      "path": "input_data/rohani26/matrix.mtx.gz",
+      "url": "https://cells.ucsc.edu/brainvar/rna/all/matrix.mtx.gz",
+      "source_page": "https://cells.ucsc.edu/?ds=brainvar+rna",
+      "expected_size_bytes": 11425900816,
+      "local_subset_allowed": true,
+      "note": "Direct UCSC BrainVar all-cells RNA matrix; the checked-in local Matrix Market file is a development subset."
+    },
+    {
+      "id": "rohani26_barcodes",
+      "studies": [
+        "rohani26"
+      ],
+      "path": "input_data/rohani26/barcodes.tsv.gz",
+      "url": "https://cells.ucsc.edu/brainvar/rna/all/barcodes.tsv.gz",
+      "source_page": "https://cells.ucsc.edu/?ds=brainvar+rna",
+      "expected_size_bytes": 7415806,
+      "local_subset_allowed": true,
+      "note": "Direct UCSC BrainVar all-cells RNA barcode file; the checked-in local file is a development subset."
+    },
+    {
+      "id": "rohani26_features",
+      "studies": [
+        "rohani26"
+      ],
+      "path": "input_data/rohani26/features.tsv.gz",
+      "url": "https://cells.ucsc.edu/brainvar/rna/all/features.tsv.gz",
+      "source_page": "https://cells.ucsc.edu/?ds=brainvar+rna",
+      "expected_size_bytes": 227768
+    },
+    {
+      "id": "rohani26_cell_metadata",
+      "studies": [
+        "rohani26"
+      ],
+      "path": "input_data/rohani26/meta.tsv",
+      "url": "https://cells.ucsc.edu/brainvar/rna/all/meta.tsv",
+      "source_page": "https://cells.ucsc.edu/?ds=brainvar+rna",
+      "expected_size_bytes": 248843405,
+      "local_subset_allowed": true,
+      "note": "Direct UCSC BrainVar all-cells RNA metadata; the checked-in local file is a development subset."
+    },
+    {
+      "id": "rohani26_donor_metadata",
+      "studies": [
+        "rohani26"
+      ],
+      "path": "input_data/rohani26/media-6.xlsx",
+      "manual_url": "https://www.biorxiv.org/content/biorxiv/early/2026/11/17/2026.11.15.766341/DC6/embed/media-6.xlsx?download=true",
+      "source_page": "https://www.biorxiv.org/content/10.64898/2026.11.15.766341v1",
+      "expected_size_bytes": 59823563,
+      "sha256": "1255e35b1d581ca2baf43f36e5ed8f0f576474e1ad04115c5d9df50bc1ac42ca",
+      "note": "Rohani26 supplementary workbook; Table S1 provides donor metadata and Table S2 links GEX BioSampleID to SubjectID. The biorxiv file endpoint returned HTTP 403 to the downloader, so browser acquisition is required."
     }
   ]
 }

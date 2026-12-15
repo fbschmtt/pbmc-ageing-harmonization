@@ -215,6 +215,63 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "input_format": {
+          "enum": [
+            "10x_mtx"
+          ]
+        },
+        "input_files": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "matrix",
+            "barcodes",
+            "features",
+            "metadata",
+            "metadata_barcode_column"
+          ],
+          "properties": {
+            "matrix": {
+              "type": "string",
+              "minLength": 1
+            },
+            "barcodes": {
+              "type": "string",
+              "minLength": 1
+            },
+            "features": {
+              "type": "string",
+              "minLength": 1
+            },
+            "metadata": {
+              "type": "string",
+              "minLength": 1
+            },
+            "metadata_barcode_column": {
+              "type": "string",
+              "minLength": 1
+            },
+            "feature_annotation": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "format",
+                "path"
+              ],
+              "properties": {
+                "format": {
+                  "enum": [
+                    "ensembl_gtf"
+                  ]
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
         }
       }
     }

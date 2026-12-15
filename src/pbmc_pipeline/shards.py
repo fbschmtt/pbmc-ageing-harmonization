@@ -20,7 +20,7 @@ def validate_feature_universes(study_id: str, paths: dict[str, Path], features: 
     import anndata as ad
     import h5py
 
-    from .harmonize import _feature_names
+    from .gene_annotations import feature_labels
 
     expected = None
     first_shard = None
@@ -28,7 +28,7 @@ def validate_feature_universes(study_id: str, paths: dict[str, Path], features: 
         with h5py.File(path, "r") as handle:
             var = ad.io.read_elem(handle["raw/var" if counts_source == "raw" else "var"])
         data = ad.AnnData(var=var)
-        names = _feature_names(data, features)
+        names = feature_labels(data.var, features)
         missing = names.isna() | names.str.strip().eq("")
         if missing.any():
             names = names.copy()

@@ -5,7 +5,7 @@ STUDIES ?= all
 # production `make run` on all studies; override any test selection with
 # `STUDIES=<comma-separated-list>` when needed.
 TEST_STUDIES ?= aida25,cima,terekhova26
-VERIFY_STUDIES ?= $(TEST_STUDIES),fullard26,catching26
+VERIFY_STUDIES ?= $(TEST_STUDIES),fullard26,catching26,mathys23,rohani26
 NF_PROFILE ?= docker
 NXF ?= nextflow
 WORK_DIR ?= work
@@ -43,7 +43,7 @@ INTEGRATION_BENCHMARK_LOG_LEVEL ?= INFO
 CELL_TYPE ?= cd14-monocyte
 CELL_TYPE_SLUG ?= $(CELL_TYPE)
 GENE ?=
-TOP_AGE_GENE_COUNT ?= 10
+TOP_AGE_GENE_COUNT ?= 5
 CELL_TYPE_INPUT ?= $(OUTDIR)/analysis/per_type/*$(CELL_TYPE_SLUG)*/split.h5ad
 CELL_TYPE_ANALYSIS_INPUT ?= $(OUTDIR)/analysis/per_type/*$(CELL_TYPE_SLUG)*/analysis
 CROSS_TISSUE_PSEUDOBULK_INPUTS ?= $(shell python3 scripts/list_study_merge_inputs.py --outdir "$(OUTDIR)" --studies "$(STUDIES)")

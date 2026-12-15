@@ -101,6 +101,84 @@ display(pd.Series(run_report.get("provenance", {}), name="value").to_frame())
 print(f"Stored object: {adata_backed.n_obs:,} cells × {adata_backed.n_vars:,} genes")
 
 # %% [markdown]
+# ## Ensembl gene ID–symbol comparison
+#
+# Source symbols are compared with the configured Ensembl reference by stable
+# gene ID. Differences can reflect source annotation releases or aliases and do
+# not alone establish that either symbol is incorrect.
+
+# %%
+gene_audit = run_report.get("gene_annotation_audit", {})
+gene_audit_status = gene_audit.get("status", "not_recorded")
+gene_reference = gene_audit.get("reference", {})
+if gene_reference:
+    display(Markdown(
+        f"Reference: **{gene_reference.get('name', 'Ensembl')}** "
+        f"(`{gene_reference.get('path', 'path not recorded')}`)."
+    ))
+if gene_audit_status == "complete":
+    gene_pairs = gene_audit.get("pairs", [])
+    pair_rows = []
+    example_rows = []
+    for pair in gene_pairs:
+        mismatch_fraction = pair.get("mismatch_fraction")
+        pair_rows.append({
+            "ID source": pair["id_source"],
+            "Symbol source": pair["symbol_source"],
+            "Unique ID–symbol pairs": pair["unique_id_symbol_pairs"],
+            "Matched to Ensembl": pair["matched_to_ensembl"],
+            "Source-symbol differences": pair["mismatches"],
+            "Difference fraction": (
+                f"{mismatch_fraction:.1%}" if mismatch_fraction is not None else "n/a"
+            ),
+            "IDs absent from Ensembl": pair["unmapped_ids"],
+        })
+        for example in pair.get("mismatch_examples", []):
+            example_rows.append({
+                "ID source": pair["id_source"],
+                "Symbol source": pair["symbol_source"],
+                "Ensembl gene ID": example["gene_id"],
+                "Source symbol": example["source_symbol"],
+                "Ensembl symbol": example["ensembl_symbol"],
+            })
+    display(pd.DataFrame(pair_rows))
+    if example_rows:
+        display(Markdown("**Examples of source-symbol differences**"))
+        display(pd.DataFrame(example_rows))
+    else:
+        display(Markdown("No source-symbol differences were found among IDs mapped by this reference."))
+    unmapped = [
+        {"ID source": pair["id_source"], "Symbol source": pair["symbol_source"],
+         "Examples absent from reference": "; ".join(pair.get("unmapped_examples", []))}
+        for pair in gene_pairs if pair.get("unmapped_ids")
+    ]
+    if unmapped:
+        display(Markdown("**Unmapped ID examples**"))
+        display(pd.DataFrame(unmapped))
+elif gene_audit_status == "no_comparable_source_pairs":
+    display(Markdown("No Ensembl gene ID and source-symbol pairs were available to compare."))
+elif gene_audit_status == "reference_mapping":
+    mapping = gene_audit.get("mapping", {})
+    display(Markdown(
+        "The source feature table provided Ensembl IDs without independent symbols. "
+        "Feature names were generated from this reference, so source-symbol "
+        "discrepancies cannot be assessed independently."
+    ))
+    display(pd.DataFrame([{
+        "ID source": mapping.get("id_source"),
+        "Unique Ensembl IDs": mapping.get("unique_gene_ids"),
+        "Mapped to symbols": mapping.get("mapped_gene_ids"),
+        "Unmapped IDs": mapping.get("unmapped_gene_ids"),
+    }]))
+    if mapping.get("unmapped_examples"):
+        display(Markdown("**Examples of IDs absent from the reference**"))
+        display(pd.DataFrame({"Ensembl gene ID": mapping["unmapped_examples"]}))
+elif gene_audit_status == "reference_file_missing":
+    display(Markdown("The configured Ensembl reference file is not present; this comparison was skipped."))
+else:
+    display(Markdown(f"Ensembl symbol comparison status: `{gene_audit_status}`."))
+
+# %% [markdown]
 # ## Metadata completeness
 
 # %%

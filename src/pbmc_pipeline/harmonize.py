@@ -4,7 +4,6 @@ import gc
 import json
 import logging
 import platform
-import re
 import time
 from collections.abc import Mapping
 from datetime import datetime, timezone
@@ -16,6 +15,12 @@ import pandas as pd
 
 from .config import config_digest
 from .embedding import prepare_sparse_pca
+from .gene_annotations import (
+    ENSEMBL_FEATURE_RE,
+    audit_gene_annotation_pairs,
+    feature_labels,
+    read_ensembl_gtf,
+)
 from .preparation import normalize_metadata_frame, read_prepared_cells
 from .source import read_study_counts_as_x
 from .validation import validate_counts, validate_output
@@ -179,6 +184,7 @@ def harmonize_study(
     started = time.perf_counter()
     feature_spec = study.get("features", {})
     feature_name_metrics = _feature_name_metrics(adata, feature_spec)
+    gene_annotation_audit = _gene_annotation_audit(root, adata.var, feature_spec, study)
     adata, aggregated_features = _repair_features(adata, feature_spec)
     _log_step(
         study_id, "repair_features", started, aggregated_duplicate_features=aggregated_features,
@@ -253,6 +259,7 @@ def harmonize_study(
         "excluded_input_cells": int(source_input_cells - input_cells),
         "aggregated_duplicate_features": aggregated_features,
         "feature_name_metrics": feature_name_metrics,
+        "gene_annotation_audit": gene_annotation_audit,
         **summary,
         "warnings": warnings,
         "provenance": study.get("provenance", {}),
@@ -372,22 +379,9 @@ def _normalize_missing_metadata(adata, schema: dict) -> None:
     adata.obs = normalize_metadata_frame(adata.obs, schema)
 
 
-ENSEMBL_FEATURE_RE = re.compile(r"^ENS[A-Z]*\d+(?:\.\d+)?$")
-
-
-def _feature_names(adata, spec: dict) -> pd.Series:
-    """Return the configured feature labels before duplicate aggregation."""
-    names = (adata.var[spec["source_column"]].astype("string")
-             if spec.get("source_column") else pd.Series(adata.var_names, index=adata.var_names, dtype="string"))
-    if "split" in spec:
-        rule = spec["split"]
-        names = names.str.split(rule["separator"]).str[rule["index"]]
-    return names
-
-
 def _feature_name_metrics(adata, spec: dict) -> dict[str, int | str]:
     """Summarize symbol-like and identifier-like labels supplied by the source."""
-    names = _feature_names(adata, spec)
+    names = feature_labels(adata.var, spec)
     nonempty = names.notna() & names.str.strip().ne("")
     feature_ids = names.str.match(ENSEMBL_FEATURE_RE, na=False)
     duplicated = names[nonempty].duplicated(keep=False)
@@ -403,11 +397,62 @@ def _feature_name_metrics(adata, spec: dict) -> dict[str, int | str]:
     }
 
 
+def _gene_annotation_audit(
+    root: Path, var: pd.DataFrame, spec: dict, study: dict,
+) -> dict[str, object]:
+    """Summarize source symbols that differ from the configured Ensembl reference."""
+    sources_path = root / "config/input_sources.json"
+    if not sources_path.is_file():
+        return {"status": "reference_registry_missing", "pairs": []}
+    artifacts = json.loads(sources_path.read_text()).get("artifacts", [])
+    artifact = next((item for item in artifacts
+                     if item.get("id") == "ensembl_human_grch38_gtf"), None)
+    if artifact is None:
+        return {"status": "reference_not_configured", "pairs": []}
+    configured_reference = study.get("input_files", {}).get("feature_annotation", {}).get("path")
+    reference_path = root / (configured_reference or artifact["path"])
+    reference_details = {
+        "name": "Ensembl 116 GRCh38",
+        "path": artifact["path"],
+        "source_page": artifact.get("source_page"),
+    }
+    if not audit_gene_annotation_pairs(var, spec, {}):
+        return {"status": "no_comparable_source_pairs", "reference": reference_details, "pairs": []}
+    if not reference_path.is_file():
+        return {"status": "reference_file_missing", "reference": reference_details, "pairs": []}
+    reference = read_ensembl_gtf(reference_path)
+    if configured_reference:
+        id_column = "gene_id" if "gene_id" in var else None
+        gene_ids = (var[id_column].astype("string") if id_column
+                    else pd.Series(var.index.astype(str), index=var.index, dtype="string"))
+        unique_ids = gene_ids.dropna().drop_duplicates()
+        mapped = unique_ids.map(lambda value: reference.get(str(value).rsplit(".", 1)[0]))
+        unmapped = unique_ids[mapped.isna()]
+        return {
+            "status": "reference_mapping",
+            "reference": reference_details,
+            "mapping": {
+                "id_source": id_column or "var_names",
+                "unique_gene_ids": len(unique_ids),
+                "mapped_gene_ids": int(mapped.notna().sum()),
+                "unmapped_gene_ids": int(unmapped.nunique()),
+                "unmapped_examples": unmapped.head(10).tolist(),
+            },
+            "pairs": [],
+        }
+    pairs = audit_gene_annotation_pairs(var, spec, reference)
+    return {
+        "status": "complete" if pairs else "no_comparable_source_pairs",
+        "reference": reference_details,
+        "pairs": pairs,
+    }
+
+
 def _repair_features(adata, spec: dict):
     import pandas as pd
     from scipy import sparse
 
-    names = _feature_names(adata, spec)
+    names = feature_labels(adata.var, spec)
     missing = names.isna() | names.str.strip().eq("")
     if missing.any():
         # Preserve unresolved features under their source identifiers rather

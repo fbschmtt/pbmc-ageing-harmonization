@@ -309,6 +309,9 @@
           "bipolar_disorder_status",
           "parkinson_disease_status",
           "tardive_dyskinesia_status"
+        ],
+        "mathys23": [
+          "alzheimer_disease_status"
         ]
       }
     }

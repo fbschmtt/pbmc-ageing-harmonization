@@ -81,6 +81,97 @@ def test_harmonized_output_keeps_only_selected_counts_in_x(tmp_path, monkeypatch
     assert json.loads((tmp_path / "report.json").read_text())["tissue"] == "blood"
 
 
+def test_harmonization_report_records_ensembl_symbol_discrepancies(tmp_path, monkeypatch):
+    source = ad.AnnData(
+        X=np.array([[1, 2, 3], [4, 5, 6]], dtype=np.int32),
+        obs=pd.DataFrame(index=["cell_a", "cell_b"]),
+        var=pd.DataFrame({
+            "gene_id": ["ENSG1", "ENSG2", "ENSG3"],
+            "gene_symbol": ["OLD_SYMBOL", "RIGHT_SYMBOL", "ENSG3"],
+        }, index=["ENSG1", "ENSG2", "ENSG3"]),
+    )
+    expression = tmp_path / "source.h5ad"
+    source.write_h5ad(expression)
+    prepared_path = tmp_path / "prepared.csv.gz"
+    prepared = _prepared_metadata(_schema(), source.obs_names)
+    prepared["study_doi"] = "10.0000/test"
+    prepared.to_csv(prepared_path, compression="infer")
+    reference_path = tmp_path / "input_data/ensembl/genes.gtf"
+    reference_path.parent.mkdir(parents=True)
+    reference_path.write_text(
+        '1\tEnsembl\tgene\t1\t10\t.\t+\t.\tgene_id "ENSG1"; gene_name "NEW_SYMBOL";\n'
+        '1\tEnsembl\tgene\t11\t20\t.\t+\t.\tgene_id "ENSG2"; gene_name "RIGHT_SYMBOL";\n'
+    )
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/input_sources.json").write_text(json.dumps({
+        "artifacts": [{
+            "id": "ensembl_human_grch38_gtf",
+            "path": "input_data/ensembl/genes.gtf",
+            "source_page": "https://example.test/ensembl",
+        }],
+    }))
+    report_path = tmp_path / "report.json"
+    monkeypatch.setattr("pbmc_pipeline.harmonize._annotate_celltypist", lambda *args: {})
+
+    harmonize_study(
+        tmp_path, "test", {
+            "publication_doi": "10.0000/test", "tissue": "blood", "counts_source": "X",
+            "features": {"source_column": "gene_symbol", "duplicate_policy": "error"},
+            "preparation": {"allow_cell_subset": False},
+            "annotation": {"method": "celltypist", "levels": ["l3"]},
+        },
+        {"processing": {"output_compression": "gzip"}}, _schema(),
+        input_path=expression, prepared_obs_path=prepared_path,
+        output_path=tmp_path / "harmonized.h5ad", report_path=report_path,
+    )
+
+    audit = json.loads(report_path.read_text())["gene_annotation_audit"]
+    assert audit["status"] == "complete"
+    assert audit["reference"]["name"] == "Ensembl 116 GRCh38"
+    assert audit["pairs"] == [{
+        "id_source": "gene_id", "symbol_source": "gene_symbol",
+        "unique_id_symbol_pairs": 3, "matched_to_ensembl": 2, "mismatches": 1,
+        "mismatch_fraction": 0.5, "unmapped_ids": 1,
+        "mismatch_examples": [{
+            "gene_id": "ENSG1", "source_symbol": "OLD_SYMBOL",
+            "ensembl_symbol": "NEW_SYMBOL",
+        }],
+        "unmapped_examples": ["ENSG3"],
+    }]
+
+
+def test_harmonization_report_separates_reference_generated_symbols_from_source_symbols(tmp_path):
+    from pbmc_pipeline.harmonize import _gene_annotation_audit
+
+    reference_path = tmp_path / "input_data/ensembl/genes.gtf"
+    reference_path.parent.mkdir(parents=True)
+    reference_path.write_text(
+        '1\tEnsembl\tgene\t1\t10\t.\t+\t.\tgene_id "ENSG1"; gene_name "GENE1";\n'
+    )
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/input_sources.json").write_text(json.dumps({
+        "artifacts": [{
+            "id": "ensembl_human_grch38_gtf",
+            "path": "input_data/ensembl/genes.gtf",
+        }],
+    }))
+    var = pd.DataFrame({
+        "gene_id": ["ENSG1", "ENSG2"],
+        "feature_name": ["GENE1", "ENSG2"],
+    }, index=["ENSG1", "ENSG2"])
+
+    audit = _gene_annotation_audit(
+        tmp_path, var, {"source_column": "feature_name"},
+        {"input_files": {"feature_annotation": {"path": "input_data/ensembl/genes.gtf"}}},
+    )
+
+    assert audit["status"] == "reference_mapping"
+    assert audit["mapping"] == {
+        "id_source": "gene_id", "unique_gene_ids": 2, "mapped_gene_ids": 1,
+        "unmapped_gene_ids": 1, "unmapped_examples": ["ENSG2"],
+    }
+
+
 def test_feature_repair_clears_stale_gene_id_index_name_before_write(tmp_path):
     source = ad.AnnData(
         X=np.array([[1, 2]], dtype=np.int32),
