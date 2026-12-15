@@ -2,11 +2,13 @@ nextflow.enable.dsl = 2
 
 include { VALIDATE_CONFIGURATION } from './modules/configuration'
 include { GENERATE_SYNTHETIC_PSEUDOBULK } from './modules/synthetic_inputs'
-include { discoverTissueMerges; tissuesForStudies } from './modules/tissue_inputs'
+include { discoverTissueMerges; tissuesForStudies; tissueFromSlug } from './modules/tissue_inputs'
 
 include {
     RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS
     ANALYSE_CELL_TYPE_DE_DIAGNOSTICS
+    PUBLISH_DE_REPORT_REFRESH
+    removePublishedDEReportFiles
 } from './modules/differential_expression'
 
 include { DIFFERENTIAL_EXPRESSION } from './workflows/differential_expression'
@@ -25,29 +27,31 @@ workflow {
         file(root.resolve('input_data/go'), checkIfExists: true)
     )
     if (params.per_type_de_dir) {
-        def report_glob = params.de_cell_type
-            ? "${params.per_type_de_dir}/${params.de_cell_type}/differential_expression"
-            : "${params.per_type_de_dir}/*/differential_expression"
+        def requested = params.de_cell_type?.toString()
+        def qualified = requested && settings.tissues.keySet().any { tissue -> requested.startsWith("${tissue}-") }
+        def targets = qualified ? [requested] : selected_tissues.collect { tissue -> "${tissue}-${requested}".toString() }
         def report_inputs = channel.fromPath(
-            report_glob,
-            type: 'dir',
-            checkIfExists: true,
+            "${params.per_type_de_dir}/*/differential_expression", type: 'dir', checkIfExists: true,
         ).map { result_dir ->
             def name = result_dir.parent.name
-            def matching_tissues = settings.tissues.keySet().collect { tissue -> tissue.toString() }
-                .findAll { tissue -> name.startsWith("${tissue}-") }
-                .sort { left, right -> right.size() <=> left.size() }
-            if (!matching_tissues) error "Per-type directory lacks a configured tissue prefix: ${name}"
-            def tissue = matching_tissues.first()
+            if (requested && !(name in targets)) return null
+            def tissue = tissueFromSlug(name, settings)
             if (!(tissue in selected_tissues)) return null
             def slug = name.substring(tissue.size() + 1)
             tuple(tissue, slug, result_dir)
-        }.filter { record -> record != null }
+        }.ifEmpty { error "No DE results for ${requested ?: 'selected studies'} under ${params.per_type_de_dir}" }
         ANALYSE_CELL_TYPE_DE_DIAGNOSTICS(report_inputs, pipeline_config, go_enrichment_data)
+        def diagnostics = ANALYSE_CELL_TYPE_DE_DIAGNOSTICS.out.diagnostics
         RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS(
-            report_inputs.join(ANALYSE_CELL_TYPE_DE_DIAGNOSTICS.out.diagnostics, by: [0, 1]),
-            pipeline_config,
-            de_report_template,
+            report_inputs.join(diagnostics, by: [0, 1]), pipeline_config, de_report_template,
+        )
+        PUBLISH_DE_REPORT_REFRESH(
+            diagnostics.join(RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS.out.reports,
+                by: [0, 1], remainder: true)
+                .map { tissue, slug, files, reports ->
+                    if (reports == null) removePublishedDEReportFiles(tissue, slug)
+                    tuple(tissue, slug, files, reports ?: [])
+                },
         )
     } else {
         def pseudobulk_inputs

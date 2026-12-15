@@ -1,6 +1,6 @@
 nextflow.enable.dsl = 2
 
-include { SPLIT_CELL_TYPES; ANALYSE_CELL_TYPE; RENDER_CELL_TYPE_REPORT; cellTypeReportInputs; WRITE_CELL_TYPE_MANIFEST } from '../modules/cell_type_analysis'
+include { SPLIT_CELL_TYPES; ANALYSE_CELL_TYPE; RENDER_CELL_TYPE_REPORT; cellTypeReportInputs; cellTypeReportDirectories; WRITE_CELL_TYPE_MANIFEST } from '../modules/cell_type_analysis'
 include { selectCellTypes } from '../modules/cell_type_selection'
 
 workflow CELL_TYPE_ANALYSIS {
@@ -49,12 +49,13 @@ workflow CELL_TYPE_ANALYSIS {
         tuple(tissue, slug, primitive, analysis_files, de_directory)
     }
     RENDER_CELL_TYPE_REPORT(cellTypeReportInputs(report_candidates, pipeline_config, report_template))
+    def report_dirs = cellTypeReportDirectories(RENDER_CELL_TYPE_REPORT.out)
 
     def merged_box = merged_inputs.toList().map { entries -> [entries: entries] }
     def split_box = SPLIT_CELL_TYPES.out.split.toList().map { entries -> [entries: entries] }
     def selected_box = selected_entries.toList().map { entries -> [entries: entries] }
     def analysed_box = ANALYSE_CELL_TYPE.out.analysis.toList().map { entries -> [entries: entries] }
-    def report_box = RENDER_CELL_TYPE_REPORT.out.toList().map { entries -> [entries: entries] }
+    def report_box = report_dirs.toList().map { entries -> [entries: entries] }
     def model_box = models.toList().map { entries -> [entries: entries] }
     def manifest_inputs = merged_box.combine(split_box).combine(selected_box).combine(analysed_box)
         .combine(report_box).combine(model_box).combine(pipeline_config)
@@ -83,6 +84,6 @@ workflow CELL_TYPE_ANALYSIS {
     WRITE_CELL_TYPE_MANIFEST(manifest_inputs)
 
     emit:
-    reports = RENDER_CELL_TYPE_REPORT.out
+    reports = report_dirs
     manifest = WRITE_CELL_TYPE_MANIFEST.out
 }

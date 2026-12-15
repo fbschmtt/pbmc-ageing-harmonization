@@ -85,3 +85,24 @@ def test_selector_keeps_invalid_result_tables_as_errors(tmp_path, contents, erro
     assert result.returncode != 0
     assert error in result.stderr
     assert not output.exists()
+
+
+def test_selector_rejects_colliding_output_names_before_dispatch(tmp_path):
+    (tmp_path / 'merged.csv').write_text(
+        'cell_type,gene,covariate,padj\nTest type,GENE_A,age,0.01\nTest type,GENE-A,age,0.02\n'
+    )
+    output = tmp_path / 'genes.tsv'
+    result = select_genes(tmp_path, output)
+    assert result.returncode != 0
+    assert all(value in result.stderr for value in ('GENE_A', 'GENE-A', 'gene-a'))
+    assert not output.exists()
+
+
+def test_selector_preserves_literal_gene_ids(tmp_path):
+    (tmp_path / 'merged.csv').write_text(
+        'cell_type,gene,covariate,padj\nTest type,001,age,0.01\nTest type,NA,age,0.02\n'
+    )
+    output = tmp_path / 'genes.tsv'
+    result = select_genes(tmp_path, output)
+    assert result.returncode == 0, result.stderr
+    assert output.read_text() == 'Test type\t001\nTest type\tNA\n'

@@ -1,6 +1,6 @@
 nextflow.enable.dsl = 2
 
-include { LIST_CLOCK_CELL_TYPES; FIT_AGE_CLOCK; RENDER_AGE_CLOCK; AGGREGATE_AGE_CLOCKS } from '../modules/age_clocks'
+include { LIST_CLOCK_CELL_TYPES; FIT_AGE_CLOCK; RENDER_AGE_CLOCK; PUBLISH_AGE_CLOCK; AGGREGATE_AGE_CLOCKS } from '../modules/age_clocks'
 
 workflow AGE_CLOCKS {
     take:
@@ -36,6 +36,10 @@ workflow AGE_CLOCKS {
         channel.value(file(root.resolve('reports/age_clock_report.py'), checkIfExists: true)),
         channel.value(file(root.resolve('reports/age_clock_comparison_report.py'), checkIfExists: true)),
     )
+    // A failed render leaves the successful fit available, without stale reports.
+    def publication = FIT_AGE_CLOCK.out.model.join(RENDER_AGE_CLOCK.out.bundle, remainder: true)
+        .map { slug, model, rendered -> tuple(slug, rendered ?: model) }
+    PUBLISH_AGE_CLOCK(publication)
     AGGREGATE_AGE_CLOCKS(
         FIT_AGE_CLOCK.out.model.toList().map { records -> tuple(records.collect { record -> record[0] }, records.collect { record -> record[1] }) },
         FIT_AGE_CLOCK.out.status.toList(),

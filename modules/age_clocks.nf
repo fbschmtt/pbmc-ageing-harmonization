@@ -27,14 +27,6 @@ process FIT_AGE_CLOCK {
     container params.python_image
     tag { slug }
     errorStrategy 'ignore'
-    publishDir { params.age_clock_output ?: "${params.outdir}/analysis/per_type" }, mode: 'copy', overwrite: true,
-        saveAs: { filename ->
-            // Nextflow passes directory outputs by their basename here.
-            // Rebuild the tissue-prefixed destination explicitly.
-            filename.toString().tokenize('/').last() == 'ageing_clock'
-                ? "${slug}/ageing_clock"
-                : null
-        }
     publishDir "${params.outdir}/analysis/combined/age_clocks", mode: 'copy', overwrite: true,
         pattern: '*.status.json'
 
@@ -71,7 +63,6 @@ process RENDER_AGE_CLOCK {
     container params.python_image
     tag { slug }
     errorStrategy 'ignore'
-    publishDir { params.age_clock_output ?: "${params.outdir}/analysis/per_type" }, mode: 'copy', overwrite: true
 
     input:
     tuple val(slug), path(model_dir, stageAs: 'prepared')
@@ -79,6 +70,7 @@ process RENDER_AGE_CLOCK {
     path comparison_template
 
     output:
+    tuple val(slug), path("${slug}/ageing_clock"), emit: bundle
     path "${slug}/ageing_clock/{report.html,executed.ipynb,*/report.html,*/executed.ipynb}", emit: reports
 
     script:
@@ -93,11 +85,32 @@ process RENDER_AGE_CLOCK {
     def fail = params.stub_fail_clock_report && slug == 'failed-type' ? 'exit 37' : ''
     """
     ${fail}
-    mkdir -p ${slug}/ageing_clock/elastic_net
+    mkdir -p ${slug}/ageing_clock
+    cp -a prepared/. ${slug}/ageing_clock/
     printf '%s\n' '<html>Clock comparison stub</html>' > ${slug}/ageing_clock/report.html
     printf '%s\n' '{}' > ${slug}/ageing_clock/executed.ipynb
     printf '%s\n' '<html>Clock method stub</html>' > ${slug}/ageing_clock/elastic_net/report.html
     printf '%s\n' '{}' > ${slug}/ageing_clock/elastic_net/executed.ipynb
+    """
+}
+
+process PUBLISH_AGE_CLOCK {
+    container params.python_image
+    tag { slug }
+    errorStrategy 'ignore'
+    publishDir { params.age_clock_output ?: "${params.outdir}/analysis/per_type" }, mode: 'copy', overwrite: true,
+        saveAs: { name -> "${slug}/${name}" }
+
+    input:
+    tuple val(slug), path(bundle, stageAs: 'prepared')
+
+    output:
+    path 'ageing_clock'
+
+    script:
+    """
+    mkdir ageing_clock
+    cp -a prepared/. ageing_clock/
     """
 }
 

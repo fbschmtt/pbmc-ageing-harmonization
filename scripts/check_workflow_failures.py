@@ -27,6 +27,21 @@ def check_workflow_failures(nextflow: str) -> None:
     ]:
         directory = Path(tempfile.mkdtemp(prefix='analysis-failures.', dir=parent))
         outdir = directory / 'published'
+        if phase == 'reports':
+            # A failed render must not revive reports from a previous fit.
+            clock = outdir / 'analysis/per_type/failed-type/ageing_clock'
+            (clock / 'elastic_net').mkdir(parents=True)
+            for report in (clock / 'report.html', clock / 'elastic_net/report.html'):
+                report.write_text('stale')
+            cell_report = outdir / 'analysis/per_type/failed-type/analysis'
+            (cell_report / 'site-assets').mkdir(parents=True)
+            for name in ('report.html', 'executed.ipynb', 'site-assets.json',
+                         'site-assets/umap.png', 'received_merged_de.csv'):
+                (cell_report / name).write_text('stale')
+            de_report = outdir / 'analysis/per_type/blood-failed-type/differential_expression'
+            de_report.mkdir(parents=True)
+            for name in ('report.html', 'executed.ipynb', 'report_render.log'):
+                (de_report / name).write_text('stale')
         command = [*shlex.split(nextflow), 'run', 'tests/workflows/analysis_failures.nf',
                    '-c', 'nextflow.config', '-profile', 'standard', '-stub-run', '-ansi-log', 'false',
                    '-work-dir', str(directory / 'work'), '--outdir', str(outdir),
@@ -35,6 +50,15 @@ def check_workflow_failures(nextflow: str) -> None:
             result = run_workflow(command, outdir, 'analysis-failures', output=output)
             assert result == 0, f'Expected independent failures to leave Nextflow exit zero; got {result}'
             check_failures(outdir, phase)
+            if phase == 'reports':
+                assert not list(clock.rglob('report.html')), clock
+                assert not any((cell_report / name).exists() for name in (
+                    'report.html', 'executed.ipynb', 'site-assets.json',
+                    'site-assets', 'received_merged_de.csv',
+                )), cell_report
+                assert not any((de_report / name).exists() for name in (
+                    'report.html', 'executed.ipynb', 'report_render.log',
+                )), de_report
 
 
 def main() -> None:

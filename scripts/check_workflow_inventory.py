@@ -29,6 +29,7 @@ ANALYSIS_PROCESSES = frozenset({
     'LIST_CLOCK_CELL_TYPES',
     'FIT_AGE_CLOCK',
     'RENDER_AGE_CLOCK',
+    'PUBLISH_AGE_CLOCK',
     'AGGREGATE_AGE_CLOCKS',
     'RUN_INTEGRATION_METHOD',
     'AGGREGATE_INTEGRATION_METHODS',
@@ -259,7 +260,8 @@ def check_inventory(outdir: Path, *, mode: str, cell_types: str, clock_cell_type
     clock_slug = (clock_cell_type if clock_cell_type.startswith('blood-')
                   else f'blood-{clock_cell_type}')
     clock_slugs = {clock_slug}
-    for process, expected in (('FIT_AGE_CLOCK', clock_slugs), ('RENDER_AGE_CLOCK', clock_slugs)):
+    for process in ('FIT_AGE_CLOCK', 'RENDER_AGE_CLOCK', 'PUBLISH_AGE_CLOCK'):
+        expected = clock_slugs
         actual = set(task_index(tasks, process))
         if not expected or actual != expected:
             raise ValueError(f'{process} selection differs: expected={sorted(expected)}, actual={sorted(actual)}')

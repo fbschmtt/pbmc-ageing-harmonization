@@ -7,6 +7,7 @@ include {
     PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS
     RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS
     ANALYSE_CELL_TYPE_DE_DIAGNOSTICS
+    removePublishedDEReportFiles
 } from '../modules/differential_expression'
 
 workflow DIFFERENTIAL_EXPRESSION {
@@ -83,6 +84,7 @@ workflow DIFFERENTIAL_EXPRESSION {
     ).filter { row -> row[0] != null && row[2] != null }
         .map { tissue, slug, result_dir, diagnostics, reports ->
             def has_report = reports != null
+            if (!has_report) removePublishedDEReportFiles(tissue, slug)
             tuple(tissue, slug, result_dir, diagnostics, has_report, has_report ? reports : diagnostics)
         }
     PUBLISH_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_ASSETS(publication_inputs)

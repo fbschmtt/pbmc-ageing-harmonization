@@ -203,3 +203,36 @@ process RENDER_PER_TYPE_DIFFERENTIAL_EXPRESSION_REPORTS {
     printf '%s\n' 'publication test only' > ${slug}/differential_expression/report_render.log
     """
 }
+
+process PUBLISH_DE_REPORT_REFRESH {
+    tag { "refresh ${tissue}/${slug} DE artifacts" }
+    container params.python_image
+    errorStrategy 'ignore'
+    // The existing DE directory is also the source. Never replace its model files.
+    publishDir "${params.outdir}/analysis/per_type", mode: 'copy', overwrite: true,
+        saveAs: { name -> "${tissue}-${slug}/differential_expression/${name.substring('refresh/'.length())}" }
+
+    input:
+    tuple val(tissue), val(slug), path(diagnostics, stageAs: 'diagnostics/*'),
+        path(reports, stageAs: 'reports/*')
+
+    output:
+    path 'refresh/**', type: 'file'
+
+    script:
+    """
+    mkdir refresh
+    cp -aL diagnostics/. refresh/
+    if [ -d reports ]; then cp -aL reports/. refresh/; fi
+    """
+}
+
+def removePublishedDEReportFiles(tissue, slug) {
+    def destination = file(params.outdir).resolve("analysis/per_type/${tissue}-${slug}/differential_expression")
+    ['report.html', 'executed.ipynb', 'report_render.log'].each { name ->
+        def artifact = destination.resolve(name).toFile()
+        if (artifact.exists() && !artifact.delete() && artifact.exists()) {
+            error "Could not remove stale DE report artifact ${artifact}"
+        }
+    }
+}

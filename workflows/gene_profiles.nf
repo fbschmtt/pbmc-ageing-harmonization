@@ -12,7 +12,18 @@ workflow GENE_PROFILES {
     report_template
 
     main:
-    def profile_records = requests
+    // Also guard direct requests and the extra verification gene, which can
+    // arrive outside a ranked selection. Keep the stream open per tissue.
+    def owners = [:]
+    def profile_records = requests.filter { tissue, slug, cell_type, gene, gene_slug ->
+        def destination = "${tissue}-${slug}/${gene_slug}".toString()
+        def owner = tuple(cell_type, gene)
+        def previous = owners.putIfAbsent(destination, owner)
+        if (previous != null && previous != owner) {
+            error "Conflicting gene profiles for ${destination}: ${previous} and ${owner}"
+        }
+        previous == null
+    }
     def model_requests = profile_records.map { tissue, slug, cell_type, _gene, _gene_slug ->
         tuple(tissue, slug, cell_type)
     }.unique()

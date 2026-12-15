@@ -6,6 +6,7 @@ import pytest
 
 from scripts.check_cell_type_reports import check_reports
 from scripts.check_de_publication import check_publication
+from scripts.check_publication_ownership import check_ownership
 from scripts.check_synthetic_de import _check_sample_distance_outputs
 
 
@@ -111,3 +112,24 @@ def test_synthetic_trajectory_check_validates_distance_matrix_and_cross_study_pa
     matrix.to_csv(matrix_path, index_label="sample_key")
     with pytest.raises(SystemExit, match="symmetric"):
         _check_sample_distance_outputs(trajectory_dir)
+
+
+@pytest.mark.parametrize('other', ['type/analysis', 'type/analysis/report.html'])
+def test_publication_check_rejects_competing_sources_in_either_order(tmp_path, other):
+    log = tmp_path / 'nextflow.log'
+    first = f'PublishDir - publishing file: /work/a -[COPY]-> {tmp_path}/type/analysis/report.html\n'
+    second = f'PublishDir - publishing file: /work/b -[COPY]-> {tmp_path}/{other}\n'
+    for text in (first + second, second + first):
+        log.write_text(text)
+        with pytest.raises(ValueError, match='publications'):
+            check_ownership(log, tmp_path)
+
+
+def test_publication_check_accepts_retries_and_independent_files(tmp_path):
+    log = tmp_path / 'nextflow.log'
+    event = f'PublishDir - publishing file: /work/a -[COPY]-> {tmp_path}/type/analysis/report.html\n'
+    log.write_text(event * 2 + f'PublishDir - publishing file: /work/b -[COPY]-> {tmp_path}/type/analysis/model\n')
+    assert len(check_ownership(log, tmp_path)) == 2
+    log.write_text('')
+    with pytest.raises(ValueError, match='No Nextflow copy events'):
+        check_ownership(log, tmp_path)

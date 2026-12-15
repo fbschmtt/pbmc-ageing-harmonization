@@ -71,7 +71,9 @@ unchanged copy of `pipeline.json`, and supplies that file to downstream tasks.
 In full/harmonization mode, the preflight also checks the study and input-source
 registries and schemas; even RDS conversion waits for it. Clock runs validate
 method IDs, search grids, worker counts, external-study IDs and calibration options
-before fitting. Top-gene counts must be positive integers before dispatch. Eligibility that depends on actual samples is still assessed by
+before fitting. Tissue merge prefixes must be unique even on case-insensitive
+filesystems. An omitted prefix defaults to the tissue name followed by an
+underscore. Top-gene counts must be positive integers before dispatch. Eligibility that depends on actual samples is still assessed by
 the scientific task.
 
 Preflight errors are fatal. The [preflight check](testing.md#workflow-contract-checks)
@@ -100,12 +102,28 @@ Clock fitting uses the blood pseudobulk when blood and other tissues are both
 available; non-blood inputs are ignored, and a brain-only clock run fails before
 fitting. Fits run per cell type, followed by independent method/comparison
 reporting and cross-type aggregation of successful fits. Eligible skips remain
-explicit records. Clock publication is confined to `ageing_clock/` so it does
-not replace a cell-type directory shared with other analyses.
+explicit records. `PUBLISH_AGE_CLOCK` publishes each `ageing_clock/` directory
+once, with its reports on success or just the current fit if rendering fails.
 
 `make test-workflow CHECKS=resume`
 checks that two genes share one preparation task, identical runs reuse all tasks,
 and changing only the report template reruns rendering alone.
+
+## Publication ownership
+
+A task that publishes a directory owns its entire subtree. Tasks sharing a
+directory must publish distinct files. Nextflow can still be copying an
+upstream task's outputs when its downstream tasks finish.
+
+- Single-cell analysis publishes the H5AD, metadata and tables. Rendering
+  publishes the notebook, HTML and site assets. The manifest reads the
+  complete report from the task work directory.
+- A full DE run assembles each type's model, diagnostics and available reports
+  before publication. `make render-de-reports` refreshes only diagnostics and
+  report files. Use `CELL_TYPE=blood-cd14-monocyte` for one tissue or
+  `CELL_TYPE=cd14-monocyte` for matching types across selected tissues.
+- Gene selection rejects distinct gene IDs that map to one output name within
+  a tissue and cell type. The error identifies both IDs and the shared name.
 
 ## Failure isolation
 

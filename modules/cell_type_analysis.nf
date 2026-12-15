@@ -81,14 +81,42 @@ workflow ANALYSE_EXISTING_CELL_TYPE_SPLITS {
     primitives.join(ANALYSE_CELL_TYPE.out.analysis.map { tissue, slug, directory -> tuple(tissue, slug, directory) }, by: [0, 1])
 }
 
+def isCellTypeReportFile(name) {
+    name in ['report.html', 'executed.ipynb', 'site-assets.json', 'site-assets', 'received_merged_de.csv']
+}
+
+def removePublishedCellTypeReportFiles(slug) {
+    def destination = file(params.outdir).resolve("analysis/per_type/${slug}/analysis")
+    ['report.html', 'executed.ipynb', 'site-assets.json', 'site-assets', 'received_merged_de.csv'].each { name ->
+        def artifact = destination.resolve(name).toFile()
+        if (artifact.exists()) {
+            def removed = artifact.isDirectory() ? artifact.deleteDir() : artifact.delete()
+            if (!removed && artifact.exists()) error "Could not remove stale cell-type report artifact ${artifact}"
+        }
+    }
+}
+
 def cellTypeReportInputs(report_inputs, pipeline_config, report_template) {
     report_inputs.combine(pipeline_config).combine(report_template)
         .map { tissue, slug, primitive, analysis_files, de_directory, config, template ->
+            // Rendering failures are ignored, so clear prior report-owned files first.
+            removePublishedCellTypeReportFiles(slug)
             def merged_de_input = de_directory == null ? null : de_directory.resolve('merged.csv')
             def has_merged_de = merged_de_input != null && merged_de_input.isFile()
-            tuple(tissue, slug, primitive, analysis_files, has_merged_de,
+            // Only a standalone render from another directory must publish the analysis too.
+            def destination = file(params.outdir).resolve("analysis/per_type/${slug}/analysis")
+            def external_analysis = params.cell_type_analysis_input && analysis_files.first().parent != destination
+            def inputs = analysis_files.findAll { path -> !isCellTypeReportFile(path.name) }
+            tuple(tissue, slug, primitive, inputs, external_analysis, has_merged_de,
                 has_merged_de ? merged_de_input : config, config, template)
         }
+}
+
+def cellTypeReportDirectories(outputs) {
+    // The manifest reads the complete task directory, independent of asynchronous publication.
+    outputs.map { tissue, slug, paths ->
+        tuple(tissue, slug, paths.find { path -> path.name == 'report.html' }.parent)
+    }
 }
 
 workflow RENDER_CELL_TYPE_REPORTS {
@@ -101,22 +129,27 @@ workflow RENDER_CELL_TYPE_REPORTS {
     RENDER_CELL_TYPE_REPORT(cellTypeReportInputs(report_inputs, pipeline_config, report_template))
 
     emit:
-    RENDER_CELL_TYPE_REPORT.out.map { _tissue, slug, directory -> tuple(slug, directory) }
+    cellTypeReportDirectories(RENDER_CELL_TYPE_REPORT.out).map { _tissue, slug, directory -> tuple(slug, directory) }
 }
 
 process RENDER_CELL_TYPE_REPORT {
     tag { slug }
     errorStrategy 'ignore'
     publishDir "${params.outdir}/analysis/per_type", mode: 'copy', overwrite: true,
-        saveAs: { filename -> "${filename}/analysis" }
+        saveAs: { filename ->
+            // Never replace the directory or files owned by ANALYSE_CELL_TYPE.
+            def relative = filename.substring(slug.size() + 1)
+            external_analysis || isCellTypeReportFile(relative.tokenize('/').first())
+                ? "${slug}/analysis/${relative}" : null
+        }
 
     input:
     tuple val(tissue), val(slug), path(primitive), path(analysis_files, stageAs: 'analysis_result/*'),
-        val(has_merged_de), path(merged_de_input, stageAs: 'merged_de_input'),
+        val(external_analysis), val(has_merged_de), path(merged_de_input, stageAs: 'merged_de_input'),
         path(pipeline_config), path(report_template)
 
     output:
-    tuple val(tissue), val(slug), path("${slug}")
+    tuple val(tissue), val(slug), path("${slug}/**", type: 'file', arity: '1..*')
 
     script:
     """
@@ -141,6 +174,9 @@ process RENDER_CELL_TYPE_REPORT {
     fi
     printf '%s\n' '<html>Cell report stub</html>' > ${slug}/report.html
     printf '%s\n' '{}' > ${slug}/executed.ipynb
+    mkdir -p ${slug}/site-assets
+    touch ${slug}/site-assets/umap.png
+    printf '%s\n' '{}' > ${slug}/site-assets.json
     """
 }
 

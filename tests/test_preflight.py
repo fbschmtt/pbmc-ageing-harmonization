@@ -70,3 +70,13 @@ def test_all_clock_methods_require_calibration_if_age_aware_is_included(clock_op
     clock_options['methods'] = ''
     with pytest.raises(ConfigurationError, match='calibration'):
         validate_clock_options(clock_options)
+
+
+@pytest.mark.parametrize('prefix', ['blood_', 'BLOOD_'])
+def test_tissue_merge_prefix_must_not_collide_with_default(configuration, prefix):
+    document = json.loads(configuration.read_text())
+    document['tissues']['blood'].pop('merge_artifact_prefix')
+    document['tissues']['brain']['merge_artifact_prefix'] = prefix
+    configuration.write_text(json.dumps(document))
+    with pytest.raises(ConfigurationError, match='merge_artifact_prefix.*blood.*brain'):
+        validate_preflight(configuration, sections=('processing',))

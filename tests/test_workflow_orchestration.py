@@ -189,7 +189,7 @@ def test_analysis_modules_declare_the_python_container_on_their_processes():
                              'PREPARE_GENE_PROFILE_MODEL', 'FIT_GENE_PROFILE',
                              'RENDER_GENE_PROFILE'),
         'age_clocks.nf': ('LIST_CLOCK_CELL_TYPES', 'FIT_AGE_CLOCK',
-                          'RENDER_AGE_CLOCK', 'AGGREGATE_AGE_CLOCKS'),
+                          'RENDER_AGE_CLOCK', 'PUBLISH_AGE_CLOCK', 'AGGREGATE_AGE_CLOCKS'),
         'synthetic_inputs.nf': ('GENERATE_SYNTHETIC_PSEUDOBULK',),
     }
     for filename, process_names in modules.items():
@@ -205,12 +205,6 @@ def test_gene_profile_context_is_released_per_tissue_and_flushes_partial_de_grou
     assert '.groupTuple(by: 0, remainder: true)' in differential_expression
     assert 'grouped_de_results.map { tissue, _slugs, directories ->' in gene_profiles
     assert 'tuple(tissue, directories)' in gene_profiles
-
-
-def test_age_clock_fit_publishes_the_directory_output_under_its_cell_type_slug():
-    source = (ROOT / 'modules/age_clocks.nf').read_text()
-    assert "filename.toString().tokenize('/').last() == 'ageing_clock'" in source
-    assert '"${slug}/ageing_clock"' in source
 
 
 def test_de_assets_have_one_cell_type_publisher_after_all_artifacts_finish():

@@ -446,6 +446,7 @@ def _validate_analysis_processing(processing: dict) -> None:
 def _validate_tissue_settings(tissues: object) -> None:
     if not isinstance(tissues, dict) or not tissues:
         raise ConfigurationError("tissues must define at least one tissue")
+    prefix_owners: dict[str, str] = {}
     for tissue, settings in tissues.items():
         if not isinstance(tissue, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", tissue):
             raise ConfigurationError(f"Invalid tissue key: {tissue!r}")
@@ -473,9 +474,15 @@ def _validate_tissue_settings(tissues: object) -> None:
             raise ConfigurationError(
                 f"tissues.{tissue}.pseudobulk_groupby must uniquely include sample and its cell_type_column"
             )
-        if ("merge_artifact_prefix" in settings
-                and not isinstance(settings["merge_artifact_prefix"], str)):
+        prefix = settings.get("merge_artifact_prefix", f"{tissue}_")
+        if not isinstance(prefix, str):
             raise ConfigurationError(f"tissues.{tissue}.merge_artifact_prefix must be a string")
+        # Merged data and provenance share namespaces on case-insensitive mounts.
+        owner = prefix_owners.setdefault(prefix.casefold(), tissue)
+        if owner != tissue:
+            raise ConfigurationError(
+                f"merge_artifact_prefix {prefix!r} collides for tissues {owner} and {tissue}"
+            )
 
 
 def tissue_settings(pipeline: dict, tissue: str) -> dict:

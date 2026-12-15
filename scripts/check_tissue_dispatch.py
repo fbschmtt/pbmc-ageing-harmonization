@@ -8,6 +8,7 @@ from pathlib import Path
 
 def check_dispatch(outdir: Path) -> None:
     root = outdir / 'analysis/per_type'
+    assert (root / 'blood-test-type/analysis/keep.txt').is_file(), 'Report publication replaced the analysis directory'
     expected = {
         'blood': {'blood-test-type'},
         'brain': {'brain-test-type', 'brain-failed-type'},
@@ -21,6 +22,11 @@ def check_dispatch(outdir: Path) -> None:
                 f'{tissue} dispatch mismatch: manifest_tissue={manifest.get("tissue")!r}, '
                 f'expected={sorted(slugs)}, observed={sorted(observed)}'
             )
+        for slug in slugs:
+            analysis = root / slug / 'analysis'
+            assert 'Cell report stub' in (analysis / 'report.html').read_text()
+            for name in ('analysis.h5ad', 'report.json', 'executed.ipynb', 'site-assets.json', 'site-assets/umap.png'):
+                assert (analysis / name).is_file(), analysis / name
     print('Multi-tissue cell-type dispatch passed: tissue settings, models, and manifests stayed paired.')
 
 
