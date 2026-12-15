@@ -46,14 +46,15 @@ type-specific fit failure is recorded in
 successful types are still reported. The Nextflow run continues and its summary
 records `partial`; strict verification rejects partial runs after completion.
 Fitting, per-type reporting, and cross-type aggregation are separate tasks.
-Age-clock models are currently fitted on blood pseudobulk inputs only. If the
-available inputs include both blood and brain, the workflow uses blood and
-ignores brain; a brain-only run stops before fitting. Clocks are not pooled
-across tissues. Blood clock inputs also need at least three studies.
+Age-clock models are fitted separately on each available blood and brain pseudobulk.
+Each tissue needs at least three studies. Select a brain type using its tissue-prefixed
+slug, for example `make run-age-clock CELL_TYPE=brain-astro`.
 
 Defaults to holding out `nehar_belaid26,perez22`; these relatively small studies retain as
 much training data as possible while spanning a broad validation age range. Override with
-any comma-separated list via `AGE_CLOCK_EXTERNAL_STUDIES=study_a,study_b`. Per-method
+any comma-separated list via `AGE_CLOCK_EXTERNAL_STUDIES=study_a,study_b`.
+Brain holds out `rohani26` by default; override it with
+`AGE_CLOCK_BRAIN_EXTERNAL_STUDIES=study_a,study_b`. Per-method
 reports and a merged comparison go to `analysis/per_type/<slug>/ageing_clock/`. The
 all-cell-type run also writes an exploratory cross-cell-type clock analysis to
 `analysis/per_type/age_clock_cross_type/`. For each clock method shared across at least two
@@ -67,6 +68,9 @@ cell-type-specific expression improves age prediction; they do not combine diffe
 methods. The site export also derives the matched-donor mean from available per-type
 predictions when an older analysis output does not yet contain the aggregate summary and
 the component clocks share the same input, configuration, and study splits.
+Brain's separate aggregate and run summary are written to
+`analysis/per_type/brain_age_clock_cross_type/` and
+`analysis/per_type/brain_age_clock_all_types_summary.json`.
 To build the aggregate and diagnostics from already fitted per-type clocks without
 refitting them, run `make aggregate-age-clocks`; then run `make site-export` to publish
 the selector option. The aggregate report remains in the analysis outputs;

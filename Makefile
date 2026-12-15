@@ -57,6 +57,7 @@ PER_TYPE_DIR ?= $(OUTDIR)/analysis/per_type
 SYNTHETIC_DE_DIR ?= $(OUTDIR)/analysis/combined/synthetic_de
 AGE_CLOCK_DIR ?= $(PER_TYPE_DIR)
 AGE_CLOCK_EXTERNAL_STUDIES ?= nehar_belaid26,perez22
+AGE_CLOCK_BRAIN_EXTERNAL_STUDIES ?= rohani26
 AGE_CLOCK_N_JOBS ?= 20
 AGE_CLOCK_METHODS ?=
 AGE_CLOCK_METHOD_ARGS = $(if $(strip $(AGE_CLOCK_METHODS)),--methods "$(AGE_CLOCK_METHODS)",)

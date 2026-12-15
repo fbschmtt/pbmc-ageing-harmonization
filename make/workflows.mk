@@ -60,7 +60,7 @@ NF_TEST_SUFFIX ?=
 NF_RESUME ?= -resume
 RUN_NEXTFLOW = python3 -m scripts.run_workflow --outdir "$(OUTDIR)" --name "$@" -- $(NXF)
 NF_COMMON_ARGS = -profile $(NF_PROFILE),$(WORKFLOW_STAGE)$(NF_TEST_SUFFIX) -work-dir "$(WORK_DIR)" --outdir "$(OUTDIR)" --python_image $(PYTHON_IMAGE) --r_image $(R_IMAGE) --pipeline_revision $(PIPELINE_REVISION)
-CLOCK_WORKFLOW_ARGS = --clock_external_studies "$(AGE_CLOCK_EXTERNAL_STUDIES)" $(if $(strip $(AGE_CLOCK_METHODS)),--clock_methods "$(AGE_CLOCK_METHODS)",) --clock_alphas "$(or $(AGE_CLOCK_ALPHAS),0.001,0.01,0.1,1,10)" --clock_l1_ratios "$(or $(AGE_CLOCK_L1_RATIOS),0.1,0.5,0.9,1)" --clock_n_jobs "$(AGE_CLOCK_N_JOBS)" --clock_calibration_samples "$(AGE_CLOCK_CALIBRATION_SAMPLES)" --clock_calibration_seed "$(AGE_CLOCK_CALIBRATION_SEED)"
+CLOCK_WORKFLOW_ARGS = --clock_external_studies "$(AGE_CLOCK_EXTERNAL_STUDIES)" --clock_brain_external_studies "$(AGE_CLOCK_BRAIN_EXTERNAL_STUDIES)" $(if $(strip $(AGE_CLOCK_METHODS)),--clock_methods "$(AGE_CLOCK_METHODS)",) --clock_alphas "$(or $(AGE_CLOCK_ALPHAS),0.001,0.01,0.1,1,10)" --clock_l1_ratios "$(or $(AGE_CLOCK_L1_RATIOS),0.1,0.5,0.9,1)" --clock_n_jobs "$(AGE_CLOCK_N_JOBS)" --clock_calibration_samples "$(AGE_CLOCK_CALIBRATION_SAMPLES)" --clock_calibration_seed "$(AGE_CLOCK_CALIBRATION_SEED)"
 
 run run-test: WORKFLOW_STAGE = core
 run: $(CORE_CONTAINER_PREREQS) ## Resumable production harmonization and merge workflow

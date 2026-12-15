@@ -136,6 +136,7 @@ def render_report_index(
         ]
     per_type_root = analysis_dir / "per_type"
     cross_type_clock_report = per_type_root / "age_clock_cross_type" / "report.html"
+    brain_clock_report = per_type_root / "brain_age_clock_cross_type" / "report.html"
     cell_type_manifests = sorted(per_type_root.glob("cell_type_manifest_*.json"))
     cell_type_documents = [
         (path, _read_json(path)) for path in cell_type_manifests if path.is_file()
@@ -284,6 +285,10 @@ def render_report_index(
     if cross_type_clock_report.is_file():
         merged_analysis_links.append(
             link(cross_type_clock_report, "Cross-cell-type transcriptomic clocks")
+        )
+    if brain_clock_report.is_file():
+        merged_analysis_links.append(
+            link(brain_clock_report, "Brain cross-cell-type transcriptomic clocks")
         )
     if merged_analysis_links:
         merged_analysis_content = "<ul>" + "".join(

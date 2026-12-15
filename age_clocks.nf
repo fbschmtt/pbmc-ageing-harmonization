@@ -14,8 +14,10 @@ workflow {
             .filter { directory -> directory.resolve('age_clock.json').exists() }
             .map { directory -> tuple(directory.parent.name, directory) }
         AGGREGATE_AGE_CLOCKS(
-            models.toList().map { records -> tuple(records.collect { record -> record[0] }, records.collect { record -> record[1] }) },
-            channel.value([]), [], true,
+            models.toList().flatMap { records ->
+                records.groupBy { slug, _model -> slug.startsWith('brain-') ? 'brain' : 'blood' }
+                    .collect { tissue, grouped -> tuple(tissue, grouped.collect { it[0] }, grouped.collect { it[1] }, [], []) }
+            }, true,
             channel.value(file(root.resolve('scripts/clock_task.py'), checkIfExists: true)),
             channel.value(file(root.resolve('reports/age_clock_cross_type_report.py'), checkIfExists: true)),
         )

@@ -24,7 +24,7 @@ APPLICATION_SUMMARIES = {
         'blood/integration_benchmark.json',
         'brain/integration_benchmark.json',
     ),
-    'AGGREGATE_AGE_CLOCKS': 'age_clock_all_types_summary.json',
+    'AGGREGATE_AGE_CLOCKS': ('age_clock_all_types_summary.json', 'brain_age_clock_all_types_summary.json'),
 }
 
 

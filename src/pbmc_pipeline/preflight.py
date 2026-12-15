@@ -37,6 +37,10 @@ def validate_clock_options(options: dict) -> None:
     external = [value.strip() for value in str(options.get('external_studies', '')).split(',')]
     if not all(external) or len(external) != len(set(external)):
         raise ConfigurationError('clock.external_studies must list unique, nonempty study IDs')
+    if 'brain_external_studies' in options:
+        brain_external = [value.strip() for value in str(options['brain_external_studies']).split(',')]
+        if not all(brain_external) or len(brain_external) != len(set(brain_external)):
+            raise ConfigurationError('clock.brain_external_studies must list unique, nonempty study IDs')
     from .age_clock import _clock_methods
 
     available_methods = _clock_methods(grids['alphas'], grids['l1_ratios'])

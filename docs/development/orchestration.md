@@ -19,7 +19,7 @@ tasks, task caching, and publication. Python modules own the calculations.
 | [Cell types](../../modules/cell_type_selection.nf) | `CELL_TYPES` limits single-cell analysis and its manifests | Same as full | [Cell-type entry](../../cell_type_analysis.nf) also accepts existing splits or split/analysis pairs |
 | [DE input for cell reports](../../workflows/cell_type_analysis.nf) | Matching current fit, even if its DE report fails | Same as full | `make run-cell-type-analysis` looks for matching published DE |
 | [Integration benchmark](../../integration_benchmark.nf) | On by default, uses current trained references | Opt in with `RUN_BENCHMARK=true`, uses published references | `make run-integration-benchmark` uses published references |
-| [Age clocks](../../workflows/age_clocks.nf) | Opt in with `RUN_CLOCKS=true` | Same as full | `make run-age-clocks` uses the blood merge |
+| [Age clocks](../../workflows/age_clocks.nf) | Opt in with `RUN_CLOCKS=true` | Same as full | `make run-age-clocks` uses available tissue merges separately |
 | [Trajectory reports](../../make/workflows.mk) | Make renders after DE | Use `make run-trajectory-reports` separately | `make run-de` also renders after fitting |
 | [Task reuse](#sequential-clocks-and-resuming) | Production resumes | Production resumes | Check `NF_RESUME` in the recipe. Test runs are fresh. |
 

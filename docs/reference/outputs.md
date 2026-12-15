@@ -51,6 +51,7 @@ For `--outdir <outdir>`, the normal outputs are:
 - `<outdir>/index.html` (links to harmonization QC, integration benchmark, combined cross-type analysis, and available per-type residual, DE, and age-clock reports)
 - `<outdir>/analysis/per_type/<cell-type-slug>/ageing_clock/` (optional clock models, metadata, and reports)
 - `<outdir>/analysis/per_type/age_clock_all_types_summary.json` (optional all-type clock run summary)
+- `<outdir>/analysis/per_type/brain_age_clock_all_types_summary.json` and `brain_age_clock_cross_type/` (optional brain clock summary and aggregate)
 - `<outdir>/analysis/per_type/age_clock_cross_type/` (optional donor-matched mean-clock
   predictions, component and combined metrics, pairwise residual correlations, and report)
 - `<outdir>/analysis/per_type/cell_type_manifest_<tissue>.json` (one provenance and completeness contract per tissue)

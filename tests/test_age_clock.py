@@ -393,6 +393,25 @@ def _train_fixture(clock_input, output_dir, **kwargs):
     )
 
 
+def test_brain_clock_fits_three_training_studies_and_holds_out_rohani26(clock_input, tmp_path):
+    from pbmc_pipeline.age_clock import fit_age_clocks, publish_age_clock_fit
+
+    adata, _, input_path, config_path = clock_input
+    adata.obs['study'] = adata.obs['study'].astype(str).replace({'external_b': 'rohani26'})
+    adata.obs['tissue'] = 'brain'
+    adata.obs['harmonized_celltype'] = 'Astro'
+    adata.var.rename(columns={'available_in_external_b': 'available_in_rohani26'}, inplace=True)
+    adata.write_h5ad(input_path)
+    fitted = fit_age_clocks(input_path, config_path, ['rohani26'], cell_type_filter='Astro',
+                            alphas=[0.1], l1_ratios=[0.5], method_names=['elastic_net'], n_jobs=1)
+    publish_age_clock_fit(fitted, tmp_path, slug='brain-astro')
+    manifest = json.loads((tmp_path / 'brain-astro/ageing_clock/age_clock.json').read_text())
+    assert manifest['external_studies'] == ['rohani26']
+    assert len(manifest['training_studies']) == 3
+    assert 'rohani26' not in manifest['training_studies']
+    assert (tmp_path / 'brain-astro/ageing_clock/elastic_net/external_predictions.csv').is_file()
+
+
 def test_clock_publication_uses_tissue_qualified_workflow_slug(tmp_path):
     from pbmc_pipeline.age_clock import ClockFit, publish_age_clock_fit
 

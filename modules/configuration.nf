@@ -4,7 +4,7 @@ def profileCountError(value) {
 }
 
 def clockOptions(params) {
-    [external_studies: params.clock_external_studies, methods: params.clock_methods,
+    [external_studies: params.clock_external_studies, brain_external_studies: params.clock_brain_external_studies, methods: params.clock_methods,
      alphas: params.clock_alphas, l1_ratios: params.clock_l1_ratios, n_jobs: params.clock_n_jobs,
      calibration_samples: params.clock_calibration_samples, calibration_seed: params.clock_calibration_seed]
 }

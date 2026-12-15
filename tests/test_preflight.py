@@ -54,6 +54,13 @@ def test_baseline_clock_allows_zero_calibration_donors(clock_options):
     validate_clock_options(clock_options)
 
 
+@pytest.mark.parametrize('value', ['', 'rohani26,rohani26'])
+def test_clock_preflight_rejects_invalid_brain_holdout(clock_options, value):
+    clock_options['brain_external_studies'] = value
+    with pytest.raises(ConfigurationError, match='brain_external_studies'):
+        validate_clock_options(clock_options)
+
+
 @pytest.mark.parametrize(('key', 'value'), [('n_jobs', 0), ('alphas', 'nan'), ('l1_ratios', '1.2'),
                                            ('external_studies', 'one,one'), ('methods', 'typo')])
 def test_clock_preflight_rejects_invalid_cli_options(clock_options, key, value):

@@ -121,8 +121,6 @@ workflow {
             DIFFERENTIAL_EXPRESSION.out.models,
         )
         if (switches.run_clocks) {
-            // Age clocks are blood-only; AGE_CLOCKS selects blood from the
-            // available pseudobulk inputs and ignores other tissues.
             def clock_inputs = switches.synthetic_analysis ? de_inputs : pseudobulks
             AGE_CLOCKS(clock_inputs, config, params.clock_cell_type ?: '', root)
         }
