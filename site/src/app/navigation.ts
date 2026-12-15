@@ -58,9 +58,9 @@ export const navigationItems: NavigationItem[] = [
     label: 'More age analysis',
     pages: [
       { id: 'trajectories', label: 'Age-bin trajectories', description: 'Explore age-related gene profiles' },
-      { id: 'clock', label: 'Transcriptomic clocks', description: 'Compare expression-based age predictions' },
     ],
   },
+  pageItem('clock'),
   pageItem('pathways'),
   pageItem('datasets'),
   pageItem('modelling'),

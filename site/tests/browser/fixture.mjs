@@ -232,10 +232,19 @@ export async function makeFixture(root) {
       )
   }
   const studiesConfigPath = join(root, 'studies.json')
+  await writeClock('brain-astro', 'Astro', 'rohani26')
+  await write(join(input, 'brain-astro/differential_expression/run_metadata.json'), JSON.stringify({
+    cell_type: 'Astro', tissue: 'brain', analysis_mode: 'test_only', interpretation_warning: 'Synthetic fixture',
+    models: [{ model: 'merged', status: 'complete',
+      design: '~ age', n_samples: 10, results_by_covariate: { age: 'merged.csv' } }],
+  }))
+  await write(join(input, 'brain-astro/differential_expression/merged.csv'),
+    'gene,log2FoldChange,padj,pvalue,lfcSE,baseMean,contrast\nGENE1,0.11,0.01,0.001,0.02,10,per year\n')
   await writeDeManifest(input, [
     { id: 'cd14-monocyte', label: 'CD14 monocyte', tissue: 'blood', directory: 'cd14-monocyte/differential_expression' },
     { id: 'naive-cd4-t-cell', label: 'Naive CD4 T cell', tissue: 'blood', directory: 'naive-cd4-t-cell/differential_expression' },
     { id: 'cd16-monocyte', label: 'CD16 monocyte', tissue: 'blood', directory: 'cd16-monocyte/differential_expression' },
+    { id: 'brain-astro', label: 'Astro', tissue: 'brain', directory: 'brain-astro/differential_expression' },
   ])
   await write(
     studiesConfigPath,

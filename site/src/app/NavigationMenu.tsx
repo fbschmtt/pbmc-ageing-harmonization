@@ -10,6 +10,7 @@ export function NavigationMenu({
   selectedOption,
   onSelectOption,
   active: activeOverride,
+  optionPage = 'datasets',
 }: {
   label: string
   pages: NavPage[]
@@ -19,6 +20,7 @@ export function NavigationMenu({
   selectedOption?: string
   onSelectOption?: (id: string) => void
   active?: boolean
+  optionPage?: Page
 }) {
   const menu = useRef<HTMLDetailsElement>(null)
   const active = activeOverride ?? pages.some((item) => item.id === page)
@@ -61,7 +63,7 @@ export function NavigationMenu({
                 onClick={() => {
                   if (menu.current) menu.current.open = false
                   onSelectOption?.(item.id)
-                  navigate('datasets')
+                  navigate(optionPage)
                 }}
               >
                 <strong>{item.label}</strong>

@@ -24,7 +24,7 @@
 /** @typedef {{ id: string; name: string; description: string; asset: string; training: { metrics: ClockMetrics }; heldOut: { metrics: ClockMetrics } }} ClockMethodSummary */
 /** @typedef {{ id: string; name: string; description: string; training: { metrics: ClockMetrics; predictions: ClockPrediction[] }; heldOut: { metrics: ClockMetrics; predictions: ClockPrediction[] } }} ClockMethod */
 /** @typedef {{ schemaVersion: number; releaseId?: string; cellTypeId: string; methodId: string; training: { predictions: ClockPrediction[] }; heldOut: { predictions: ClockPrediction[] } }} ClockModelAsset */
-/** @typedef {{ id: string; label: string; scope?: 'cell_type' | 'cross_cell_type'; methods: ClockMethodSummary[] }} ClockCellType */
+/** @typedef {{ id: string; label: string; tissue?: 'blood' | 'brain'; scope?: 'cell_type' | 'cross_cell_type'; methods: ClockMethodSummary[] }} ClockCellType */
 /** @typedef {{ schemaVersion: number; releaseId?: string; ageDomain: [number, number]; cellTypes: ClockCellType[] }} ClockIndex */
 /** @typedef {{ gene: string; effect: number; padj: number | null }} ClusterMarker */
 /** @typedef {{ cluster: string; image: string; fits: { study: string | null; samples: number; meanFraction: number; slopePpPerDecade: number | null }[] }} ClusterFractionDetail */
@@ -238,6 +238,7 @@ const validators = {
         obj(cellType) &&
         str(cellType.id) &&
         str(cellType.label) &&
+        (cellType.tissue === undefined || ['blood', 'brain'].includes(cellType.tissue)) &&
         (cellType.scope === undefined || ['cell_type', 'cross_cell_type'].includes(cellType.scope)) &&
         arr(
           cellType.methods,

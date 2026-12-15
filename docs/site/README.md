@@ -47,10 +47,11 @@ asset. Shared estimate formatting uses two decimals for magnitudes of at least
 one and two significant digits below one; plot axes can use their own tick
 formatting. Downloaded CSV statistics retain their source precision.
 
-Transcriptomic clocks have cell-type and model selectors. Available models are
+Choose blood or brain from the **Transcriptomic clocks** navigation menu; each
+tissue has its own cell-type and model selectors. Available models are
 listed from baseline to more advanced, the age axes stay fixed across selections,
 and prediction points load only for the selected model. The across-cell-types
-option shows donor-matched mean predictions when available. New or updated
+option shows donor-matched mean predictions within the selected tissue when available. New or updated
 clock outputs must be exported before they appear in the site.
 
 ### Compare age associations across cell types

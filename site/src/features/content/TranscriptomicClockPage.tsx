@@ -6,6 +6,7 @@ import {
   cellTypeSelectionKey,
   cellTypeSelectionLabel,
   cellTypeSelectionTissue,
+  canonicalTissue,
 } from '../../data/cellTypeSelection'
 import type { ClockCellType, ClockMethod, ClockMethodSummary, ClockPrediction } from '../../data/contracts.mjs'
 import { formatNumber } from '../../theme/format'
@@ -107,9 +108,11 @@ function ClockCard({ method }: { method: ClockMethod }) {
 }
 
 export function TranscriptomicClockPage({
+  tissue,
   preferredCellType,
   onSelectCellType,
 }: {
+  tissue: string
   preferredCellType: string | null
   onSelectCellType: (cellType: string) => void
 }) {
@@ -134,18 +137,19 @@ export function TranscriptomicClockPage({
   }, [])
 
   useEffect(() => {
-    if (!cellTypes.length) return
+    const available = cellTypes.filter((cell) => (cell.tissue ?? 'blood') === tissue)
+    if (!available.length) { setSelectedCellId(''); return }
     const preferredLabel = cellTypeSelectionLabel(preferredCellType)
     const preferredTissue = cellTypeSelectionTissue(preferredCellType)
-    const preferred = cellTypes.find(
+    const preferred = available.find(
       (cell) =>
         cell.scope !== 'cross_cell_type' &&
         cell.label === preferredLabel &&
-        (preferredTissue === null || preferredTissue === 'pbmc'),
+        (preferredTissue === null || preferredTissue === canonicalTissue(tissue)),
     )
-    const firstCell = cellTypes.find((cell) => cell.scope !== 'cross_cell_type') ?? cellTypes[0]
+    const firstCell = available.find((cell) => cell.scope !== 'cross_cell_type') ?? available[0]
     setSelectedCellId((preferred ?? firstCell).id)
-  }, [cellTypes, preferredCellType])
+  }, [cellTypes, preferredCellType, tissue])
 
   const selectedCell = useMemo(() => cellTypes.find((cell) => cell.id === selectedCellId), [cellTypes, selectedCellId])
   const selectedSummary: ClockMethodSummary | undefined = selectedCell?.methods.find((method) => method.id === selectedMethodId)
@@ -181,18 +185,20 @@ export function TranscriptomicClockPage({
   const selectCellType = (id: string) => {
     setSelectedCellId(id)
     const cell = cellTypes.find((item) => item.id === id)
-    if (cell && cell.scope !== 'cross_cell_type') onSelectCellType(cellTypeSelectionKey('pbmc', cell.label))
+    if (cell && cell.scope !== 'cross_cell_type') onSelectCellType(cellTypeSelectionKey(tissue, cell.label))
   }
 
   return (
     <section className="content-page clock-page">
       <p className="eyebrow">Transcriptomic clocks</p>
       <h1>Predicting age from gene expression</h1>
+      <p>{tissue === 'brain' ? 'Brain' : 'Blood'} clocks</p>
       <p className="clock-intro">Compare expression-based clocks by cell type and model. Training performance uses leave-one-study-out predictions; held-out performance comes from studies excluded from model fitting and tuning. “Across cell types” shows the donor-matched mean prediction when available.</p>
       {status === 'loading' && <p role="status">Loading clock results…</p>}
       {status === 'unavailable' && <p role="status">Clock results are not available in this site release.</p>}
       {status === 'invalid' && <p role="alert">Clock results could not be read because the release data are invalid.</p>}
       {status === 'ready' && cellTypes.length === 0 && <p>No cell types have complete clock results in this release.</p>}
+      {status === 'ready' && cellTypes.length > 0 && !cellTypes.some((cell) => (cell.tissue ?? 'blood') === tissue) && <p>No clock results are available for this tissue.</p>}
       {cellTypes.length > 0 && selectedCell && (
         <>
           <div className="clock-selectors">
@@ -200,7 +206,7 @@ export function TranscriptomicClockPage({
               className="clock-type-select"
               value={selectedCell.id}
               groups={[{
-                options: cellTypes.map((cell) => ({
+                options: cellTypes.filter((cell) => (cell.tissue ?? 'blood') === tissue).map((cell) => ({
                   value: cell.id,
                   label: cell.label,
                   ...(cell.scope === 'cross_cell_type' ? { color: '#287d70' } : {}),

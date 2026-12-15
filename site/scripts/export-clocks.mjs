@@ -153,7 +153,7 @@ async function writeMethodAsset(stage, cell, method) {
 
 export async function exportClocks(input, stage, de) {
   const entries = await readdir(input, { withFileTypes: true })
-  const labels = new Map(de.cellTypes.map((cell) => [cell.id, cell.label]))
+  const labels = new Map(de.cellTypes.map((cell) => [cell.id, cell]))
   const cellTypes = []
   for (const entry of entries) {
     if (!entry.isDirectory() || !labels.has(entry.name)) continue
@@ -181,59 +181,67 @@ export async function exportClocks(input, stage, de) {
       if (result) methods.push(result)
     }
     if (methods.length) cellTypes.push({
-      id: entry.name, label: labels.get(entry.name), methods: sortMethods(methods), methodFiles, clockCohort,
+      id: entry.name, label: labels.get(entry.name).label,
+      tissue: labels.get(entry.name).tissue === 'brain' ? 'brain' : 'blood',
+      methods: sortMethods(methods), methodFiles, clockCohort,
     })
   }
-  const crossTypeSummaryText = await optional(join(input, 'age_clock_cross_type/summary.json'))
-  let crossMethods = []
-  if (crossTypeSummaryText) {
-    const summary = JSON.parse(crossTypeSummaryText)
-    const methods = []
-    for (const method of summary.methods ?? []) {
-      if (!method.training?.predictions_file || !method.held_out?.predictions_file) continue
-      const [trainingText, heldOutText] = await Promise.all([
-        optional(join(input, 'age_clock_cross_type', method.training.predictions_file)),
-        optional(join(input, 'age_clock_cross_type', method.held_out.predictions_file)),
-      ])
-      if (!trainingText || !heldOutText) continue
-      const result = methodResult({
-        id: `cross_type_mean:${method.id}`,
-        name: `${method.name} · mean across cell types`,
-        description: `Equal-weight mean of this clock's predictions across ${(method.training.cell_types ?? []).length} cell types for each donor. This is a cross-cell-type ensemble, not an ensemble of clock methods.`,
-      }, trainingText, heldOutText)
-      if (result) methods.push(result)
+  for (const tissue of ['blood', 'brain']) {
+    const crossDirectory = tissue === 'brain' ? 'brain_age_clock_cross_type' : 'age_clock_cross_type'
+    const tissueCells = cellTypes.filter((cell) => cell.tissue === tissue && !cell.scope)
+    const crossTypeSummaryText = await optional(join(input, crossDirectory, 'summary.json'))
+    let crossMethods = []
+    if (crossTypeSummaryText) {
+      const summary = JSON.parse(crossTypeSummaryText)
+      const methods = []
+      for (const method of summary.methods ?? []) {
+        if (!method.training?.predictions_file || !method.held_out?.predictions_file) continue
+        const [trainingText, heldOutText] = await Promise.all([
+          optional(join(input, crossDirectory, method.training.predictions_file)),
+          optional(join(input, crossDirectory, method.held_out.predictions_file)),
+        ])
+        if (!trainingText || !heldOutText) continue
+        const result = methodResult({
+          id: `cross_type_mean:${method.id}`,
+          name: `${method.name} · mean across cell types`,
+          description: `Equal-weight mean of this clock's predictions across ${(method.training.cell_types ?? []).length} cell types for each donor. This is a cross-cell-type ensemble, not an ensemble of clock methods.`,
+        }, trainingText, heldOutText)
+        if (result) methods.push(result)
+      }
+      if (methods.length) cellTypes.push({
+        id: tissue === 'blood' ? 'cross-cell-type-mean' : 'brain-cross-cell-type-mean',
+        tissue,
+        label: 'Across cell types · mean clock',
+        scope: 'cross_cell_type',
+        methods: sortMethods(methods),
+      })
+      crossMethods = methods
     }
-    if (methods.length) cellTypes.push({
-      id: 'cross-cell-type-mean',
-      label: 'Across cell types · mean clock',
-      scope: 'cross_cell_type',
-      methods: sortMethods(methods),
-    })
-    crossMethods = methods
-  }
-  // Older analysis runs may contain complete per-type predictions without the
-  // cross-type aggregation summary. Derive the same donor-matched mean during
-  // export so available fitted clocks appear in the site's selector.
-  if (!crossMethods.length) {
-    const training = combinePredictions(cellTypes, 'training')
-    const heldOut = new Map(combinePredictions(cellTypes, 'heldOut').map((method) => [method.id, method]))
-    const methods = training.flatMap((train) => {
-      const holdout = heldOut.get(train.id)
-      if (!holdout) return []
-      return [{
-        id: `cross_type_mean:${train.id}`,
-        name: `${train.name} · mean across cell types`,
-        description: 'Equal-weight mean of predictions from this clock method for each donor with predictions in at least two cell types.',
-        training: { metrics: train.metrics, predictions: train.points },
-        heldOut: { metrics: holdout.metrics, predictions: holdout.points },
-      }]
-    })
-    if (methods.length) cellTypes.push({
-      id: 'cross-cell-type-mean',
-      label: 'Across cell types · mean clock',
-      scope: 'cross_cell_type',
-      methods: sortMethods(methods),
-    })
+    // Older analysis runs may contain complete per-type predictions without the
+    // cross-type aggregation summary. Derive the same donor-matched mean during
+    // export so available fitted clocks appear in the site's selector.
+    if (!crossMethods.length) {
+      const training = combinePredictions(tissueCells, 'training')
+      const heldOut = new Map(combinePredictions(tissueCells, 'heldOut').map((method) => [method.id, method]))
+      const methods = training.flatMap((train) => {
+        const holdout = heldOut.get(train.id)
+        if (!holdout) return []
+        return [{
+          id: `cross_type_mean:${train.id}`,
+          name: `${train.name} · mean across cell types`,
+          description: 'Equal-weight mean of predictions from this clock method for each donor with predictions in at least two cell types.',
+          training: { metrics: train.metrics, predictions: train.points },
+          heldOut: { metrics: holdout.metrics, predictions: holdout.points },
+        }]
+      })
+      if (methods.length) cellTypes.push({
+        id: tissue === 'blood' ? 'cross-cell-type-mean' : 'brain-cross-cell-type-mean',
+        tissue,
+        label: 'Across cell types · mean clock',
+        scope: 'cross_cell_type',
+        methods: sortMethods(methods),
+      })
+    }
   }
   if (!cellTypes.length) return null
   const allPoints = cellTypes.flatMap((cell) => cell.methods.flatMap((method) => [
@@ -251,7 +259,7 @@ export async function exportClocks(input, stage, de) {
   for (const cell of cellTypes) {
     const methods = []
     for (const method of cell.methods) methods.push(await writeMethodAsset(stage, cell, method))
-    publicCellTypes.push({ id: cell.id, label: cell.label, ...(cell.scope ? { scope: cell.scope } : {}), methods })
+    publicCellTypes.push({ id: cell.id, label: cell.label, tissue: cell.tissue, ...(cell.scope ? { scope: cell.scope } : {}), methods })
   }
   const path = 'clock-data.json'
   // Prediction coordinates are split into per-model assets so opening the
