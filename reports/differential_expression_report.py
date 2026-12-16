@@ -40,6 +40,8 @@ from pbmc_pipeline.go_enrichment import (
     signed_de_gene_ranking,
 )
 from pbmc_pipeline.reporting import (
+    alzheimer_age_scope,
+    count_studies_with_contrast,
     plot_trajectory_merge_diagnostic,
     sample_cell_type_fractions,
     signed_value_at_largest_absolute_magnitude,
@@ -2183,6 +2185,7 @@ if de_dir:
                     )
                 else:
                     volcano["studies_associated"] = 0
+                n_fitted_studies = count_studies_with_contrast(matching_study_results, str(contrast))
                 studies_used = (
                     str(volcano["studies_included"].iloc[0]).split(";")
                     if "studies_included" in volcano else fit_record.get("studies", [])
@@ -2254,7 +2257,7 @@ if de_dir:
                 axis.set_xlim(merged_xlim)
                 axis.set_ylim(merged_ylim)
                 study_count_legend = axis.legend(
-                    title="Per-study FDR-significant\nassociations", fontsize=8,
+                    title=f"Per-study FDR-significant\nassociations (of {n_fitted_studies} fitted studies)", fontsize=8,
                     bbox_to_anchor=(1.02, 1), loc="upper left", borderaxespad=0,
                 )
                 if not nonintersection_age_markers.empty:
@@ -2460,7 +2463,9 @@ if de_dir:
             "and log-total-count adjustment, plus the target optional covariate when applicable. "
             "In the primary volcano, point color gives the number of available per-study fits "
             "for the same covariate and contrast with FDR-significant association for that gene "
-            "(using the displayed FDR threshold); the plotted effect and adjusted p-value come "
+            "(using the displayed FDR threshold). The legend reports studies with fitted results "
+            "for that contrast; individual genes may be unavailable or untestable in some fits. "
+            "The plotted effect and adjusted p-value come "
             "from the combined fit. The log10(total_counts) volcano also has a companion colored "
             "by combined-fit log10(baseMean). "
             "For age, outlined diamonds mark the smallest per-study adjusted p-value among "
@@ -2634,6 +2639,7 @@ if de_dir:
                 ].map(lambda value: f"{value:.1f}%")}
             ), "Show per-study gene-intersection sensitivity details")
 
+        required_age_columns = {"gene", "log2FoldChange", "padj"}
         if de_run_metadata:
             developmental_age_fit = next(
                 (model for model in de_run_metadata.get("models", [])
@@ -2647,7 +2653,6 @@ if de_dir:
                 juvenile_age_path = Path(de_dir) / developmental_age_fit.get(
                     "results_by_covariate", {}
                 ).get("juvenile_age", "")
-                required_age_columns = {"gene", "log2FoldChange", "padj"}
                 if adult_age_path.is_file() and juvenile_age_path.is_file():
                     adult_age = pd.read_csv(adult_age_path)
                     developmental_age = pd.read_csv(juvenile_age_path)
@@ -3018,6 +3023,210 @@ if de_dir:
                     "### Juvenile versus adult age effects were not estimated\n\n"
                     f"The developmental fit was {status}; the other DE results remain available."
                     f"{explanation}"
+                ))
+        if tissue_label.casefold() == "brain":
+            alzheimer_fit = next(
+                (model for model in de_run_metadata.get("models", [])
+                 if model.get("purpose") == "alzheimer_disease_effect"),
+                {},
+            )
+            alzheimer_support = alzheimer_fit.get("alzheimer_disease_support", {})
+            alzheimer_result_path = Path(de_dir) / alzheimer_fit.get(
+                "results_by_covariate", {}
+            ).get("alzheimer_disease", "")
+            display(Markdown("### Alzheimer’s disease effects"))
+            if alzheimer_fit.get("status") == "complete" and alzheimer_result_path.is_file():
+                alzheimer_results = pd.read_csv(alzheimer_result_path)
+                if required_age_columns.issubset(alzheimer_results.columns):
+                    alzheimer_alpha = float(pipeline["differential_expression"]["alpha"])
+                    combined_age_results = combined_results_by_covariate.get("age")
+                    if (
+                        combined_age_results is not None
+                        and {"gene", "log2FoldChange"}.issubset(combined_age_results.columns)
+                    ):
+                        ad_age_scatter = alzheimer_results[
+                            ["gene", "log2FoldChange", "padj"]
+                        ].rename(columns={"log2FoldChange": "ad_effect"}).merge(
+                            combined_age_results[["gene", "log2FoldChange"]].rename(
+                                columns={"log2FoldChange": "healthy_age_effect"}
+                            ),
+                            on="gene", how="inner", validate="one_to_one",
+                        )
+                        for column in ("ad_effect", "healthy_age_effect", "padj"):
+                            ad_age_scatter[column] = pd.to_numeric(
+                                ad_age_scatter[column], errors="coerce"
+                            )
+                        ad_age_scatter = ad_age_scatter.replace(
+                            [np.inf, -np.inf], np.nan
+                        ).dropna(subset=["ad_effect", "healthy_age_effect"])
+                        if not ad_age_scatter.empty:
+                            valid_ad_padj = ad_age_scatter["padj"].between(0, 1)
+                            ad_significant = (
+                                valid_ad_padj & (ad_age_scatter["padj"] < alzheimer_alpha)
+                            )
+                            ad_not_significant = valid_ad_padj & ~ad_significant
+                            ad_missing_padj = ~valid_ad_padj
+                            figure, axis = plt.subplots(figsize=(8.4, 6.4))
+                            for mask, color, label in (
+                                (ad_not_significant, "#aab4bf", "Not AD FDR significant"),
+                                (ad_significant, "#c44e52", f"AD FDR < {alzheimer_alpha:g}"),
+                                (ad_missing_padj, "#d8cdb3", "No AD adjusted p-value"),
+                            ):
+                                if mask.any():
+                                    axis.scatter(
+                                        ad_age_scatter.loc[mask, "healthy_age_effect"],
+                                        ad_age_scatter.loc[mask, "ad_effect"],
+                                        color=color, s=16, alpha=0.65,
+                                        linewidths=0, label=label,
+                                    )
+                            axis.axhline(0, color="#666666", linewidth=0.8)
+                            axis.axvline(0, color="#666666", linewidth=0.8)
+                            axis.set(
+                                xlabel="Combined healthy-adult age coefficient\n"
+                                "raw log2 fold change per year",
+                                ylabel="AD versus comparison log2 fold change",
+                                title=(
+                                    "AD effect versus healthy-adult age effect "
+                                    f"(n={len(ad_age_scatter):,} genes)"
+                                ),
+                            )
+                            axis.legend(frameon=True, fontsize=8)
+                            figure.tight_layout()
+                            display_collapsible_figure(
+                                figure,
+                                "AD log2 fold change versus combined healthy-adult age coefficient",
+                                open_by_default=True,
+                            )
+                    alzheimer_results["log2FoldChange"] = pd.to_numeric(
+                        alzheimer_results["log2FoldChange"], errors="coerce"
+                    )
+                    alzheimer_results["padj"] = pd.to_numeric(
+                        alzheimer_results["padj"], errors="coerce"
+                    )
+                    alzheimer_results = alzheimer_results.replace(
+                        [np.inf, -np.inf], np.nan
+                    ).dropna(subset=["log2FoldChange", "padj"])
+                    alzheimer_results = alzheimer_results.loc[
+                        alzheimer_results["padj"].between(0, 1)
+                    ].copy()
+                    display(Markdown(
+                        f"The contrast is AD-positive versus comparison samples "
+                        f"(**{int(alzheimer_support.get('n_ad_samples', 0)):,} AD; "
+                        f"{int(alzheimer_support.get('n_comparison_samples', 0)):,} comparison**), "
+                        f"among eligible samples {alzheimer_age_scope(alzheimer_support, trajectory_settings.strict_age_cutoff_exclusive)}, adjusted "
+                        "for study site, sex, "
+                        "sequencing depth and the standard adult age-bin categories. Only "
+                        "explicit positive Alzheimer status defines the AD group; all other "
+                        "sample values in supported studies are comparison. Studies without "
+                        "reported Alzheimer status are excluded. The scatter compares AD log2 "
+                        "fold changes with the combined linear-age coefficients from healthy "
+                        "adults."
+                    ))
+                    if alzheimer_results.empty:
+                        display(Markdown(
+                            "_No genes have finite AD log2 fold changes and adjusted p-values._"
+                        ))
+                    else:
+                        alzheimer_significant = alzheimer_results["padj"] < alzheimer_alpha
+                        figure, axis = plt.subplots(figsize=(9.5, 5.8))
+                        axis.scatter(
+                            alzheimer_results.loc[~alzheimer_significant, "log2FoldChange"],
+                            -np.log10(alzheimer_results.loc[
+                                ~alzheimer_significant, "padj"
+                            ].clip(lower=np.finfo(float).tiny, upper=1.0)),
+                            color="#aab4bf", s=15, alpha=0.55, linewidths=0,
+                            label="Not FDR significant",
+                        )
+                        axis.scatter(
+                            alzheimer_results.loc[alzheimer_significant, "log2FoldChange"],
+                            -np.log10(alzheimer_results.loc[
+                                alzheimer_significant, "padj"
+                            ].clip(lower=np.finfo(float).tiny, upper=1.0)),
+                            color="#c44e52", s=20, alpha=0.78, linewidths=0,
+                            label=f"FDR < {alzheimer_alpha:g}",
+                        )
+                        alzheimer_results["minus_log10_padj"] = -np.log10(
+                            alzheimer_results["padj"].clip(
+                                lower=np.finfo(float).tiny, upper=1.0
+                            )
+                        )
+                        top_ad_significance = alzheimer_results.sort_values(
+                            ["padj", "gene"], kind="stable"
+                        ).head(20)
+                        top_ad_effect = alzheimer_results.assign(
+                            _absolute_log2_fold_change=(
+                                alzheimer_results["log2FoldChange"].abs()
+                            )
+                        ).sort_values(
+                            ["_absolute_log2_fold_change", "padj", "gene"],
+                            ascending=[False, True, True], kind="stable",
+                        ).head(20)
+                        ad_labels = pd.concat(
+                            [top_ad_significance, top_ad_effect]
+                        ).drop_duplicates("gene", keep="first")
+                        for _, row in ad_labels.iterrows():
+                            axis.annotate(
+                                str(row["gene"]),
+                                (row["log2FoldChange"], row["minus_log10_padj"]),
+                                xytext=(3, 3), textcoords="offset points", fontsize=7,
+                            )
+                        axis.axvline(0, color="#666666", linewidth=0.8)
+                        axis.axhline(
+                            -np.log10(alzheimer_alpha), color="#666666",
+                            linewidth=0.9, linestyle="--",
+                        )
+                        axis.set(
+                            xlabel="AD versus comparison log2 fold change",
+                            ylabel="−log10(adjusted p-value)",
+                            title=(
+                                "Alzheimer’s disease-associated genes "
+                                f"({int(alzheimer_significant.sum()):,} FDR significant)"
+                            ),
+                        )
+                        axis.legend(frameon=True, fontsize=8)
+                        figure.tight_layout()
+                        plt.show()
+                        alzheimer_gene_rows = (
+                            alzheimer_results.loc[alzheimer_significant]
+                            if alzheimer_significant.any() else alzheimer_results
+                        )
+                        top_alzheimer_genes = alzheimer_gene_rows.sort_values(
+                            ["padj", "gene"], kind="stable"
+                        ).head(25)
+                        display_columns = [
+                            column for column in (
+                                "gene", "log2FoldChange", "padj", "baseMean"
+                            ) if column in top_alzheimer_genes
+                        ]
+                        top_alzheimer_genes = top_alzheimer_genes[display_columns].rename(
+                            columns={
+                                "gene": "Gene",
+                                "log2FoldChange": "AD log2 fold change",
+                                "padj": "Adjusted p-value",
+                                "baseMean": "Mean expression",
+                            }
+                        )
+                        n_alzheimer_significant = int(alzheimer_significant.sum())
+                        display_collapsible_table(
+                            top_alzheimer_genes,
+                            (
+                                f"Top Alzheimer’s disease-associated genes "
+                                f"(FDR < {alzheimer_alpha:g})"
+                                if n_alzheimer_significant else
+                                "No Alzheimer’s disease genes pass the FDR threshold; "
+                                "show top 25 tested genes"
+                            ),
+                        )
+            elif alzheimer_fit.get("status") in {"skipped", "failed"}:
+                status = alzheimer_fit["status"]
+                reason = (
+                    alzheimer_fit.get("reason") or alzheimer_fit.get("error")
+                    or alzheimer_support.get("reason")
+                )
+                explanation = f" The model reported: {reason}." if reason else ""
+                display(Markdown(
+                    f"The Alzheimer’s disease fit was {status}; the other DE results "
+                    f"remain available.{explanation}"
                 ))
         if age_trajectory_fit or age_trajectory_results is not None:
             display(Markdown(

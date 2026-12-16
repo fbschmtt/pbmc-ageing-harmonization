@@ -414,6 +414,7 @@
       ],
       "publication_doi": "10.1038/s41597-025-04687-5",
       "publication_title": "Population-scale cross-disorder atlas of the human prefrontal cortex at single-cell resolution",
+      "publication_citation": "PsychAD Consortium. Scientific Data. 2025;12:954.",
       "tissue": "brain",
       "counts_source": "X",
       "features": {
@@ -432,6 +433,8 @@
         "celltypes": "obs.subtype is retained as the finest native study_celltype label; obs.class and obs.subclass remain source hierarchy context, and the trained Fullard subclass reference predicts harmonized labels",
         "technology": "obs.assay reports 10x 3' v3; all 600 cells in the current development downsample (200 from each configured shard) carry this value",
         "aligner": "Paper methods: STARsolo",
+        "genome": "inferred: GRCh38 from PsychAD processing methods, which report the hg38 reference",
+        "demultiplexing": "PsychAD processing methods report genotype-based donor assignment; canonical value is genetic",
         "include_intronic": "Personal communication: intronic reads are included",
         "subtype": "obs.subtype is the finest provided cell-type level and is retained as study_celltype",
         "disease": "obs.disease is retained as diagnosis_summary; the individual diagnosis fields map to alzheimer_disease_status, lewy_body_dementia_status, frontotemporal_dementia_status, tauopathy_status, vascular_disease_status, atherosclerotic_cardiovascular_disease_status, schizophrenia_status, bipolar_disorder_status, parkinson_disease_status, and tardive_dyskinesia_status",
@@ -448,6 +451,7 @@
       "test_input": "brain/catching26/final_rna_data.h5ad",
       "publication_doi": "10.1016/j.celrep.2026.117110",
       "publication_title": "Single-nucleus multiome analysis in the human prefrontal cortex identifies gene expression and cis-regulatory elements associated with aging",
+      "publication_citation": "Catching A et al. Cell Reports. 2026;45(3):117110.",
       "tissue": "brain",
       "counts_source": "X",
       "features": {
@@ -465,6 +469,7 @@
         "celltypes": "obs.cell_type retained as the finest provided native label; Fullard subclass reference predicts harmonized labels",
         "technology": "The study used single-nucleus Multiome (RNA + ATAC); the supplied final_rna_data.h5ad contains the RNA expression modality used by this workflow",
         "aligner": "Reported processing version: Cell Ranger ARC 2.0.2",
+        "genome": "The paper reports vGRCh38-2024-A for gene expression and vhg38 for chromatin accessibility; the supplied input is the RNA expression modality",
         "include_intronic": "inferred yes from Cell Ranger ARC 2.0.2 default mode, which includes intronic alignments",
         "PMI": "obs.PMI retained as canonical pmi in hours, without conversion",
         "genetic_ancestry": "obs.Ancestry retained as the canonical genetic_ancestry field",
@@ -479,6 +484,7 @@
       "test_input": "brain/mathys23/test.h5ad",
       "publication_doi": "10.1016/j.cell.2023.08.039",
       "publication_title": "Single-cell atlas reveals correlates of high cognitive function, dementia, and resilience to Alzheimer’s disease pathology",
+      "publication_citation": "Mathys H et al. Cell. 2023;186(20):4365–4385.e27.",
       "tissue": "brain",
       "input_format": "10x_mtx",
       "input_files": {
@@ -518,13 +524,19 @@
         "diagnosis_summary": "Pathologic_diagnosis_of_AD is mapped to the shared alzheimer_disease_status Yes/No field and a descriptive diagnosis summary; AD-positive donors are excluded from healthy-age DE fits, while AD-negative donors remain eligible.",
         "cell_qc": "n_counts, percent_ribo, percent_mito, n_genes, Dataset retained in source observation audit",
         "ethnicity": "Canonical ethnicity uses the source race coding (1=White, 2=Black or African American); the source variable is race, not a separately reported ethnicity.",
-        "technology": "The associated study reports single-nucleus multiome profiling; this expression input contains its RNA modality. Platform/chemistry is not available in the processed metadata."
+        "technology": "Paper methods: Chromium Single Cell 3′ v3 for snRNA-seq",
+        "aligner": "Paper methods: Cell Ranger 3.0.2",
+        "genome": "Paper methods: GRCh38",
+        "frozen": "Paper methods: nuclei isolated from frozen postmortem brain tissue",
+        "include_intronic": "Paper methods: pre-mRNA reads counted to capture unspliced nuclear transcripts"
       }
     },
     "rohani26": {
       "input": "input_data/rohani26/matrix.mtx.gz",
       "test_input": "brain/rohani26/test.h5ad",
       "publication_doi": "10.64898/2026.11.15.766341",
+      "publication_title": "Brain disorder mechanisms and therapeutic targets identified from developmental, cell-specific gene regulation",
+      "publication_citation": "Rohani N et al. bioRxiv. 2026.",
       "tissue": "brain",
       "input_format": "10x_mtx",
       "input_files": {

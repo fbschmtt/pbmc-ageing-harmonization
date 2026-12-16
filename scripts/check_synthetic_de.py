@@ -17,11 +17,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _load_fixture(
     outdir: Path,
+    *,
+    tissue: str = "blood",
 ) -> tuple[
     list[str], dict[str, list[str]], dict[str, list[str]], int,
     dict[str, list[float]], dict[str, list[str]],
 ]:
-    fixture_path = outdir / "analysis" / "combined" / "synthetic_de" / "pseudobulk_merged.h5ad"
+    tissue_root = Path("analysis") if tissue == "blood" else Path("analysis") / tissue
+    fixture_path = outdir / tissue_root / "combined" / "synthetic_de" / "pseudobulk_merged.h5ad"
     if not fixture_path.is_file():
         raise SystemExit(f"Missing generated synthetic fixture: {fixture_path}")
     fixture = ad.read_h5ad(fixture_path, backed="r")
@@ -311,6 +314,74 @@ def check_results(outdir: Path) -> None:
     )
 
 
+def check_alzheimer_results(outdir: Path) -> None:
+    """Require the synthetic brain AD contrast to fit and recover its planted effect."""
+    cell_types, _, _, _, _, _ = _load_fixture(outdir, tissue="brain")
+    fixture_path = (
+        outdir / "analysis" / "brain" / "combined" / "synthetic_de"
+        / "pseudobulk_merged.h5ad"
+    )
+    fixture = ad.read_h5ad(fixture_path, backed="r")
+    expected_genes = fixture.uns["synthetic_test_data"].get(
+        "expected_alzheimer_associated_genes", []
+    )
+    fixture.file.close()
+    if not expected_genes:
+        raise SystemExit("Synthetic brain fixture has no planted Alzheimer marker")
+
+    de_dir = outdir / "analysis" / "brain" / "combined" / "differential_expression"
+    manifest_path = de_dir / "differential_expression.json"
+    if not manifest_path.is_file():
+        raise SystemExit(f"Missing brain DE manifest: {manifest_path}")
+    manifest = json.loads(manifest_path.read_text())
+    records = {record["cell_type"]: record for record in manifest.get("cell_types", [])}
+    if set(records) != set(cell_types):
+        raise SystemExit("Brain DE manifest does not contain all synthetic cell types")
+    for cell_type in cell_types:
+        model = next(
+            (row for row in records[cell_type].get("models", [])
+             if row.get("purpose") == "alzheimer_disease_effect"),
+            None,
+        )
+        if model is None or model.get("status") != "complete":
+            raise SystemExit(f"Missing completed synthetic AD model for {cell_type!r}: {model}")
+        if "age_bin" not in model.get("design", "") or "alzheimer_disease" not in model.get("design", ""):
+            raise SystemExit(
+                f"Synthetic AD model for {cell_type!r} did not adjust for age bins and status"
+            )
+        support = model.get("alzheimer_disease_support", {})
+        if support.get("n_ad_samples", 0) <= 0 or support.get("n_comparison_samples", 0) <= 0:
+            raise SystemExit(f"Synthetic AD model for {cell_type!r} lacks both status groups")
+        if support.get("n_samples_excluded_at_age_20_or_below", 0) <= 0:
+            raise SystemExit(f"Synthetic AD model for {cell_type!r} did not exclude age 20 samples")
+        if support.get("age_bin_support", {}).get("status") != "ready":
+            raise SystemExit(f"Synthetic AD model for {cell_type!r} lacks supported age bins")
+        published_result = Path(model.get("results_by_covariate", {}).get(
+            "alzheimer_disease", ""
+        ))
+        if published_result.name != "alzheimer_disease.csv":
+            raise SystemExit(f"Synthetic AD model for {cell_type!r} has no AD result path")
+        slug = records[cell_type].get("slug") or "-".join(cell_type.lower().split())
+        result_path = (
+            outdir / "analysis" / "per_type" / f"brain-{slug}"
+            / "differential_expression" / "combined" / published_result.name
+        )
+        if not result_path.is_file():
+            raise SystemExit(f"Missing synthetic AD results: {result_path}")
+        with result_path.open(newline="") as handle:
+            results = {row["gene"]: row for row in csv.DictReader(handle)}
+        for gene in expected_genes:
+            row = results.get(gene)
+            if (
+                row is None or not row.get("padj") or not row.get("log2FoldChange")
+                or float(row["padj"]) >= 0.05 or float(row["log2FoldChange"]) <= 0
+            ):
+                raise SystemExit(
+                    f"Planted AD marker {gene!r} was not recovered in {result_path}"
+                )
+    print("Synthetic brain AD check passed: AD status, age-bin adjustment, and planted effects were recovered.")
+
+
 def _check_sample_distance_outputs(trajectory_dir: Path) -> None:
     matrix_path = trajectory_dir / "cross_cell_type_sample_distance_matrix.csv"
     pairs_path = trajectory_dir / "cross_cell_type_nearest_cross_study_pairs.csv"
@@ -348,7 +419,7 @@ def check_reports(
     tissue: str,
     config_path: Path = ROOT / "config/pipeline.json",
 ) -> None:
-    cell_types, _, _, _, _, _ = _load_fixture(outdir)
+    cell_types, _, _, _, _, _ = _load_fixture(outdir, tissue=tissue)
     if selected_cell_type is not None:
         requested = selected_cell_type.casefold()
         matching = [
@@ -401,6 +472,26 @@ def check_reports(
         missing = [item for item in required if item not in de_html]
         if missing:
             raise SystemExit(f"{report_path} is missing expected DE content: {missing}")
+        if tissue == "brain":
+            fixture_path = (
+                outdir / "analysis" / "brain" / "combined" / "synthetic_de"
+                / "pseudobulk_merged.h5ad"
+            )
+            fixture = ad.read_h5ad(fixture_path, backed="r")
+            ad_genes = fixture.uns["synthetic_test_data"].get(
+                "expected_alzheimer_associated_genes", []
+            )
+            fixture.file.close()
+            required_ad_content = [
+                "alzheimer’s disease effects",
+                "ad log2 fold change versus combined healthy-adult age coefficient",
+                *[gene.lower() for gene in ad_genes],
+            ]
+            missing_ad_content = [phrase for phrase in required_ad_content if phrase not in de_html]
+            if missing_ad_content:
+                raise SystemExit(
+                    f"{report_path} is missing AD plot or gene-label content: {missing_ad_content}"
+                )
         age_path = report_path.parent / "fraction_age_bins.tsv"
         age_metadata_path = report_path.parent / "fraction_age_bins_metadata.json"
         if not age_path.is_file() or not age_metadata_path.is_file():

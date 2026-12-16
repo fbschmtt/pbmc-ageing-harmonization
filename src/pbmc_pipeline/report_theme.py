@@ -26,6 +26,9 @@ main { max-width: 1600px; margin: 0 auto; padding: 2rem clamp(1.25rem, 3vw, 2.5r
 .jp-Cell { margin: 1.4rem 0; }
 .jp-Cell-outputWrapper, .jp-OutputArea { width: 100%; }
 .jp-RenderedImage img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.jp-RenderedMarkdown h1 {
+  margin-top: 3.5rem; color: var(--report-ink); font-size: clamp(2.15rem, 3.2vw, 2.8rem);
+}
 .jp-RenderedMarkdown h2 {
   margin-top: 3rem; padding-bottom: .55rem; border-bottom: 2px solid var(--report-line);
   color: var(--report-ink); font-size: clamp(1.45rem, 2.7vw, 2rem);

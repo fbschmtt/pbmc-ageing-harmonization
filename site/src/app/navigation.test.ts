@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { navigation, navigationItems } from './navigation'
 
-it('groups expression and age-analysis routes while keeping pathways as one page', () => {
+it('groups expression routes while keeping pathways as one page', () => {
   const ids = navigation.map((item) => item.id)
   const labels = navigationItems.filter((item) => 'pages' in item).map((item) => item.label)
   expect(ids).toContain('crossType')
@@ -13,8 +13,9 @@ it('groups expression and age-analysis routes while keeping pathways as one page
   expect(labels).not.toContain('Pathways')
   expect(navigationItems.find((item) => item.id === 'pathways')?.label).toBe('Pathways')
   expect(navigationItems.some((item) => 'pages' in item && item.pages.some((page) => page.id === 'geneTypeMatrix'))).toBe(false)
-  expect(labels).toContain('More age analysis')
   expect(navigation.find((item) => item.id === 'trajectories')?.label).toBe('Age-bin trajectories')
+  expect(navigationItems.find((item) => item.id === 'trajectories')?.label).toBe('Age-bin trajectories')
+  expect(navigationItems.some((item) => item.label === 'More age analysis')).toBe(false)
   expect(navigation.find((item) => item.id === 'genes')?.label).toBe('By gene')
 })
 

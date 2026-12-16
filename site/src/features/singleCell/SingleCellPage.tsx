@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react'
 import { CellTypeSelector } from '../../components/CellTypeSelector'
-import { findCellType } from '../../data/cellTypeSelection'
+import {
+  cellTypeSelectionKey,
+  cellTypeSelectionLabel,
+  cellTypeSelectionTissue,
+  fallbackCellType,
+  findCellType,
+} from '../../data/cellTypeSelection'
 import { groupCellTypes } from '../../data/cellTypeHierarchy'
 import { ChoiceMenu } from '../../components/ChoiceMenu'
 import { validAsset, type SingleCell, type SingleCellIndex } from '../../data/contracts.mjs'
@@ -73,6 +79,18 @@ export function SingleCellPage({
     }
   }, [selected?.path, selected?.label])
 
+  useEffect(() => {
+    if (!index || !selected) return
+    const fallback = fallbackCellType(index.cellTypes, preferredCellType, selected.id)
+    if (!fallback) return
+    onSelectCellType(
+      cellTypeSelectionKey(
+        fallback.tissue ?? (fallback.id.startsWith('brain-') ? 'brain' : 'blood'),
+        fallback.label,
+      ),
+    )
+  }, [index, preferredCellType, selected, onSelectCellType])
+
   const groups = index?.cellTypes.reduce<{ tissue: string; items: SingleCellIndex['cellTypes'] }[]>(
     (result, item) => {
       const tissue = item.tissue ?? (item.id.startsWith('brain-') ? 'brain' : 'blood')
@@ -134,15 +152,18 @@ export function SingleCellPage({
 
       {loading && <p role="status">Loading single-cell analyses…</p>}
       {!loading && !index && !error && <p>Single-cell summaries are unavailable in this release.</p>}
-      {index && selected && preferredCellType && !hasPreferred && (
-        <p className="single-cell-notice" role="status">
-          Cell-state results are unavailable for {preferredCellType}. Showing {selected.label}, the first cell
-          type with a completed single-cell analysis.{' '}
-          <button type="button" onClick={() => onSelectCellType(selected.id)}>
-            Use {selected.label} across views
-          </button>
-        </p>
-      )}
+      {index &&
+        selected &&
+        preferredCellType &&
+        !hasPreferred &&
+        !cellTypeSelectionTissue(preferredCellType) &&
+        index.cellTypes.filter((item) => item.label === cellTypeSelectionLabel(preferredCellType)).length >
+          1 && (
+          <p className="single-cell-notice" role="status">
+            The saved selection “{preferredCellType}” doesn’t specify a tissue. Showing {selected.label};
+            choose a tissue and cell type from the menu.
+          </p>
+        )}
       {error && (
         <p role="status">
           {index

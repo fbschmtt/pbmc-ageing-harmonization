@@ -5,8 +5,20 @@ import argparse
 import json
 from pathlib import Path
 
+import anndata as ad
+
 from .logging_utils import configure_logging
 from .notebook import render_notebook
+from .reporting import tissue_report_label
+
+
+def _merge_title(input_path: Path) -> str:
+    merged = ad.read_h5ad(input_path, backed="r")
+    try:
+        tissue = tissue_report_label(merged.obs)
+    finally:
+        merged.file.close()
+    return f"{tissue} merge QC | Ageing harmonization"
 
 
 def generate_merge_qc_report(
@@ -46,7 +58,7 @@ def generate_merge_qc_report(
     return render_notebook(
         template_path=template_path or root / "reports/merge_qc_report.py",
         output_dir=output_dir, project_root=root, environment=environment,
-        title="Merged data QC | Ageing harmonization",
+        title=lambda: _merge_title(pseudo_input),
     )
 
 

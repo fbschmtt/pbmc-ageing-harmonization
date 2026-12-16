@@ -15,6 +15,28 @@ from pbmc_pipeline.report_monitoring import (
     report_phase,
     start_report_monitoring,
 )
+from pbmc_pipeline.report_toc import populate_html_toc
+
+
+def test_report_toc_links_repeated_and_generated_headings_to_unique_targets(tmp_path):
+    report = tmp_path / 'report.html'
+    report.write_text('''<nav><!-- REPORT_TOC_PLACEHOLDER --></nav>
+<h1 id="Model">Model</h1><h2 id="Residuals">Residuals<a class="anchor-link" href="#Residuals">¶</a></h2>
+<h3 id="Against-Age">Against Age</h3><h1 id="Other">Other</h1>
+<h2 id="Residuals">Residuals<a class="anchor-link" href="#Residuals">¶</a></h2>
+<h3 id="Against-Age">Against Age</h3><div id="cell"><h3>Against Depth</h3><h3>Against Age</h3></div>
+<h2 id="Mean%E2%80%93dispersion">Mean–dispersion<a class="anchor-link" href="#Mean%E2%80%93dispersion">¶</a></h2>''')
+    populate_html_toc(report, minimum_heading_level=1)
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(report.read_text(), 'html.parser')
+    headings = soup.select('h1, h2, h3')
+    ids = [heading.get('id') for heading in headings]
+    assert all(ids) and len(ids) == len(set(ids))
+    from urllib.parse import unquote
+
+    assert [unquote(link['href'][1:]) for link in soup.select('nav a')] == ids
+    assert all(unquote(a['href'][1:]) == h['id'] for h in headings for a in h.select('a.anchor-link'))
 
 
 def test_report_monitoring_is_reusable_and_stops_cleanly(tmp_path, monkeypatch):

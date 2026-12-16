@@ -18,6 +18,7 @@ from scripts.workflow_diagnostics import failure_details, format_failures
 # These are declared output contracts, resolved only inside current task work directories.
 APPLICATION_SUMMARIES = {
     'WRITE_CELL_TYPE_MANIFEST': None,
+    'FIT_GENE_PROFILE': None,
     'WRITE_PSEUDOBULK_DIFFERENTIAL_EXPRESSION_MANIFEST': 'analysis/combined/differential_expression/differential_expression.json',
     'AGGREGATE_INTEGRATION_METHODS': (
         'integration_benchmark.json',
@@ -46,6 +47,12 @@ def summarize_trace(trace: Path, *, returncode: int, command: list[str]) -> dict
             paths = sorted(Path(row['workdir']).glob('cell_type_manifest_*.json'))
             if not paths:
                 paths = [Path(row['workdir']) / 'cell_type_manifest_<tissue>.json']
+        elif process == 'FIT_GENE_PROFILE':
+            paths = sorted(Path(row['workdir']).glob('profiles/*/*/fit_summary.json'))
+            if len(paths) != 1:
+                partial_artifacts.append({'process': row['name'], 'path': str(Path(row['workdir']) / 'profiles'),
+                                          'status': 'error', 'reason': f'Expected one gene profile summary; found {len(paths)}'})
+                continue
         else:
             if isinstance(candidates, str):
                 candidates = (candidates,)

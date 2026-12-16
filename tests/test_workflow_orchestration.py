@@ -72,6 +72,18 @@ def test_trace_summary_keeps_failed_tasks_visible_without_changing_successful_ex
     assert len(summary['tasks']) == 2
 
 
+def test_trace_summary_records_partial_gene_profiles(tmp_path):
+    work = tmp_path / 'work'
+    profile = work / 'profiles/blood-cd14/gene'
+    profile.mkdir(parents=True)
+    (profile / 'fit_summary.json').write_text(json.dumps({'status': 'partial', 'failed_models': ['mixed_model']}))
+    trace = tmp_path / 'trace.tsv'
+    trace.write_text(f'name\tstatus\texit\tworkdir\nFIT_GENE_PROFILE (blood/cd14/gene)\tCOMPLETED\t0\t{work}\n')
+    summary = summarize_trace(trace, returncode=0, command=['nextflow', 'run'])
+    assert summary['status'] == 'partial'
+    assert summary['partial_artifacts'][0]['path'] == str(profile / 'fit_summary.json')
+
+
 def test_workflow_finalizer_runs_once_even_after_essential_failure(tmp_path, monkeypatch):
     calls = []
 
@@ -203,8 +215,8 @@ def test_gene_profile_context_is_released_per_tissue_and_flushes_partial_de_grou
     differential_expression = (ROOT / 'workflows/differential_expression.nf').read_text()
     gene_profiles = (ROOT / 'workflows/gene_profiles.nf').read_text()
     assert '.groupTuple(by: 0, remainder: true)' in differential_expression
-    assert 'grouped_de_results.map { tissue, _slugs, directories ->' in gene_profiles
-    assert 'tuple(tissue, directories)' in gene_profiles
+    assert 'grouped_de_results.map { tissue, slugs, directories ->' in gene_profiles
+    assert 'tuple(tissue, slugs, directories)' in gene_profiles
 
 
 def test_de_assets_have_one_cell_type_publisher_after_all_artifacts_finish():
@@ -236,8 +248,8 @@ def test_verify_does_not_launch_the_separate_workflow_contract_suite():
         ['make', '-n', 'verify'], cwd=ROOT, text=True, capture_output=True, check=True,
     )
     assert 'run-de-synthetic-test OUTDIR=output/test TISSUE=brain' not in result.stdout
-    assert 'run-all-test OUTDIR="output" STUDIES="aida25,cima,terekhova26,fullard26,catching26,mathys23,rohani26"' in result.stdout
-    assert 'site-test-workflow OUTDIR="output"' in result.stdout
+    assert 'run-all-test OUTDIR="output/test" STUDIES="aida25,cima,terekhova26,fullard26,catching26,mathys23,rohani26"' in result.stdout
+    assert 'site-test-workflow OUTDIR="output/test"' in result.stdout
     for check in (
         'check_workflow_modes.py', 'check_configuration_preflight', 'check_workflow_failures',
         'check_main_workflow_failures', 'check_workflow_resume', 'check_shard_workflow',
@@ -450,6 +462,15 @@ def test_full_make_run_allows_explicit_benchmark_opt_out():
         cwd=ROOT, text=True, capture_output=True, check=True,
     )
     assert '--run_benchmark "false"' in result.stdout
+
+
+def test_verify_keeps_composed_and_site_workflow_outputs_under_test_directory():
+    result = subprocess.run(
+        ["make", "-n", "verify", "OUTDIR=output/contract"],
+        cwd=ROOT, text=True, capture_output=True, check=True,
+    )
+    assert 'make run-all-test OUTDIR="output/test"' in result.stdout
+    assert 'make site-test-workflow OUTDIR="output/test"' in result.stdout
 
 
 def test_standalone_benchmark_discovers_available_tissues():

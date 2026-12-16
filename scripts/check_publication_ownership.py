@@ -72,9 +72,12 @@ def check_publication(nextflow: str) -> None:
     resumed, repeated = invoke('resume', 'main.nf', *args, '-resume', first['session_id'])
     tasks = require_branches(resumed, 'analysis')
     assert repeated == copies
+    expected_clock_slugs = {
+        'test-type', 'failed-type', 'brain-test-type', 'brain-failed-type',
+    }
     for process in ('FIT_AGE_CLOCK', 'RENDER_AGE_CLOCK', 'PUBLISH_AGE_CLOCK'):
         records = task_index(tasks, process)
-        assert set(records) == {'test-type', 'failed-type'}
+        assert set(records) == expected_clock_slugs
         assert all(row['status'] == 'CACHED' for row in records.values())
     assert (clock / 'age_clock.json').is_file()
     assert 'Clock method stub' in (clock / 'elastic_net/report.html').read_text()

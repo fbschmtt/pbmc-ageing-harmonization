@@ -6,11 +6,41 @@ import gzip
 import html
 import json
 import re
+from collections import Counter
 from pathlib import Path
+from urllib.parse import unquote
 
 import nbformat
 import numpy as np
 import pandas as pd
+from bs4 import BeautifulSoup
+
+
+def _check_report_navigation(report: str) -> None:
+    """Check required model headings and resolve every TOC link to one target."""
+    soup = BeautifulSoup(report, "html.parser")
+    expected_headings = {
+        "Cross-cell-type-age-trajectories", "Fitting-Age-Bin-models-per-study",
+        "PyDESeq2", "Naive-normalization", "Naive-linear-age-model", "Naive-age-bin-model",
+        "Age-bin-model-with-within-bin-age", "Naive-age-model-with-study-specific-slopes",
+        "Naive-mixed-age-model-with-study-fixed-intercepts-and-random-slopes", "limma-voom", "DESeq2",
+    }
+    actual_headings = {heading.get("id") for heading in soup.find_all("h1")}
+    if not expected_headings.issubset(actual_headings):
+        raise AssertionError(f"Missing level-one report headings: {sorted(expected_headings - actual_headings)}")
+    ids = Counter(node["id"] for node in soup.find_all(id=True))
+    links = soup.select("nav.report-toc a[href]")
+    if not links:
+        raise AssertionError("The report TOC has no links")
+    targets = set()
+    for link in links:
+        href = link["href"]
+        target = unquote(href[1:]) if href.startswith("#") else ""
+        if not target or ids[target] != 1:
+            raise AssertionError(f"Report TOC link {href!r} does not have exactly one target")
+        targets.add(target)
+    if not expected_headings.issubset(targets):
+        raise AssertionError(f"Report TOC is missing heading links: {sorted(expected_headings - targets)}")
 
 
 def check_profile(profile_dir: Path, gene: str) -> None:
@@ -32,6 +62,8 @@ def check_profile(profile_dir: Path, gene: str) -> None:
         "naive_age_bin_predictions.csv",
         "age_bin_residual_correlations.csv",
         "age_bin_correlated_gene_residuals.csv",
+        "within_bin_samples.csv", "within_bin_model_result.csv", "within_bin_predictions.csv",
+        "within_bin_residual_correlations.csv", "within_bin_correlated_gene_residuals.csv",
         "naive_study_slope_model_result.csv",
         "naive_study_slopes.csv",
         "naive_study_slope_predictions.csv",
@@ -60,7 +92,8 @@ def check_profile(profile_dir: Path, gene: str) -> None:
         "PyDESeq2", "Model and gene result", "Mean–dispersion position",
         "Cross-cell-type age trajectories",
         "Fitting Age-Bin models per study",
-        "Exploratory infant-to-adult comparison",
+        "Exploratory childhood-to-adult comparison",
+        "Age-bin model with within-bin age",
         "Pearson residuals", "Against Age", "Against Depth",
         "Correlated genes", "Naive normalized expression versus VST",
         "Distribution of normalized counts", "Normalization procedure",
@@ -80,33 +113,7 @@ def check_profile(profile_dir: Path, gene: str) -> None:
         raise AssertionError("The age-bin all-sample normalization scale is not explained")
     if "ordinary R² is not reported for the negative-binomial PyDESeq2 model" not in report_text:
         raise AssertionError("The report should explain why PyDESeq2 has no ordinary R²")
-    if (
-        report.count("<h1") != 9
-        or '<h1 id="PyDESeq2">' not in report
-        or '<h1 id="Naive-normalization">' not in report
-        or '<h1 id="Naive-linear-age-model">' not in report
-        or '<h1 id="Naive-age-bin-model">' not in report
-        or '<h1 id="Fitting-Age-Bin-models-per-study">' not in report
-        or '<h1 id="Naive-age-model-with-study-specific-slopes">' not in report
-        or '<h1 id="Naive-mixed-age-model-with-study-fixed-intercepts-and-random-slopes">' not in report
-        or '<h1 id="limma-voom">' not in report
-        or '<h1 id="DESeq2">' not in report
-    ):
-        raise AssertionError("Each fitted model should have a level-one report heading")
-    for anchor in (
-        "#PyDESeq2", "#Model-and-gene-result",
-        "#Mean%E2%80%93dispersion-position", "#Pearson-residuals",
-        "#Against-Age", "#Against-Depth", "#Correlated-genes",
-        "#Naive-normalization", "#Normalization-procedure",
-        "#Naive-normalized-expression-versus-VST", "#Naive-linear-age-model",
-        "#Naive-age-bin-model", "#Sample-level-expression-and-age-bin-levels",
-        "#Fitting-Age-Bin-models-per-study",
-        "#Naive-age-model-with-study-specific-slopes", "#Per-study-age-slopes",
-        "#Sample-level-expression-and-fitted-slopes", "#limma-voom", "#DESeq2",
-        "#Naive-mixed-age-model-with-study-fixed-intercepts-and-random-slopes",
-    ):
-        if f'href="{anchor}"' not in report:
-            raise AssertionError(f"The report TOC is missing the {anchor!r} heading link")
+    _check_report_navigation(report)
     notebook = nbformat.read(profile_dir / "executed.ipynb", as_version=4)
     errors = [cell for cell in notebook.cells if cell.cell_type == "code" for output in cell.get("outputs", []) if output.output_type == "error"]
     if errors:
@@ -167,32 +174,14 @@ def check_profile(profile_dir: Path, gene: str) -> None:
         if column not in samples or not samples[column].notna().all():
             raise AssertionError(f"Gene sample output has missing {column} values")
     summary = json.loads((profile_dir / "fit_summary.json").read_text())
+    if summary.get("status") == "partial":
+        raise AssertionError(f"Gene profile has failed optional models: {summary.get('failed_models', [])}")
     if not np.isfinite(summary["geometric_mean_total_counts"]) or summary["geometric_mean_total_counts"] <= 0:
         raise AssertionError("The naive normalization geometric mean is not positive and finite")
-    age_comparison = pd.read_csv(
-        profile_dir / "exploratory_infant_adult_comparison.csv"
-    )
-    age_comparison_summary = summary["exploratory_infant_adult_comparison"]
-    if age_comparison_summary is None:
-        if (
-            not age_comparison.empty
-            or "does not change the primary adult-only DESeq2 fit" not in report_text
-            or "do not include both age bins centered near 5 and 25 years" not in report_text
-        ):
-            raise AssertionError("Unavailable infant/adult age bins should be reported as exploratory and omitted")
-    else:
-        required_age_comparison = {
-            "age_bin_effect_log2_count_plus_1",
-            "adult_age_log2_fold_change_per_year",
-            "adult_age_log2_fold_change_20_year_projection",
-        }
-        if age_comparison.empty or not required_age_comparison.issubset(age_comparison.columns):
-            raise AssertionError("The exploratory infant/adult comparison is missing its effect scales")
-        if not np.isclose(
-            age_comparison.iloc[0]["adult_age_log2_fold_change_20_year_projection"],
-            20 * age_comparison.iloc[0]["adult_age_log2_fold_change_per_year"],
-        ):
-            raise AssertionError("The adult 20-year projection does not match the per-year DESeq2 effect")
+    if summary["within_bin_model"]["status"] == "complete":
+        within_coefficients = pd.read_csv(profile_dir / "within_bin_model_result.csv")
+        if "within_bin_age" not in within_coefficients["term"].tolist():
+            raise AssertionError("Within-bin model is missing its within-bin age coefficient")
     mixed_summary = summary["mixed_model"]
     mixed_slopes = pd.read_csv(profile_dir / "naive_mixed_model_study_slopes.csv")
     mixed_effects = pd.read_csv(profile_dir / "naive_mixed_model_fixed_effects.csv")
@@ -244,7 +233,7 @@ def check_profile(profile_dir: Path, gene: str) -> None:
     )
     if "status" not in cross_type_support.columns:
         raise AssertionError("Cross-cell-type trajectory support status is missing")
-    if not cross_type_trajectories.empty and not {"cell_type", "age_bin", "log2FoldChange"}.issubset(
+    if not cross_type_trajectories.empty and not {"tissue", "cell_type", "age_bin", "log2FoldChange"}.issubset(
         cross_type_trajectories.columns
     ):
         raise AssertionError("Cross-cell-type trajectories have an unsupported schema")

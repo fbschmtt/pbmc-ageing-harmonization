@@ -112,13 +112,19 @@ def create_synthetic_pseudobulk(
             "combining the synthetic studies"
         )
     ages = np.array([
-        start + offset
+        (
+            float(start)
+            if tissue == "brain"
+            and start == trajectory_settings.reference_bin_start_age
+            and replicate_index == 0
+            else start + offset
+        )
         for start in age_bin_starts
-        for offset in np.linspace(
+        for replicate_index, offset in enumerate(np.linspace(
             trajectory_settings.bin_width_years * 0.1,
             trajectory_settings.bin_width_years * 0.9,
             per_bin_sample_count,
-        )
+        ))
     ], dtype=float)
     # Balance sex within each decade without aligning it with the alternating CMV labels.
     sex_pattern = np.resize(
@@ -144,6 +150,7 @@ def create_synthetic_pseudobulk(
     bmi_genes = ["SYNTH_BMI_MARKER_1", "SYNTH_BMI_MARKER_2"]
     cmv_genes = ["SYNTH_CMV_MARKER_1", "SYNTH_CMV_MARKER_2"]
     smoking_genes = ["SYNTH_SMOKING_MARKER_1", "SYNTH_SMOKING_MARKER_2"]
+    alzheimer_genes = ["SYNTH_AD_MARKER_1"] if tissue == "brain" else []
     study_specific_genes = ["SYNTH_STUDY_A_ONLY", "SYNTH_STUDY_B_ONLY"]
     study_specific_age_effects = {
         "synthetic_study_a": ("SYNTH_STUDY_A_ONLY", 0.075),
@@ -151,7 +158,7 @@ def create_synthetic_pseudobulk(
     }
     genes = (
         base_genes + age_genes + trajectory_genes + sex_genes + bmi_genes
-        + cmv_genes + smoking_genes + study_specific_genes
+        + cmv_genes + smoking_genes + study_specific_genes + alzheimer_genes
     )
     var = pd.DataFrame(index=pd.Index(genes, name="gene"))
     for study in studies:
@@ -218,6 +225,14 @@ def create_synthetic_pseudobulk(
                     mean[genes.index("SYNTH_STUDY_A_ONLY")] *= 1.2
                 elif study == "synthetic_study_b":
                     mean[genes.index("SYNTH_STUDY_B_ONLY")] *= 1.2
+                alzheimer_status = None
+                if tissue == "brain":
+                    bin_replicate = sample_index % per_bin_sample_count
+                    alzheimer_status = (
+                        "Yes" if (bin_replicate + study_index) % 2 == 0 else "No"
+                    )
+                    if alzheimer_status == "Yes":
+                        mean[genes.index("SYNTH_AD_MARKER_1")] *= 3.5
                 if study in study_specific_age_effects:
                     gene, log_mean_age_slope = study_specific_age_effects[study]
                     mean[genes.index(gene)] *= np.exp(log_mean_age_slope * (age - 50))
@@ -247,6 +262,8 @@ def create_synthetic_pseudobulk(
                 }
                 if pmi_values is not None:
                     row["pmi"] = float(pmi_values[sample_index])
+                if alzheimer_status is not None:
+                    row["alzheimer_disease_status"] = alzheimer_status
                 rows.append(row)
                 count_rows.append(counts)
 
@@ -285,6 +302,7 @@ def create_synthetic_pseudobulk(
         "expected_bmi_associated_genes": bmi_genes,
         "expected_cmv_associated_genes": cmv_genes,
         "expected_smoking_status_associated_genes": smoking_genes,
+        "expected_alzheimer_associated_genes": alzheimer_genes,
         "expected_covariate_studies": {
             "bmi": [studies[0], studies[2]],
             "cmv": [studies[0]],

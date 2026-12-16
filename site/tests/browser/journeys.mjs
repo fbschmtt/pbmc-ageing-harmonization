@@ -329,7 +329,7 @@ test('built synthetic release supports atlas journeys and fails safely', { timeo
           await trajectoryGate
           await route.continue()
         })
-        await choosePageFromGroup(page, 'More age analysis', 'Age-bin trajectories')
+        await page.getByRole('button', { name: 'Age-bin trajectories', exact: true }).click()
         await visible(page.locator('.trajectory-map-loading img'))
         resumeTrajectory()
         await visible(page.locator('.umap'))
@@ -361,7 +361,7 @@ test('built synthetic release supports atlas journeys and fails safely', { timeo
           route.fulfill({ body: gzipSync(JSON.stringify(legacy)), contentType: 'application/octet-stream' }),
         )
         await openApp(page, served.url)
-        await choosePageFromGroup(page, 'More age analysis', 'Age-bin trajectories')
+        await page.getByRole('button', { name: 'Age-bin trajectories', exact: true }).click()
         await visible(page.locator('.umap'))
         assert.equal(await page.locator('.trajectory-notice').count(), 0)
         assert.equal(await page.getByText('Trajectory data is unavailable.').count(), 0)
@@ -636,7 +636,7 @@ test('built synthetic release supports atlas journeys and fails safely', { timeo
         assert.equal(modelRequests.length, 0, 'Clock model records should not load before opening the clock page')
         await choosePageFromGroup(page, 'Differential expression', 'By cell type')
         await chooseMenu(page, 'Cell type', 'Naive CD4 T cell')
-        await choosePageFromGroup(page, 'Transcriptomic clocks', 'Blood')
+        await page.getByRole('button', { name: 'Transcriptomic clocks', exact: true }).click()
         await visible(page.getByRole('heading', { name: 'Predicting age from gene expression' }))
         await visible(page.getByLabel('Cell type: Naive CD4 T cell'))
         assert.equal(
@@ -676,10 +676,10 @@ test('built synthetic release supports atlas journeys and fails safely', { timeo
         await chooseMenu(page, 'Cell type', 'CD14 monocyte')
         await visible(page.getByRole('heading', { name: 'Age-aware study-offset elastic net', exact: true }))
         assert.equal(await page.locator('.clock-method-card').count(), 1)
-        await choosePageFromGroup(page, 'Transcriptomic clocks', 'Brain')
+        await chooseMenu(page, 'Cell type', 'Astro')
         await visible(page.getByLabel('Cell type: Astro'))
         await visible(page.getByText('rohani26', { exact: true }))
-        await choosePageFromGroup(page, 'Transcriptomic clocks', 'Blood')
+        await chooseMenu(page, 'Cell type', 'CD14 monocyte')
         await visible(page.getByLabel('Cell type: CD14 monocyte'))
         await choosePageFromGroup(page, 'Differential expression', 'By cell type')
         assert.equal(await menuTrigger(page, 'Cell type').getAttribute('aria-label'), 'Cell type: CD14 monocyte')
@@ -808,7 +808,7 @@ test('built synthetic release supports atlas journeys and fails safely', { timeo
         await visible(page.locator('.profiles-page'))
         assert.equal(await page.getByLabel('Gene symbol').inputValue(), 'GENE2')
         await visible(page.getByText('metadata unavailable', { exact: false }).first())
-        await choosePageFromGroup(page, 'More age analysis', 'Age-bin trajectories')
+        await page.getByRole('button', { name: 'Age-bin trajectories', exact: true }).click()
         await visible(page.locator('.pair-card').getByRole('button', { name: 'GENE2', exact: true }))
         await page.getByRole('button', { name: 'Composition', exact: true }).click()
         await visible(page.getByText('Synthetic fixture: not biological evidence.'))
@@ -914,15 +914,8 @@ test('built synthetic release supports atlas journeys and fails safely', { timeo
         await assertMenu(page, 'Cell type', 'CD14 monocyte')
         await chooseMenu(page, 'Cell type', 'CD16 monocyte')
         await page.getByRole('button', { name: 'Composition', exact: true }).click()
-        await visible(
-          page.getByText('Fraction summaries are unavailable for PBMC · CD16 monocyte. Showing PBMC · CD14 monocyte.'),
-        )
+        await visible(page.locator('.pipeline-composition'))
         await assertMenu(page, 'Cell type', 'CD14 monocyte')
-        await choosePageFromGroup(page, 'Differential expression', 'By cell type')
-        await visible(menuTrigger(page, 'Cell type'))
-        await assertMenu(page, 'Cell type', 'CD16 monocyte')
-        await page.getByRole('button', { name: 'Composition', exact: true }).click()
-        await page.getByRole('button', { name: 'Use PBMC · CD14 monocyte across views' }).click()
         await choosePageFromGroup(page, 'Differential expression', 'By cell type')
         await visible(menuTrigger(page, 'Cell type'))
         await assertMenu(page, 'Cell type', 'CD14 monocyte')
@@ -937,7 +930,7 @@ test('built synthetic release supports atlas journeys and fails safely', { timeo
         const page = await context.newPage()
         await openApp(page, served.url)
         const maximumLabel = 'Signed maximum age-bin change (vs 20–30)'
-        await choosePageFromGroup(page, 'More age analysis', 'Age-bin trajectories')
+        await page.getByRole('button', { name: 'Age-bin trajectories', exact: true }).click()
         const card = page.locator('.detail-panel .pair-card')
         for (const [gene, linear, maximum] of [
           ['GENE1', '+1.20 log₂ fold change', '+0.60 log₂ fold change'],
@@ -972,7 +965,7 @@ test('built synthetic release supports atlas journeys and fails safely', { timeo
       try {
         const page = await context.newPage()
         await openApp(page, served.url)
-        await choosePageFromGroup(page, 'More age analysis', 'Age-bin trajectories')
+        await page.getByRole('button', { name: 'Age-bin trajectories', exact: true }).click()
         const card = page.locator('.pair-card')
         await visible(card)
         const cellType = (await card.locator('.pair-card-cell-link').textContent()).trim()

@@ -36,8 +36,9 @@ def prepare_cells(source, root):
         "technology": {"source": "assay", "map": {"10x 3' v3": "10X3'v3"},
                        "default": "not_provided"},
         "aligner": {"constant": "STARsolo"},
-        "genome": {"constant": "not_provided"},
-        "demultiplexing": {"constant": "not_provided"},
+        # inferred: PsychAD processing methods report the hg38 reference.
+        "genome": {"constant": "GRCh38"},
+        "demultiplexing": {"constant": "genetic"},
         "frozen": {"constant": "not_provided"},
         "include_intronic": {"constant": "yes"},
         "smoking_status": {"constant": "not_provided"},

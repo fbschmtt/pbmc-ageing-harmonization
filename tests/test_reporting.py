@@ -8,12 +8,38 @@ from pbmc_pipeline.covariates import (
 )
 from pbmc_pipeline.reporting import (
     aifi_l2_concordance,
+    alzheimer_age_scope,
+    count_studies_with_contrast,
     gene_presence_indicators,
     pseudobulk_celltype_fractions,
     sample_cell_type_fractions,
     sample_cluster_fractions,
     signed_value_at_largest_absolute_magnitude,
+    tissue_report_label,
 )
+
+
+def test_alzheimer_age_scope_uses_fitted_cutoff_then_config():
+    assert alzheimer_age_scope({'age_bin_support': {'strict_age_cutoff_exclusive': 80}}, 90) == (
+        'older than 20 and younger than 80'
+    )
+    assert alzheimer_age_scope({}, 85) == 'older than 20 and younger than 85'
+
+
+def test_count_studies_with_contrast_counts_distinct_contrast_fits():
+    results = pd.DataFrame({"study": ["a", "a", "b", "c", None],
+                            "contrast": ["per hour", "per hour", "per hour", "age", "per hour"]})
+    assert count_studies_with_contrast(results, "per hour") == 2
+    assert count_studies_with_contrast(results, "age") == 1
+    assert count_studies_with_contrast(results, "other") == 0
+    assert count_studies_with_contrast(pd.DataFrame(), "age") == 0
+
+
+def test_tissue_report_label_describes_single_mixed_and_missing_tissues():
+    assert tissue_report_label(pd.DataFrame({"tissue": ["brain", "brain"]})) == "Brain"
+    assert tissue_report_label(pd.DataFrame({"tissue": ["brain", "blood"]})) == "Blood, brain"
+    assert tissue_report_label(pd.DataFrame({"tissue": [None, "brain"]})) == "Brain, unknown"
+    assert tissue_report_label(pd.DataFrame(index=[0])) == "Unknown"
 
 
 def test_categorical_reference_levels_are_explicit_and_cmv_labels_are_harmonized():

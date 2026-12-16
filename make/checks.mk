@@ -51,8 +51,8 @@ test-workflow: $(VENV_DEPS) ## Run workflow checks, optionally selecting CHECKS=
 	$(VENV_PYTHON) -m scripts.run_workflow_tests --nextflow "$(NXF)" $(if $(filter undefined,$(origin CHECKS)),,--checks "$(CHECKS)")
 
 verify: lint test-unit workflow-lint docs-check site-test site-test-browser ## Run code/site checks and a fresh multi-tissue composed workflow
-	$(MAKE) run-all-test OUTDIR="$(OUTDIR)" STUDIES="$(VERIFY_STUDIES)"
-	$(MAKE) site-test-workflow OUTDIR="$(OUTDIR)"
+	$(MAKE) run-all-test OUTDIR="output/test" STUDIES="$(VERIFY_STUDIES)"
+	$(MAKE) site-test-workflow OUTDIR="output/test"
 	@printf '\nFull verification passed: code, multi-tissue workflows, synthetic tissue and cross-tissue trajectories, and site checks succeeded.\n'
 
 .PHONY: check-workflow-inventory

@@ -206,7 +206,7 @@ def _annotate_study_slope_coefficients(
 
 
 _CROSS_TRAJECTORY_COLUMNS = [
-    "cell_type", "gene", "age_bin", "log2FoldChange", "lfcSE", "pvalue", "padj",
+    "tissue", "cell_type", "gene", "age_bin", "log2FoldChange", "lfcSE", "pvalue", "padj",
     "omnibus_padj",
 ]
 _CROSS_TRAJECTORY_SUPPORT_COLUMNS = ["cell_type", "status", "reason", "source"]
@@ -388,6 +388,7 @@ def _collect_cross_cell_type_trajectories(
     for metadata_path in sorted(differential_expression_dir.rglob("run_metadata.json")):
         metadata = json.loads(metadata_path.read_text())
         cell_type = str(metadata.get("cell_type", metadata_path.parent.parent.name))
+        tissue = metadata.get("tissue")
         fit = next(
             (model for model in metadata.get("models", [])
              if model.get("purpose") == "age_trajectory"),
@@ -435,6 +436,7 @@ def _collect_cross_cell_type_trajectories(
         # Age-bin output is produced both before and after the cell-type field
         # was added to the DE result schema.  The result directory's metadata is
         # authoritative, so normalize either schema to the same value.
+        selected["tissue"] = tissue
         if "cell_type" in selected.columns:
             selected["cell_type"] = cell_type
         else:
@@ -786,9 +788,62 @@ def _skip_profile_comparison(result, reason: str):
     return result
 
 
-def _fit_age_bin_profile(prepared, gene: str):
-    """Fit optional pooled bins, retaining independent per-study trajectories."""
+def _run_optional_profile_model(name, fit, empty_result):
+    """Record numerical failures while leaving input/configuration errors fatal."""
+    try:
+        return fit()
+    except (np.linalg.LinAlgError, ArithmeticError, RuntimeError) as exc:
+        result = empty_result()
+        result.summary.update(status="failed", reason=f"{name} failed: {type(exc).__name__}: {exc}")
+        if hasattr(result, "diagnostic"):
+            result.diagnostic = None
+        return result
+
+
+def _fit_profile_ols(expression, design):
+    """Classify errors raised by the OLS fitting operation as model failures."""
     import statsmodels.api as sm
+
+    try:
+        return sm.OLS(expression, design).fit()
+    except ValueError as exc:
+        raise RuntimeError(f"OLS fitting failed: {exc}") from exc
+
+
+def _fit_age_bin_profile(prepared, gene: str, *, within_bin: bool = False):
+    """Fit an exploratory age-bin model without losing sibling results on failure."""
+    partial = []
+    def empty_result():
+        if partial:
+            return partial[0]
+        reason = "Age-bin model failed before per-study trajectories were available."
+        return SimpleNamespace(
+            summary={"bin_width_years": int(prepared.spec["age_trajectory"]["bin_width_years"]),
+                     "geometric_mean_total_counts": prepared.all_samples_geometric_mean_total_counts,
+                     "normalization_n_samples": int(prepared.valid_all_type_totals.sum())},
+            diagnostic=None,
+            comparison=None,
+            samples=pd.DataFrame(columns=[*prepared.obs.columns, "pseudobulk_id", "age_bin", "within_bin_age", "raw_count", "naive_normalized_count", "naive_log_expression", "fitted_expression", "residual"]),
+            coefficients=pd.DataFrame(columns=["term", "coefficient", "standard_error", "t_value", "p_value", "ci_lower", "ci_upper"]),
+            predictions=pd.DataFrame(columns=["age_bin", "age_bin_start", "age_bin_end", "n_samples", "fitted_expression", "ci_lower", "ci_upper"]),
+            correlations=pd.DataFrame(columns=["gene", "pearson_r", "correlation_direction"]),
+            correlated_residuals=pd.DataFrame(columns=[*prepared.obs.columns, "pseudobulk_id", "age_bin", "target_gene", "target_gene_residual", "correlated_gene", "correlated_gene_residual", "pearson_r"]),
+            study_trajectories=pd.DataFrame(columns=_STUDY_AGE_BIN_COLUMNS),
+            study_support=pd.DataFrame([{"study": None, "age_bin": None, "n_samples": 0,
+                                        "status": "failed", "reason": reason}], columns=_STUDY_AGE_BIN_SUPPORT_COLUMNS),
+        )
+    def fit():
+        try:
+            return _fit_age_bin_profile_impl(prepared, gene, within_bin=within_bin, partial=partial)
+        except ValueError as exc:
+            if len(partial) < 2:
+                raise
+            raise RuntimeError(f"Age-bin fitting or diagnostics failed: {exc}") from exc
+    return _run_optional_profile_model("Within-bin model" if within_bin else "Age-bin model", fit, empty_result)
+
+
+def _fit_age_bin_profile_impl(prepared, gene: str, *, within_bin: bool = False, partial=None):
+    """Fit optional pooled bins, retaining independent per-study trajectories."""
     from formulaic_contrasts import FormulaicContrasts
 
     pipeline, spec = prepared.pipeline, prepared.spec
@@ -820,6 +875,8 @@ def _fit_age_bin_profile(prepared, gene: str):
         study_trajectories=pd.DataFrame(columns=_STUDY_AGE_BIN_COLUMNS),
         study_support=pd.DataFrame(columns=_STUDY_AGE_BIN_SUPPORT_COLUMNS),
     )
+    if partial is not None:
+        partial.append(result)
     # Fit an age-bin model on all otherwise eligible samples, including those
     # below the configured continuous-age model's minimum age.
     age_bin_inclusion = {
@@ -872,10 +929,16 @@ def _fit_age_bin_profile(prepared, gene: str):
         key=lambda value: _age_bin_bounds(value)[0],
     )
     age_bin_model_metadata = age_bin_metadata.copy()
+    if within_bin:
+        age_bin_model_metadata["within_bin_age"] = (
+            age_bin_model_metadata["age"] - age_bin_starts - bin_width / 2
+        )
     age_bin_model_metadata["age_bin"] = pd.Categorical(
         age_bin_model_metadata["age_bin"], categories=observed_age_bins, ordered=True,
     )
     age_bin_terms = ["age_bin"]
+    if within_bin:
+        age_bin_terms.append("within_bin_age")
     if "study_site" in design_terms and _has_covariate_variation(
         age_bin_model_metadata, "study_site",
     ):
@@ -945,13 +1008,15 @@ def _fit_age_bin_profile(prepared, gene: str):
     })
     result.study_trajectories = study_age_bin_trajectories
     result.study_support = study_age_bin_trajectory_support
+    if partial is not None:
+        partial.append(True)
     age_bin_rank = int(np.linalg.matrix_rank(age_bin_numeric_design))
     if age_bin_rank < age_bin_numeric_design.shape[1] or len(age_bin_model_metadata) <= age_bin_rank:
         return _skip_profile_comparison(result,
             f"Age-bin design {age_bin_design!r} is not estimable for "
             f"{len(age_bin_model_metadata)} samples"
         )
-    age_bin_fit = sm.OLS(age_bin_log_expression, age_bin_numeric_design).fit()
+    age_bin_fit = _fit_profile_ols(age_bin_log_expression, age_bin_numeric_design)
     age_bin_residuals = np.asarray(age_bin_fit.resid, dtype=float)
     # Exploratory gene-to-gene residual correlations under the categorical
     # age-bin model. Refit the same design to each gene on the same normalized
@@ -1014,7 +1079,7 @@ def _fit_age_bin_profile(prepared, gene: str):
         if age_bin_correlated_residuals else pd.DataFrame()
     )
     result.diagnostic = {
-        "model": "Naive age-bin model",
+        "model": "Age-bin within-bin age model" if within_bin else "Naive age-bin model",
         "n_samples": len(age_bin_log_expression),
         "residual_sd": _residual_sd(age_bin_residuals),
         "residual_sd_scale": "log(normalized count + 1)",
@@ -1038,6 +1103,8 @@ def _fit_age_bin_profile(prepared, gene: str):
         standardized["age_bin"] = pd.Categorical(
             [age_bin] * len(standardized), categories=observed_age_bins, ordered=True,
         )
+        if within_bin:
+            standardized["within_bin_age"] = 0.0
         standardized_design = FormulaicContrasts(
             standardized, age_bin_design,
         ).design_matrix.to_numpy(dtype=float)
@@ -1069,8 +1136,26 @@ def _fit_age_bin_profile(prepared, gene: str):
 
 
 def _fit_study_slope_profile(prepared, naive_log_expression):
+    fit_ready = []
+    def empty_result():
+        return SimpleNamespace(
+            summary={}, diagnostic=None, residuals=np.full(len(prepared.model_metadata), np.nan),
+            coefficients=pd.DataFrame(columns=["term", "coefficient", "standard_error", "t_value", "p_value", "ci_lower", "ci_upper", "parameter_role", "study", "interpretation"]),
+            slopes=pd.DataFrame(columns=["study", "slope", "standard_error", "t_value", "p_value", "ci_lower", "ci_upper"]),
+            predictions=pd.DataFrame(columns=["study", "age", "fitted_expression"]),
+        )
+    def fit():
+        try:
+            return _fit_study_slope_profile_impl(prepared, naive_log_expression, fit_ready=fit_ready)
+        except ValueError as exc:
+            if not fit_ready:
+                raise
+            raise RuntimeError(f"Study-slope fitting or diagnostics failed: {exc}") from exc
+    return _run_optional_profile_model("Study-slope model", fit, empty_result)
+
+
+def _fit_study_slope_profile_impl(prepared, naive_log_expression, *, fit_ready=None):
     """Skip unsupported study-specific slopes without dropping the merged fit."""
-    import statsmodels.api as sm
     from formulaic_contrasts import FormulaicContrasts
 
     model_metadata, varying_terms = prepared.model_metadata, prepared.varying_terms
@@ -1105,7 +1190,9 @@ def _fit_study_slope_profile(prepared, naive_log_expression):
             f"Study-slope design {slope_design!r} is not estimable for "
             f"{len(slope_model_metadata)} samples"
         )
-    study_slope_fit = sm.OLS(naive_log_expression, slope_numeric_design).fit()
+    if fit_ready is not None:
+        fit_ready.append(True)
+    study_slope_fit = _fit_profile_ols(naive_log_expression, slope_numeric_design)
     study_slope_residuals = np.asarray(study_slope_fit.resid, dtype=float)
     result.diagnostic = {
         "model": "Naive age model with study-specific slopes",
@@ -1186,66 +1273,11 @@ def _fit_study_slope_profile(prepared, naive_log_expression):
     return result
 
 
-def _fit_profile(
-    *, input_path: Path, config_path: Path, cell_type: str, gene: str,
-    output_dir: Path, cpus: int, differential_expression_dir: Path | None = None,
-    prepared_model_dir: Path | None = None, render: bool = True,
-) -> Path:
-    import statsmodels.api as sm
-
-    prepared = _prepare_profile_inputs(
-        input_path=input_path, config_path=config_path, cell_type=cell_type, gene=gene,
-    )
-    spec = prepared.spec
-    cell_type = prepared.cell_type
-    metadata = prepared.metadata
-    exclusions = prepared.exclusions
-    studies = prepared.studies
-    fit_genes = prepared.fit_genes
-    counts = prepared.counts
+def _fit_mixed_age_profile_impl(prepared, naive_log_expression):
+    """Fit the mixed model and retain its independent diagnostics."""
     model_metadata = prepared.model_metadata
-    design = prepared.design
-    design_matrix = prepared.design_matrix
-    numeric_design = prepared.numeric_design
     varying_terms = prepared.varying_terms
     fit_diagnostics_rows = []
-    profile_output_root = output_dir
-    output_dir = output_dir / slugify(cell_type) / slugify(gene)
-    gene_position = fit_genes.get_loc(gene)
-
-    # Normalize to the geometric mean of the included samples' full-library
-    # totals, then fit log(normalized count + 1) with the same design matrix.
-    total_counts = pd.to_numeric(model_metadata["total_counts"], errors="coerce").to_numpy(
-        dtype=float,
-    )
-    if not np.isfinite(total_counts).all() or (total_counts <= 0).any():
-        raise ValueError("Naive normalization requires positive finite sample total_counts")
-    geometric_mean_total_counts = float(np.exp(np.mean(np.log(total_counts))))
-    naive_size_factors = total_counts / geometric_mean_total_counts
-    naive_normalized_count = counts[:, gene_position] / naive_size_factors
-    naive_log_expression = np.log(naive_normalized_count + 1.0)
-    naive_fit = sm.OLS(naive_log_expression, numeric_design).fit()
-    naive_residuals = np.asarray(naive_fit.resid, dtype=float)
-    fit_diagnostics_rows.append({
-        "model": "Naive linear age model",
-        "n_samples": len(naive_log_expression),
-        "residual_sd": _residual_sd(naive_residuals),
-        "residual_sd_scale": "log(normalized count + 1)",
-        "r_squared": float(naive_fit.rsquared),
-        "r_squared_label": "In-sample R²",
-        "fixed_effects_r_squared": np.nan,
-    })
-    naive_model_result = _ols_result_table(
-        naive_fit, design_matrix.columns.astype(str).tolist(),
-    )
-
-    age_bin = _fit_age_bin_profile(prepared, gene)
-    if age_bin.diagnostic is not None:
-        fit_diagnostics_rows.append(age_bin.diagnostic)
-
-    study_slope = _fit_study_slope_profile(prepared, naive_log_expression)
-    if study_slope.diagnostic is not None:
-        fit_diagnostics_rows.append(study_slope.diagnostic)
     slope_model_metadata = model_metadata.copy()
     study_levels = categorical_levels("study", slope_model_metadata["study"])
     slope_model_metadata["study"] = pd.Categorical(
@@ -1440,6 +1472,111 @@ def _fit_profile(
         ),
     }
 
+    return SimpleNamespace(
+        summary={**mixed_model_diagnostics, "status": "complete"},
+        diagnostic=fit_diagnostics_rows[0], coefficients=mixed_model_result,
+        slopes=mixed_study_slopes, predictions=mixed_study_predictions,
+        residuals=mixed_model_residuals,
+    )
+
+
+def _fit_mixed_age_profile(prepared, naive_log_expression):
+    def empty_result():
+        return SimpleNamespace(
+            summary={}, diagnostic=None, residuals=np.full(len(prepared.model_metadata), np.nan),
+            coefficients=pd.DataFrame(columns=["term", "coefficient", "standard_error", "test_statistic", "p_value", "ci_lower", "ci_upper"]),
+            slopes=pd.DataFrame(columns=["study", "fixed_age_slope", "random_slope_deviation", "conditional_age_slope"]),
+            predictions=pd.DataFrame(columns=["study", "age", "fitted_expression"]),
+        )
+    def fit():
+        try:
+            return _fit_mixed_age_profile_impl(prepared, naive_log_expression)
+        except ValueError as exc:
+            raise RuntimeError(f"Mixed model fitting failed: {exc}") from exc
+    return _run_optional_profile_model("Mixed age model", fit, empty_result)
+
+
+def _fit_naive_linear_profile(prepared, expression):
+    def fit():
+        fitted = _fit_profile_ols(expression, prepared.numeric_design)
+        residuals = np.asarray(fitted.resid, dtype=float)
+        try:
+            coefficients = _ols_result_table(fitted, prepared.design_matrix.columns.astype(str).tolist())
+        except ValueError as exc:
+            raise RuntimeError(f"Linear model diagnostics failed: {exc}") from exc
+        return SimpleNamespace(
+            summary={"status": "complete"},
+            fitted=np.asarray(fitted.fittedvalues, dtype=float), residuals=residuals,
+            coefficients=coefficients,
+            diagnostic={"model": "Naive linear age model", "n_samples": len(expression),
+                        "residual_sd": _residual_sd(residuals),
+                        "residual_sd_scale": "log(normalized count + 1)",
+                        "r_squared": float(fitted.rsquared), "r_squared_label": "In-sample R²",
+                        "fixed_effects_r_squared": np.nan},
+        )
+
+    def empty_result():
+        return SimpleNamespace(
+            summary={}, diagnostic=None, fitted=np.full(len(expression), np.nan),
+            residuals=np.full(len(expression), np.nan),
+            coefficients=pd.DataFrame(columns=["term", "coefficient", "standard_error", "t_value", "p_value", "ci_lower", "ci_upper"]),
+        )
+    return _run_optional_profile_model("Naive linear age model", fit, empty_result)
+
+
+def _fit_profile(
+    *, input_path: Path, config_path: Path, cell_type: str, gene: str,
+    output_dir: Path, cpus: int, differential_expression_dir: Path | None = None,
+    prepared_model_dir: Path | None = None, render: bool = True,
+) -> Path:
+    prepared = _prepare_profile_inputs(
+        input_path=input_path, config_path=config_path, cell_type=cell_type, gene=gene,
+    )
+    spec = prepared.spec
+    cell_type = prepared.cell_type
+    metadata = prepared.metadata
+    exclusions = prepared.exclusions
+    studies = prepared.studies
+    fit_genes = prepared.fit_genes
+    counts = prepared.counts
+    model_metadata = prepared.model_metadata
+    design = prepared.design
+    design_matrix = prepared.design_matrix
+    fit_diagnostics_rows = []
+    profile_output_root = output_dir
+    output_dir = output_dir / slugify(cell_type) / slugify(gene)
+    gene_position = fit_genes.get_loc(gene)
+
+    # Normalize to the geometric mean of the included samples' full-library
+    # totals, then fit log(normalized count + 1) with the same design matrix.
+    total_counts = pd.to_numeric(model_metadata["total_counts"], errors="coerce").to_numpy(
+        dtype=float,
+    )
+    if not np.isfinite(total_counts).all() or (total_counts <= 0).any():
+        raise ValueError("Naive normalization requires positive finite sample total_counts")
+    geometric_mean_total_counts = float(np.exp(np.mean(np.log(total_counts))))
+    naive_size_factors = total_counts / geometric_mean_total_counts
+    naive_normalized_count = counts[:, gene_position] / naive_size_factors
+    naive_log_expression = np.log(naive_normalized_count + 1.0)
+    naive = _fit_naive_linear_profile(prepared, naive_log_expression)
+    if naive.diagnostic is not None:
+        fit_diagnostics_rows.append(naive.diagnostic)
+
+    age_bin = _fit_age_bin_profile(prepared, gene)
+    if age_bin.diagnostic is not None:
+        fit_diagnostics_rows.append(age_bin.diagnostic)
+
+    within_bin = _fit_age_bin_profile(prepared, gene, within_bin=True)
+    if within_bin.diagnostic is not None:
+        fit_diagnostics_rows.append(within_bin.diagnostic)
+
+    study_slope = _fit_study_slope_profile(prepared, naive_log_expression)
+    if study_slope.diagnostic is not None:
+        fit_diagnostics_rows.append(study_slope.diagnostic)
+    mixed = _fit_mixed_age_profile(prepared, naive_log_expression)
+    if mixed.diagnostic is not None:
+        fit_diagnostics_rows.append(mixed.diagnostic)
+
     counts_df = pd.DataFrame(counts, index=metadata.index, columns=fit_genes)
     dds, age_results, model_cache_key, model_cache_reused = _load_or_fit_deseq2_model(
         input_path=input_path,
@@ -1476,6 +1613,9 @@ def _fit_profile(
     age_result_by_gene.index = age_result_by_gene.index.astype(str)
     age_result_by_gene.index.name = "gene"
     age_bin.correlations = age_bin.correlations.merge(
+        age_result_by_gene.reset_index(), on="gene", how="left", validate="one_to_one"
+    )
+    within_bin.correlations = within_bin.correlations.merge(
         age_result_by_gene.reset_index(), on="gene", how="left", validate="one_to_one"
     )
 
@@ -1535,10 +1675,10 @@ def _fit_profile(
     gene_samples["naive_size_factor"] = naive_size_factors
     gene_samples["naive_normalized_count"] = naive_normalized_count
     gene_samples["naive_log_expression"] = naive_log_expression
-    gene_samples["naive_fitted"] = np.asarray(naive_fit.fittedvalues, dtype=float)
-    gene_samples["naive_residual"] = np.asarray(naive_fit.resid, dtype=float)
+    gene_samples["naive_fitted"] = naive.fitted
+    gene_samples["naive_residual"] = naive.residuals
     gene_samples["study_slope_residual"] = study_slope.residuals
-    gene_samples["mixed_model_residual"] = mixed_model_residuals
+    gene_samples["mixed_model_residual"] = mixed.residuals
     cook_samples = cook_gene_sample_diagnostics(dds, gene)
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -1564,7 +1704,7 @@ def _fit_profile(
     infant_adult_comparison.to_csv(
         output_dir / "exploratory_infant_adult_comparison.csv", index=False,
     )
-    naive_model_result.to_csv(output_dir / "naive_linear_model_result.csv", index=False)
+    naive.coefficients.to_csv(output_dir / "naive_linear_model_result.csv", index=False)
     age_bin.samples.to_csv(output_dir / "naive_age_bin_samples.csv", index=False)
     age_bin.coefficients.to_csv(output_dir / "naive_age_bin_model_result.csv", index=False)
     age_bin.predictions.to_csv(output_dir / "naive_age_bin_predictions.csv", index=False)
@@ -1579,6 +1719,13 @@ def _fit_profile(
     )
     age_bin.correlated_residuals.to_csv(
         output_dir / "age_bin_correlated_gene_residuals.csv", index=False,
+    )
+    within_bin.samples.to_csv(output_dir / "within_bin_samples.csv", index=False)
+    within_bin.coefficients.to_csv(output_dir / "within_bin_model_result.csv", index=False)
+    within_bin.predictions.to_csv(output_dir / "within_bin_predictions.csv", index=False)
+    within_bin.correlations.to_csv(output_dir / "within_bin_residual_correlations.csv", index=False)
+    within_bin.correlated_residuals.to_csv(
+        output_dir / "within_bin_correlated_gene_residuals.csv", index=False,
     )
     study_slope.coefficients.to_csv(
         output_dir / "naive_study_slope_model_result.csv", index=False,
@@ -1595,9 +1742,9 @@ def _fit_profile(
     )
     fit_diagnostics = pd.DataFrame(fit_diagnostics_rows)
     fit_diagnostics.to_csv(output_dir / "model_fit_diagnostics.csv", index=False)
-    mixed_model_result.to_csv(output_dir / "naive_mixed_model_fixed_effects.csv", index=False)
-    mixed_study_slopes.to_csv(output_dir / "naive_mixed_model_study_slopes.csv", index=False)
-    mixed_study_predictions.to_csv(
+    mixed.coefficients.to_csv(output_dir / "naive_mixed_model_fixed_effects.csv", index=False)
+    mixed.slopes.to_csv(output_dir / "naive_mixed_model_study_slopes.csv", index=False)
+    mixed.predictions.to_csv(
         output_dir / "naive_mixed_model_predictions.csv", index=False,
     )
     correlation_table.to_csv(output_dir / "gene_residual_correlations.csv", index=False)
@@ -1645,15 +1792,25 @@ def _fit_profile(
     )
 
     result = gene_result.iloc[0].to_dict()
+    optional_models = {
+        "naive_linear_model": naive.summary, "age_bin_model": age_bin.summary,
+        "within_bin_model": within_bin.summary, "study_slope_model": study_slope.summary,
+        "mixed_model": mixed.summary,
+    }
+    failed_models = [name for name, details in optional_models.items() if details.get("status") == "failed"]
     summary = {
         "cell_type": cell_type,
         "gene": gene,
+        "status": "partial" if failed_models else "complete",
+        "failed_models": failed_models,
         "input": str(input_path),
         "design": design,
         "geometric_mean_total_counts": geometric_mean_total_counts,
+        "naive_linear_model": naive.summary,
         "age_bin_model": age_bin.summary,
+        "within_bin_model": within_bin.summary,
         "study_slope_model": study_slope.summary,
-        "mixed_model": mixed_model_diagnostics,
+        "mixed_model": mixed.summary,
         "n_samples": len(model_metadata),
         "n_studies": len(studies),
         "studies": studies,
@@ -1682,6 +1839,8 @@ def _fit_profile(
             "naive_linear_model_result.csv", "naive_age_bin_samples.csv",
             "naive_age_bin_model_result.csv", "naive_age_bin_predictions.csv",
             "age_bin_residual_correlations.csv", "age_bin_correlated_gene_residuals.csv",
+            "within_bin_samples.csv", "within_bin_model_result.csv", "within_bin_predictions.csv",
+            "within_bin_residual_correlations.csv", "within_bin_correlated_gene_residuals.csv",
             "naive_study_slope_model_result.csv", "naive_study_slopes.csv",
             "naive_study_slope_predictions.csv",
             "study_age_bin_trajectories.csv", "study_age_bin_trajectory_support.csv",

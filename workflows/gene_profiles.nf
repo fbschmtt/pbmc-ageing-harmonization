@@ -61,8 +61,8 @@ workflow TOP_GENE_PROFILES {
     main:
     // The DE workflow emits each completed tissue group as soon as its fits
     // finish, and flushes incomplete groups after ignored fit failures.
-    def de_by_tissue = grouped_de_results.map { tissue, _slugs, directories ->
-        tuple(tissue, directories)
+    def de_by_tissue = grouped_de_results.map { tissue, slugs, directories ->
+        tuple(tissue, slugs, directories)
     }
     COLLECT_PROFILE_DE_CONTEXT(de_by_tissue, pipeline_config)
     SELECT_PROFILE_GENES(de_results, top_n, channel.value([

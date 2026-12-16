@@ -106,6 +106,8 @@ print(f"Stored object: {adata_backed.n_obs:,} cells × {adata_backed.n_vars:,} g
 # Source symbols are compared with the configured Ensembl reference by stable
 # gene ID. Differences can reflect source annotation releases or aliases and do
 # not alone establish that either symbol is incorrect.
+# An ID can occur in the reference without a `gene_name`; that is different
+# from an ID absent from its gene records.
 
 # %%
 gene_audit = run_report.get("gene_annotation_audit", {})
@@ -131,7 +133,9 @@ if gene_audit_status == "complete":
             "Difference fraction": (
                 f"{mismatch_fraction:.1%}" if mismatch_fraction is not None else "n/a"
             ),
-            "IDs absent from Ensembl": pair["unmapped_ids"],
+            "IDs without reference symbol": pair["unmapped_ids"],
+            "Reference gene without symbol": pair.get("unnamed_reference_ids", "Not recorded"),
+            "IDs absent from reference": pair.get("absent_reference_ids", "Not recorded"),
         })
         for example in pair.get("mismatch_examples", []):
             example_rows.append({
@@ -149,11 +153,11 @@ if gene_audit_status == "complete":
         display(Markdown("No source-symbol differences were found among IDs mapped by this reference."))
     unmapped = [
         {"ID source": pair["id_source"], "Symbol source": pair["symbol_source"],
-         "Examples absent from reference": "; ".join(pair.get("unmapped_examples", []))}
+         "Examples without a reference symbol": "; ".join(pair.get("unmapped_examples", []))}
         for pair in gene_pairs if pair.get("unmapped_ids")
     ]
     if unmapped:
-        display(Markdown("**Unmapped ID examples**"))
+        display(Markdown("**Examples of IDs without a reference symbol**"))
         display(pd.DataFrame(unmapped))
 elif gene_audit_status == "no_comparable_source_pairs":
     display(Markdown("No Ensembl gene ID and source-symbol pairs were available to compare."))
@@ -169,9 +173,11 @@ elif gene_audit_status == "reference_mapping":
         "Unique Ensembl IDs": mapping.get("unique_gene_ids"),
         "Mapped to symbols": mapping.get("mapped_gene_ids"),
         "Unmapped IDs": mapping.get("unmapped_gene_ids"),
+        "Reference gene without symbol": mapping.get("unnamed_reference_ids", "Not recorded"),
+        "IDs absent from reference": mapping.get("absent_reference_ids", "Not recorded"),
     }]))
     if mapping.get("unmapped_examples"):
-        display(Markdown("**Examples of IDs absent from the reference**"))
+        display(Markdown("**Examples of IDs without a reference symbol**"))
         display(pd.DataFrame({"Ensembl gene ID": mapping["unmapped_examples"]}))
 elif gene_audit_status == "reference_file_missing":
     display(Markdown("The configured Ensembl reference file is not present; this comparison was skipped."))
@@ -180,6 +186,10 @@ else:
 
 # %% [markdown]
 # ## Metadata completeness
+#
+# `missing` denotes null values such as numeric `NaN`. `not_provided` is the
+# canonical string used for missing or unreported categorical metadata; it does
+# not distinguish a missing source value from a field the study did not report.
 
 # %%
 missing = obs.isna().mean()
@@ -260,6 +270,31 @@ plt.tight_layout(h_pad=3.0); plt.show()
 # ## Expression and embedding checks
 #
 # Plots below use all cells in the harmonized study.
+
+# %% [markdown]
+# ### XIST expression by recorded sex
+#
+# Each point is a sample: XIST counts and total counts are summed across its
+# cells, then expressed as log₂(CPM + 1). Samples without a consistent female
+# or male label or a usable count total are omitted. Cell-type composition and
+# other biological or technical factors can affect expression; female-labeled
+# samples generally have higher XIST, but this plot is a QC diagnostic.
+
+# %%
+xist_metadata = json.loads((qc_asset_dir / "xist_sample_expression.json").read_text())
+xist_samples = pd.read_csv(qc_asset_dir / "xist_sample_expression.csv", keep_default_na=False)
+if xist_samples.empty:
+    display(Markdown(f"_{xist_metadata.get('reason') or 'No sample-level XIST data available.'}_"))
+else:
+    fig, ax = plt.subplots(figsize=(6, 4))
+    sns.boxplot(data=xist_samples, x="sex", y="xist_log2_cpm", order=["female", "male"],
+                color="#c6dceb", showfliers=False, ax=ax)
+    sns.stripplot(data=xist_samples, x="sex", y="xist_log2_cpm", order=["female", "male"],
+                  color="#4c72b0", alpha=0.45, jitter=0.2, size=3, ax=ax)
+    ax.set_xlabel("Recorded sex")
+    ax.set_ylabel("Sample XIST log₂(CPM + 1)")
+    ax.set_title(f"XIST expression by sex · {len(xist_samples):,} samples")
+    plt.tight_layout(); plt.show()
 
 # %%
 adata = adata_backed.to_memory()

@@ -34,6 +34,162 @@ ROOT = Path(__file__).resolve().parents[1]
 PIPELINE_PATH = ROOT / "config" / "pipeline.json"
 
 
+def test_profile_navigation_check_accepts_current_heading_hierarchy_and_unique_links():
+    from pbmc_pipeline.report_toc import _render_toc_items
+    from scripts.check_gene_profile import _check_report_navigation
+
+    ids = ['Cross-cell-type-age-trajectories', 'Fitting-Age-Bin-models-per-study',
+           'PyDESeq2', 'Naive-normalization', 'Naive-linear-age-model', 'Naive-age-bin-model',
+           'Age-bin-model-with-within-bin-age', 'Naive-age-model-with-study-specific-slopes',
+           'Naive-mixed-age-model-with-study-fixed-intercepts-and-random-slopes', 'limma-voom', 'DESeq2']
+    headings = [(1, item, item) for item in ids]
+    headings += [(2, 'Mean%E2%80%93dispersion-position', 'Mean–dispersion'),
+                 (2, 'Residuals', 'Residuals'), (2, 'Residuals--2', 'Residuals')]
+    html = '<nav class="report-toc"><ul>' + _render_toc_items(headings) + '</ul></nav>'
+    html += ''.join(f'<h{level} id="{anchor}">{title}</h{level}>' for level, anchor, title in headings)
+    _check_report_navigation(html)
+    with pytest.raises(AssertionError, match='target'):
+        _check_report_navigation(html.replace('id="Residuals--2"', 'id="Residuals"'))
+
+
+def test_study_plot_bins_include_prenatal_and_missing_bins() -> None:
+    from pbmc_pipeline.gene_profile_report import study_plot_bins
+
+    bins = study_plot_bins(pd.Series(["20-30", "-10-0", "0-10", "20-30", None]))
+    assert bins["age_bin"].tolist() == ["-10-0", "0-10", "20-30"]
+    assert bins["age_bin_start"].tolist() == [-10, 0, 20]
+
+
+def test_study_plot_bins_include_supported_bins_absent_from_support_table() -> None:
+    from pbmc_pipeline.gene_profile_report import study_plot_bins
+
+    bins = study_plot_bins(pd.Series(["0-10"]), pd.Series(["20-30"]))
+    assert bins["age_bin"].tolist() == ["0-10", "20-30"]
+
+
+def test_age_bin_position_model_fits_centered_within_bin_slope() -> None:
+    prepared = age_bin_profile_inputs([20, 22, 24, 30, 32, 34, 36, 38], ['female'] * 8)
+    result = _fit_age_bin_profile(prepared, 'GENE1', within_bin=True)
+    assert result.summary['status'] == 'complete'
+    assert result.samples['within_bin_age'].tolist() == [-5, -3, -1, -5, -3, -1, 1, 3]
+    position_terms = [term for term in result.coefficients['term'] if 'within_bin_age' in term]
+    assert position_terms == ['within_bin_age']
+    assert not result.correlations.empty
+
+
+def test_within_bin_numerical_failure_does_not_discard_profile(monkeypatch) -> None:
+    prepared = age_bin_profile_inputs([20, 22, 24, 30, 32, 34, 36, 38], ['female'] * 8)
+
+    def fail(*args, **kwargs):
+        raise np.linalg.LinAlgError('synthetic least-squares failure')
+
+    monkeypatch.setattr(np.linalg, 'lstsq', fail)
+    result = _fit_age_bin_profile(prepared, 'GENE1', within_bin=True)
+    assert result.summary['status'] == 'failed'
+    assert 'synthetic least-squares failure' in result.summary['reason']
+    assert result.diagnostic is None and result.samples.empty
+    assert list(result.correlations.columns) == ['gene', 'pearson_r', 'correlation_direction']
+    age_bin = _fit_age_bin_profile(prepared, 'GENE1')
+    assert age_bin.summary['status'] == 'failed'
+    assert 'synthetic least-squares failure' in age_bin.summary['reason']
+    assert not age_bin.study_trajectories.empty
+
+
+def test_optional_models_record_numerical_failures_and_keep_sibling_results(monkeypatch) -> None:
+    from scripts.profile_gene import _run_optional_profile_model
+
+    def failure():
+        raise np.linalg.LinAlgError('synthetic failure')
+
+    failed = _run_optional_profile_model('first model', failure, lambda: SimpleNamespace(summary={}))
+    successful = _run_optional_profile_model('second model', lambda: SimpleNamespace(summary={'status': 'complete'}), lambda: None)
+    assert failed.summary['status'] == 'failed'
+    assert 'synthetic failure' in failed.summary['reason']
+    assert successful.summary['status'] == 'complete'
+
+
+def test_optional_models_do_not_hide_invalid_inputs() -> None:
+    from scripts.profile_gene import _run_optional_profile_model
+
+    def invalid():
+        raise ValueError('invalid input')
+
+    with pytest.raises(ValueError, match='invalid input'):
+        _run_optional_profile_model('model', invalid, lambda: None)
+
+
+def test_age_bin_postfit_value_error_is_recorded_after_input_validation(monkeypatch) -> None:
+    import scripts.profile_gene as profile
+
+    prepared = age_bin_profile_inputs([20, 22, 24, 30, 32, 34, 36, 38], ['female'] * 8)
+
+    def fail(*args, **kwargs):
+        raise ValueError('injected coefficient calculation failure')
+
+    monkeypatch.setattr(profile, '_ols_result_table', fail)
+    result = profile._fit_age_bin_profile(prepared, 'GENE1')
+    assert result.summary['status'] == 'failed'
+    assert 'injected coefficient calculation failure' in result.summary['reason']
+    assert not result.study_trajectories.empty
+    assert result.diagnostic is None
+
+
+def test_naive_linear_numerical_failure_produces_empty_results(monkeypatch) -> None:
+    import scripts.profile_gene as profile
+
+    def failure(*args, **kwargs):
+        raise np.linalg.LinAlgError('OLS failure')
+
+    monkeypatch.setattr(profile, '_fit_profile_ols', failure)
+    result = profile._fit_naive_linear_profile(SimpleNamespace(numeric_design=np.ones((3, 1))), np.ones(3))
+    assert result.summary['status'] == 'failed'
+    assert result.coefficients.empty and np.isnan(result.residuals).all()
+
+
+@pytest.mark.parametrize('failed_bin', ['age_bin', 'within_bin'])
+def test_profile_publishes_successful_models_after_independent_fit_failures(tmp_path, monkeypatch, failed_bin):
+    import scripts.profile_gene as profile
+    from pbmc_pipeline.config import AgeTrajectorySettings
+    from pbmc_pipeline.synthetic_de import create_synthetic_pseudobulk
+
+    spec = json.loads(PIPELINE_PATH.read_text())['differential_expression']
+    input_path = create_synthetic_pseudobulk(
+        tmp_path / 'synthetic.h5ad',
+        trajectory_settings=AgeTrajectorySettings.from_mapping(spec['age_trajectory']),
+        optional_covariates=spec['optional_covariates_by_tissue']['blood'], tissue='blood',
+    )
+    original_age_bin = profile._fit_age_bin_profile_impl
+
+    def age_bin(prepared, gene, *, within_bin=False, partial=None):
+        if within_bin == (failed_bin == 'within_bin'):
+            raise np.linalg.LinAlgError('injected age-bin failure')
+        return original_age_bin(prepared, gene, within_bin=within_bin, partial=partial)
+
+    def fail_slope(*args, **kwargs):
+        raise np.linalg.LinAlgError('injected slope failure')
+
+    def fail_mixed(*args, **kwargs):
+        raise RuntimeError('injected mixed failure')
+
+    monkeypatch.setattr(profile, '_fit_age_bin_profile_impl', age_bin)
+    monkeypatch.setattr(profile, '_fit_study_slope_profile_impl', fail_slope)
+    monkeypatch.setattr(profile, '_fit_mixed_age_profile_impl', fail_mixed)
+    output = profile._fit_profile(
+        input_path=input_path, config_path=PIPELINE_PATH, cell_type='CD14 monocyte',
+        gene='SYNTH_AGE_MARKER_1', output_dir=tmp_path / 'profiles', cpus=1, render=False,
+    )
+    summary = json.loads((output / 'fit_summary.json').read_text())
+    assert summary['status'] == 'partial'
+    assert set(summary['failed_models']) == {f'{failed_bin}_model', 'study_slope_model', 'mixed_model'}
+    successful_bin = 'age_bin_model' if failed_bin == 'within_bin' else 'within_bin_model'
+    assert summary[successful_bin]['status'] == 'complete'
+    assert summary['naive_linear_model']['status'] == 'complete'
+    assert not pd.read_csv(output / 'gene_age_result.csv').empty
+    assert pd.read_csv(output / 'naive_age_bin_model_result.csv').empty == (failed_bin == 'age_bin')
+    assert pd.read_csv(output / 'within_bin_model_result.csv').empty == (failed_bin == 'within_bin')
+    assert pd.read_csv(output / 'naive_mixed_model_fixed_effects.csv').empty
+
+
 def test_residual_correlation_summary_preserves_rankings_and_sample_rows():
     genes = pd.Index(["target", "positive", "negative", "constant", "partial"])
     residuals = np.array([
@@ -123,7 +279,7 @@ def test_cross_cell_type_trajectories_read_completed_age_bin_fits(tmp_path) -> N
     output_dir = de_dir / "cd14-monocyte" / "differential_expression"
     (output_dir / "combined").mkdir(parents=True)
     (output_dir / "run_metadata.json").write_text(json.dumps({
-        "cell_type": "CD14 monocyte",
+        "cell_type": "CD14 monocyte", "tissue": "blood",
         "models": [{
             "purpose": "age_trajectory", "status": "complete",
             "results_by_covariate": {"age_bin": "combined/age_bin.csv"},
@@ -141,7 +297,21 @@ def test_cross_cell_type_trajectories_read_completed_age_bin_fits(tmp_path) -> N
 
     assert trajectories["age_bin"].tolist() == ["20-30", "30-40"]
     assert trajectories["cell_type"].tolist() == ["CD14 monocyte", "CD14 monocyte"]
+    assert trajectories["tissue"].tolist() == ["blood", "blood"]
     assert support["status"].tolist() == ["complete"]
+
+
+def test_trajectory_summary_sorts_numeric_pvalues_and_colors_are_unique() -> None:
+    from pbmc_pipeline.gene_profile_report import trajectory_appearance, trajectory_summary_table
+
+    rows = pd.DataFrame({"cell_type": ["Astro", "Oligo", "Micro"],
+                         "tissue": ["brain"] * 3, "omnibus_padj": ["0.1", "0.01", None]})
+    assert trajectory_summary_table(rows)["cell_type"].tolist() == ["Oligo", "Astro", "Micro"]
+    appearances = trajectory_appearance(rows)
+    assert len({appearance[0] for appearance in appearances.values()}) == 3
+    assert all(appearance[1] == "s" for appearance in appearances.values())
+    assert appearances[('brain', 'Astro')][0] == '#5d9984'
+    assert trajectory_appearance(pd.DataFrame({"cell_type": ["CD14 monocyte"], "tissue": ["blood"]}))[('blood', 'CD14 monocyte')][1] == 'o'
 
 
 def test_study_age_bin_trajectories_align_missing_reference_and_keep_gaps() -> None:
@@ -325,6 +495,8 @@ def test_optional_age_bin_fit_keeps_invalid_counts_fatal() -> None:
 
     with pytest.raises(ValueError, match='integer'):
         _fit_age_bin_profile(prepared, 'GENE1')
+    with pytest.raises(ValueError, match='integer'):
+        _fit_age_bin_profile(prepared, 'GENE1', within_bin=True)
 
 
 def test_optional_study_slopes_skip_saturated_design() -> None:

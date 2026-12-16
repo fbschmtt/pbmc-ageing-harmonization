@@ -17,6 +17,7 @@ from pbmc_pipeline.report_theme import render_report_header
 from pbmc_pipeline.reporting import (
     distinct_sample_batch_assignments,
     pseudobulk_celltype_fractions,
+    tissue_report_label,
 )
 
 sns.set_theme(style="whitegrid")
@@ -214,11 +215,13 @@ def show_covariate_completeness(adata):
 
 
 pseudobulk, pseudobulk_report, pseudobulk_path = load_merge("PSEUDOBULK")
-single_cell_available = "QC_SINGLE_CELL_H5AD" in os.environ
+single_cell_available = bool(os.environ.get("QC_SINGLE_CELL_H5AD"))
 if single_cell_available:
     single_cell, single_cell_report, single_cell_path = load_merge("SINGLE_CELL")
 
+tissue_label = tissue_report_label(pseudobulk.obs)
 report_metrics = [
+    ("Tissue", tissue_label),
     ("Studies", f"{pseudobulk.obs['study'].nunique():,}"),
     ("Pseudobulk profiles", f"{pseudobulk.n_obs:,}"),
     ("Pseudobulk genes", f"{pseudobulk.n_vars:,}"),
@@ -228,7 +231,7 @@ report_metrics = [
     ),
 ]
 display(HTML(render_report_header(
-    title="Cross-Study Merge QC",
+    title=f"{tissue_label} Cross-Study Merge QC",
     eyebrow="Ageing harmonization · merge report",
     subtitle=(
         "Study coverage and technical metadata for the pseudobulk merge, "
@@ -253,15 +256,17 @@ show_technical_covariates(pseudobulk)
 show_covariate_completeness(pseudobulk)
 
 # %% [markdown]
-# ### AIFI L2 Composition by Cell
+# ### Harmonized Cell-Type Composition
 
 # %%
 composition = pseudobulk_celltype_fractions(pseudobulk.obs)
 plt.figure(figsize=(max(10, 0.55 * composition.shape[1]), max(4, 0.55 * composition.shape[0])))
-sns.heatmap(composition, cmap="viridis", vmin=0)
-plt.title("AIFI L2 fraction of cells within each study")
-plt.xlabel("AIFI L2")
-plt.ylabel("Study")
+axis = sns.heatmap(composition, cmap="viridis", vmin=0, yticklabels=True)
+axis.tick_params(axis="y", labelrotation=0)
+axis.tick_params(axis="x", labelrotation=90)
+axis.set_title("Harmonized cell-type fraction of cells within each study")
+axis.set_xlabel("Harmonized cell type")
+axis.set_ylabel("Study")
 plt.tight_layout()
 plt.show()
 

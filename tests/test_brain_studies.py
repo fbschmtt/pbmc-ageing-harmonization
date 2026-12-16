@@ -49,6 +49,7 @@ def test_catching_uses_embedded_source_fields(tmp_path):
     assert result.loc["cell1", "study_site"] == "catching26_HBCC_HBCC"
     assert result.loc["cell1", "study_celltype"] == "MG"
     assert result.loc["cell1", "pmi"] == 25.0
+    assert result.loc["cell1", "technology"] == "10X Multiome"
     assert "cohort" not in result
     assert result.loc["cell1", "genetic_ancestry"] == "African"
     assert not {"catching_doublet_score", "catching_pct_counts_rb", "catching_leiden_2"} & set(result)
@@ -89,6 +90,9 @@ def test_mathys_maps_ad_pathology_to_shared_diagnosis_fields(tmp_path):
     ]
     assert "Pathologic_diagnosis_of_AD" not in result.columns
     assert result["ethnicity"].tolist() == ["white", "black or african-american"]
+    assert result.loc[0, ["technology", "aligner", "genome", "frozen", "include_intronic"]].tolist() == [
+        "10X3'v3", "Cell Ranger 3.0.2", "GRCh38", "yes", "yes",
+    ]
 
 
 def test_rohani_converts_post_conceptional_weeks_to_negative_years(tmp_path):
@@ -139,6 +143,7 @@ def test_rohani_converts_post_conceptional_weeks_to_negative_years(tmp_path):
     assert result["subject"].tolist() == ["donor-a", "donor-b", "donor-c"]
     assert result["sex"].tolist() == ["female", "male", "female"]
     assert result["pmi"].tolist() == [5.0, 6.0, 7.0]
+    assert result["technology"].tolist() == ["10X Multiome"] * 3
     assert result["genetic_ancestry"].tolist() == ["Caucasian", "African American", "Hispanic"]
     assert result["ethnicity"].tolist() == ["caucasian", "caucasian", "caucasian"]
     assert result["ethnicity_fine"].tolist() == ["caucasian", "caucasian", "caucasian"]

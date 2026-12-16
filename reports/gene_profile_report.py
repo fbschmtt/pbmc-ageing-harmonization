@@ -12,8 +12,13 @@ import pandas as pd
 import seaborn as sns
 from IPython.display import HTML, Markdown, display
 from matplotlib.lines import Line2D
-from pbmc_pipeline.gene_profile_report import format_model_results
 
+from pbmc_pipeline.gene_profile_report import (
+    format_model_results,
+    study_plot_bins,
+    trajectory_appearance,
+    trajectory_summary_table,
+)
 from pbmc_pipeline.report_theme import render_report_header
 
 sns.set_theme(style="whitegrid")
@@ -23,14 +28,9 @@ cell_type = summary["cell_type"]
 gene = summary["gene"]
 age_bin_available = summary["age_bin_model"].get("status", "complete") == "complete"
 study_slope_available = summary["study_slope_model"].get("status", "complete") == "complete"
+naive_available = summary.get("naive_linear_model", {}).get("status", "complete") == "complete"
+mixed_available = summary["mixed_model"].get("status", "complete") == "complete"
 gene_result = pd.read_csv(profile_dir / "gene_age_result.csv")
-exploratory_infant_adult_comparison_path = (
-    profile_dir / "exploratory_infant_adult_comparison.csv"
-)
-exploratory_infant_adult_comparison = (
-    pd.read_csv(exploratory_infant_adult_comparison_path)
-    if exploratory_infant_adult_comparison_path.is_file() else pd.DataFrame()
-)
 gene_samples = pd.read_csv(profile_dir / "gene_sample_counts.csv")
 gene_cook_diagnostics_path = profile_dir / "gene_cook_diagnostics.csv"
 gene_cook_diagnostics = (
@@ -91,10 +91,15 @@ display(HTML(render_report_header(
     ],
     title_tag="div",
 )))
+if summary.get("status") == "partial":
+    display(Markdown(
+        "**Partial profile:** one or more exploratory models failed. "
+        "Their sections give the reasons; the completed results remain available."
+    ))
 
 
 # %% [markdown]
-# ## Cross-cell-type age trajectories
+# # Cross-cell-type age trajectories
 #
 # This view reuses the completed `run-de` age-bin fits, rather than refitting
 # the selected gene. Each line is a cell type and each value is the adjusted
@@ -108,24 +113,27 @@ if cross_cell_type_trajectories.empty:
     display(Markdown(f"_Cross-cell-type trajectories are unavailable: {reason}_"))
 else:
     plot_trajectories = cross_cell_type_trajectories.copy()
-    plot_trajectories["age_bin_start"] = plot_trajectories["age_bin"].str.split(
-        "-", n=1,
-    ).str[0].astype(float)
+    if "tissue" not in plot_trajectories:
+        plot_trajectories["tissue"] = None
+    plot_trajectories["tissue"] = plot_trajectories["tissue"].fillna("unknown")
+    plot_trajectories["age_bin_start"] = plot_trajectories["age_bin"].str.extract(r"^(-?\d+)-")[0].astype(float)
     plot_trajectories["log2FoldChange"] = pd.to_numeric(
         plot_trajectories["log2FoldChange"], errors="coerce"
     )
     figure, axis = plt.subplots(figsize=(10, 5.8))
-    for current_cell_type, rows in plot_trajectories.groupby(
-        "cell_type", observed=True, sort=True,
+    appearances = trajectory_appearance(plot_trajectories)
+    for (tissue, current_cell_type), rows in plot_trajectories.groupby(
+        ["tissue", "cell_type"], observed=True, sort=True,
     ):
         rows = rows.sort_values("age_bin_start", kind="stable")
+        color, marker = appearances[(tissue, current_cell_type)]
         axis.plot(
-            rows["age_bin_start"], rows["log2FoldChange"], marker="o",
-            linewidth=2, label=str(current_cell_type),
+            rows["age_bin_start"], rows["log2FoldChange"], marker=marker, color=color,
+            linewidth=2, label=f"{current_cell_type} ({tissue})",
         )
     axis.axhline(0, color="#555555", linewidth=1, linestyle="--")
     axis.set_xticks(sorted(plot_trajectories["age_bin_start"].unique()))
-    axis.set_xticklabels(sorted(plot_trajectories["age_bin"].unique(), key=lambda value: int(value.split("-", 1)[0])))
+    axis.set_xticklabels(study_plot_bins(plot_trajectories["age_bin"])["age_bin"].tolist())
     axis.set_xlabel("Age bin (years)")
     axis.set_ylabel("Adjusted log2 fold change vs. reference age bin")
     axis.set_title(f"{gene}: age-bin trajectories across cell types")
@@ -133,12 +141,11 @@ else:
     axis.grid(True, alpha=0.2)
     figure.tight_layout()
     plt.show()
-    trajectory_summary = (
-        plot_trajectories[["cell_type", "omnibus_padj"]]
-        .drop_duplicates("cell_type")
-        .sort_values("cell_type", kind="stable")
-    )
+    trajectory_summary = trajectory_summary_table(plot_trajectories)
     display(Markdown(
+        "Circles denote blood, squares denote brain, and diamonds denote unknown tissue "
+        "in older artifacts. Colors follow the frontend cell-type "
+        "hierarchy, with adjustments when colors would otherwise be identical. "
         "The table gives the omnibus age-bin adjusted p-value for each displayed cell type. "
         "Raw rows and unavailable-type reasons are in "
         "[cross_cell_type_age_trajectories.csv](cross_cell_type_age_trajectories.csv) and "
@@ -167,13 +174,9 @@ else:
     plot_study_trajectories = study_age_bin_trajectories.copy()
     minimum_n = summary["age_bin_model"]["study_trajectory_minimum_samples_per_bin"]
     reference_bin = summary["age_bin_model"]["study_trajectory_reference_bin"]
-    bins = study_age_bin_trajectory_support["age_bin"].dropna().astype(str)
-    bins = bins.loc[bins.str.fullmatch(r"\d+-\d+")].drop_duplicates()
-    bin_table = pd.DataFrame({"age_bin": bins})
-    bin_table["age_bin_start"] = bin_table["age_bin"].str.split(
-        "-", n=1,
-    ).str[0].astype(int)
-    bin_table = bin_table.sort_values("age_bin_start", kind="stable")
+    bin_table = study_plot_bins(
+        study_age_bin_trajectory_support["age_bin"], plot_study_trajectories["age_bin"],
+    )
     age_starts = bin_table["age_bin_start"].to_numpy(dtype=float)
     estimate_values = plot_study_trajectories["aligned_expression"].to_numpy(dtype=float)
     estimate_values = estimate_values[np.isfinite(estimate_values)]
@@ -312,7 +315,7 @@ study_palette = dict(zip(
     strict=True,
 ))
 display(Markdown(
-    "Observed points show normalized counts for each included sample; connected marks show "
+    "Observed points show normalized counts for each included sample; crosses show "
     "the fitted DESeq2 mean divided by that sample's size factor. The fitted values retain "
     "each sample's observed study site, age, sex, and library-depth covariates."
 ))
@@ -323,10 +326,9 @@ for study, rows in gene_samples.groupby("study", observed=True, sort=True):
         rows["age"], np.log1p(rows["normalized_count"]),
         color=color, s=28, alpha=0.32, linewidths=0, label=f"{study}: observed",
     )
-    fitted_rows = rows.sort_values("age", kind="stable")
-    axis.plot(
-        fitted_rows["age"], np.log1p(fitted_rows["fitted_normalized_mean"]),
-        color=color, linewidth=1.8, label=f"{study}: fitted mean",
+    axis.scatter(
+        rows["age"], np.log1p(rows["fitted_normalized_mean"]),
+        color=color, marker="x", s=24, label=f"{study}: fitted mean",
     )
 axis.set_xlabel("Age (years)")
 axis.set_ylabel("log(normalized count + 1)")
@@ -341,29 +343,50 @@ display(Markdown(
 display(pd.Series(summary["metadata_exclusions"], name="pseudobulks").to_frame())
 
 # %% [markdown]
-# ## Exploratory infant-to-adult comparison
+# ## Exploratory childhood-to-adult comparison
 #
-# This secondary comparison is descriptive and is not part of the primary
-# adult age-DE analysis. It contrasts the age-bin groups centered near ages 5
-# and 25, then shows the adult DESeq2 per-year effect and its 20-year linear
-# projection. The bin estimate is on log2(normalized count + 1), while the
-# adult estimate comes from the negative-binomial model; these scales are
-# related but are not interchangeable effect estimates.
-
+# This exploratory view places two estimates over an approximately 20-year
+# interval side by side. The childhood contrast compares the age bins containing
+# ages 5 and 25; the adult estimate projects the adult DESeq2 per-year age effect
+# over 20 years. Positive values indicate higher expression at the older age.
+# The childhood and adult estimates use different models and expression scales,
+# so their values are not directly interchangeable.
 # %%
-display(Markdown(
-    "This exploratory view does not change the primary adult-only DESeq2 fit. "
-    "Age-bin effects are converted from natural-log to log2 units for "
-    "log(normalized count + 1); the adult 20-year value is a linear projection "
-    "of the per-year DESeq2 coefficient."
-))
-if exploratory_infant_adult_comparison.empty:
+comparison = summary.get("exploratory_infant_adult_comparison")
+if comparison is None:
     display(Markdown(
-        "_The profile samples do not include both age bins centered near 5 and 25 years._"
+        "_The comparison is unavailable because the required age bins or the "
+        "age-bin model are not available._"
     ))
 else:
-    display(exploratory_infant_adult_comparison)
+    def comparison_number(key, *, signed=False):
+        value = comparison.get(key)
+        if value is None or not np.isfinite(value):
+            return "not available"
+        return f"{value:+.3f}" if signed else f"{value:.3g}"
 
+    display(Markdown(
+        "| Comparison | Estimated change | 95% confidence interval | Significance |\n"
+        "|:---|---:|:---|:---|\n"
+        f"| Childhood: {comparison['age_25_bin']} vs {comparison['age_5_bin']} | "
+        f"{comparison_number('age_bin_effect_log2_count_plus_1', signed=True)} | "
+        f"[{comparison_number('age_bin_ci_lower_log2_count_plus_1', signed=True)}, "
+        f"{comparison_number('age_bin_ci_upper_log2_count_plus_1', signed=True)}] | "
+        f"p = {comparison_number('age_bin_p_value')} (unadjusted) |\n"
+        "| Adult: 20-year projection | "
+        f"{comparison_number('adult_age_log2_fold_change_20_year_projection', signed=True)} | "
+        "— | "
+        f"p = {comparison_number('adult_age_adjusted_p_value')} (adjusted) |"
+    ))
+    display(Markdown(
+        "The childhood row is an OLS contrast on log2(normalized count + 1). "
+        "The adult row is a log2 fold change from the negative-binomial DESeq2 model, "
+        f"calculated as 20 times its per-year coefficient "
+        f"({comparison_number('adult_age_log2_fold_change_per_year', signed=True)}); "
+        "it assumes that fitted adult age effect is constant over those 20 years. "
+        "The adult confidence interval is not shown. "
+        "[Full comparison data](exploratory_infant_adult_comparison.csv)."
+    ))
 
 # %% [markdown]
 # ## Mean–dispersion position
@@ -798,9 +821,12 @@ plt.show()
 # merged design.
 # %%
 naive_model_result = pd.read_csv(profile_dir / "naive_linear_model_result.csv")
-display(Markdown(f"**Design:** `{summary['design']}`"))
-display_fit_diagnostics("Naive linear age model")
-display(format_model_results(naive_model_result))
+if naive_available:
+    display(Markdown(f"**Design:** `{summary['design']}`"))
+    display_fit_diagnostics("Naive linear age model")
+    display(format_model_results(naive_model_result))
+else:
+    display(Markdown("_Naive linear age model unavailable: " + summary["naive_linear_model"]["reason"] + "_"))
 
 # %% [markdown]
 # ## Residuals
@@ -808,23 +834,26 @@ display(format_model_results(naive_model_result))
 # OLS residuals are observed minus fitted normalized log expression. Panels
 # split by study and points are colored by study site.
 # %%
-active_residual_plot_config = residual_plot_configs["Naive linear age model"]
+if naive_available:
+    active_residual_plot_config = residual_plot_configs["Naive linear age model"]
 
 # %% [markdown]
 # ### Against Age
 # %%
-plot_residuals(
-    gene_samples["naive_residual"], gene_samples["age"], "Age (years)",
-)
+if naive_available:
+    plot_residuals(
+        gene_samples["naive_residual"], gene_samples["age"], "Age (years)",
+    )
 
 # %% [markdown]
 # ### Against Depth
 # %%
-plot_residuals(
-    gene_samples["naive_residual"],
-    gene_samples["log10_total_counts"],
-    "log10(total_counts)",
-)
+if naive_available:
+    plot_residuals(
+        gene_samples["naive_residual"],
+        gene_samples["log10_total_counts"],
+        "log10(total_counts)",
+    )
 
 # %% [markdown]
 # # Naive age-bin model
@@ -918,6 +947,55 @@ if age_bin_available:
     display(age_bin_predictions.round({
         "fitted_expression": 3, "ci_lower": 3, "ci_upper": 3,
     }))
+
+# %% [markdown]
+# # Age-bin model with within-bin age
+#
+# This OLS model adds a common linear within-bin slope to the categorical
+# age-bin model. Position is age minus the bin midpoint, so age 22 in 20–30
+# has position -3. Bin coefficients describe differences at bin midpoints;
+# the within-bin coefficient is the change per year on the log normalized
+# count scale. Samples and other covariates match the age-bin model.
+# %%
+within_summary = summary.get("within_bin_model", {"status": "skipped", "reason": "Artifacts were generated before this model was added."})
+if within_summary["status"] == "complete":
+    within_samples = pd.read_csv(profile_dir / "within_bin_samples.csv")
+    within_coefficients = pd.read_csv(profile_dir / "within_bin_model_result.csv")
+    within_correlations = pd.read_csv(profile_dir / "within_bin_residual_correlations.csv")
+    display(Markdown(f"**Design:** `{within_summary['design']}`  \n**Samples:** {within_summary['n_samples']:,}"))
+    display_fit_diagnostics("Age-bin within-bin age model")
+    display(format_model_results(within_coefficients))
+    display(Markdown("Residual correlations are exploratory Pearson associations after fitting this design to each gene."))
+    display(format_model_results(within_correlations))
+    display(Markdown("Full paired residuals: [within_bin_correlated_gene_residuals.csv](within_bin_correlated_gene_residuals.csv)."))
+else:
+    display(Markdown("_Within-bin model unavailable: " + within_summary.get("reason", "unknown reason") + "_"))
+
+# %% [markdown]
+# ## Residuals
+# %%
+if within_summary["status"] == "complete":
+    active_residual_plot_config = make_residual_plot_config(within_samples, "Within-bin OLS residual")
+    for column, label in (("age", "Age (years)"), ("within_bin_age", "Position within bin (years)"), ("log10_total_counts", "log10(total_counts)")):
+        display(Markdown(f"### Against {label}"))
+        plot_residuals(within_samples["residual"], within_samples[column], label)
+
+# %% [markdown]
+# ## Sample-level expression and fitted values
+# %%
+if within_summary["status"] == "complete":
+    figure, axis = plt.subplots(figsize=(10, 5.5))
+    for study, rows in within_samples.groupby("study", observed=True, sort=True):
+        color = study_palette.get(str(study))
+        axis.scatter(rows["age"], rows["naive_log_expression"], color=color, alpha=0.3, label=f"{study}: observed")
+        axis.scatter(rows["age"], rows["fitted_expression"], color=color, marker="x", label=f"{study}: fitted")
+    axis.set_xlabel("Age (years)")
+    axis.set_ylabel("log(naive normalized count + 1)")
+    axis.legend(fontsize=8, bbox_to_anchor=(1.02, 1), loc="upper left")
+    figure.tight_layout()
+    plt.show()
+    display(pd.read_csv(profile_dir / "within_bin_predictions.csv"))
+    display(Markdown("Predictions in the table are standardized to observed covariates at each bin midpoint."))
 
 # %% [markdown]
 # # Naive age model with study-specific slopes
@@ -1022,24 +1100,28 @@ if study_slope_available:
 # estimated random-slope deviation to the shared slope; they are partially
 # pooled estimates, not independent study-by-study fits.
 # %%
-mixed_diagnostics = summary["mixed_model"]
-display_fit_diagnostics("Naive mixed age model")
-display(Markdown(
-    f"**Design:** `{mixed_diagnostics['design']}`  \n"
-    f"**Samples / studies:** {mixed_diagnostics['n_samples']:,} / "
-    f"{mixed_diagnostics['n_studies']}  \n"
-    f"**Converged:** {mixed_diagnostics['converged']}  \n"
-    f"**Random-slope SD:** {mixed_diagnostics['random_slope_sd_per_year']:.4g} "
-    "log-expression units per year  \n"
-    f"**Residual SD:** {mixed_diagnostics['residual_sd']:.4g}  \n"
-    f"**Fixed-effect uncertainty:** {mixed_diagnostics['fixed_effect_uncertainty']}"
-))
-display(format_model_results(mixed_model_fixed_effects))
-display(mixed_model_study_slopes.round({
-    "fixed_age_slope": 4,
-    "random_slope_deviation": 4,
-    "conditional_age_slope": 4,
-}))
+if mixed_available:
+    mixed_diagnostics = summary["mixed_model"]
+    display_fit_diagnostics("Naive mixed age model")
+    display(Markdown(
+        f"**Design:** `{mixed_diagnostics['design']}`  \n"
+        f"**Samples / studies:** {mixed_diagnostics['n_samples']:,} / "
+        f"{mixed_diagnostics['n_studies']}  \n"
+        f"**Converged:** {mixed_diagnostics['converged']}  \n"
+        f"**Random-slope SD:** {mixed_diagnostics['random_slope_sd_per_year']:.4g} "
+        "log-expression units per year  \n"
+        f"**Residual SD:** {mixed_diagnostics['residual_sd']:.4g}  \n"
+        f"**Fixed-effect uncertainty:** {mixed_diagnostics['fixed_effect_uncertainty']}"
+    ))
+    display(format_model_results(mixed_model_fixed_effects))
+    display(mixed_model_study_slopes.round({
+        "fixed_age_slope": 4,
+        "random_slope_deviation": 4,
+        "conditional_age_slope": 4,
+    }))
+
+else:
+    display(Markdown("_Mixed age model unavailable: " + summary["mixed_model"]["reason"] + "_"))
 
 # %% [markdown]
 # ## Residuals
@@ -1047,22 +1129,25 @@ display(mixed_model_study_slopes.round({
 # Residuals use the fitted fixed effects plus each study's estimated random
 # slope deviation. Panels are split by study and colored by study site.
 # %%
-active_residual_plot_config = residual_plot_configs["Naive mixed age model"]
+if mixed_available:
+    active_residual_plot_config = residual_plot_configs["Naive mixed age model"]
 
 # %% [markdown]
 # ### Against Age
 # %%
-plot_residuals(
-    gene_samples["mixed_model_residual"], gene_samples["age"], "Age (years)",
-)
+if mixed_available:
+    plot_residuals(
+        gene_samples["mixed_model_residual"], gene_samples["age"], "Age (years)",
+    )
 
 # %% [markdown]
 # ### Against Depth
 # %%
-plot_residuals(
-    gene_samples["mixed_model_residual"],
-    gene_samples["log10_total_counts"], "log10(total_counts)",
-)
+if mixed_available:
+    plot_residuals(
+        gene_samples["mixed_model_residual"],
+        gene_samples["log10_total_counts"], "log10(total_counts)",
+    )
 
 # %% [markdown]
 # ## Sample-level expression and partially pooled slopes
@@ -1070,26 +1155,27 @@ plot_residuals(
 # Points show each sample. Lines show the fitted study intercept and
 # conditional slope at reference categorical covariates and mean library depth.
 # %%
-figure, axis = plt.subplots(figsize=(10, 6.0))
-for study, rows in gene_samples.groupby("study", observed=True, sort=True):
-    color = study_palette.get(str(study))
-    axis.scatter(
-        rows["age"], rows["naive_log_expression"],
-        color=color, s=32, alpha=0.3, label=str(study),
-    )
-    predictions = mixed_model_predictions.loc[
-        mixed_model_predictions["study"].astype(str) == str(study)
-    ]
-    axis.plot(
-        predictions["age"], predictions["fitted_expression"],
-        color=color, linewidth=2.2,
-    )
-axis.set_xlabel("Age (years)")
-axis.set_ylabel("log(naive normalized count + 1)")
-axis.legend(title="Study", bbox_to_anchor=(1.02, 1), loc="upper left")
-axis.grid(True, alpha=0.2)
-figure.tight_layout()
-plt.show()
+if mixed_available:
+    figure, axis = plt.subplots(figsize=(10, 6.0))
+    for study, rows in gene_samples.groupby("study", observed=True, sort=True):
+        color = study_palette.get(str(study))
+        axis.scatter(
+            rows["age"], rows["naive_log_expression"],
+            color=color, s=32, alpha=0.3, label=str(study),
+        )
+        predictions = mixed_model_predictions.loc[
+            mixed_model_predictions["study"].astype(str) == str(study)
+        ]
+        axis.plot(
+            predictions["age"], predictions["fitted_expression"],
+            color=color, linewidth=2.2,
+        )
+    axis.set_xlabel("Age (years)")
+    axis.set_ylabel("log(naive normalized count + 1)")
+    axis.legend(title="Study", bbox_to_anchor=(1.02, 1), loc="upper left")
+    axis.grid(True, alpha=0.2)
+    figure.tight_layout()
+    plt.show()
 
 # %% [markdown]
 # # limma-voom

@@ -43,13 +43,19 @@ the deterministic fallback are described in the
 
 Each study QC report also compares available Ensembl gene ID/source-symbol pairs
 with the configured Ensembl 116 GRCh38 reference. It reports the number of
-unique pairs, IDs found in the reference, symbol differences and examples, and
-IDs absent from the reference. A difference means the source symbol differs
+unique pairs, IDs with reference symbols, symbol differences and examples, and
+separate counts for gene records without a symbol and IDs absent from the GTF.
+Older provenance reports lack that breakdown and display it as not recorded.
+A difference means the source symbol differs
 from the current Ensembl gene name; it can reflect a source annotation release
 or alias and is not by itself proof of an incorrect source annotation. The
 comparison is recorded in the harmonization provenance JSON and displayed in
 the report's **Ensembl gene ID–symbol comparison** section. If the supplemental
 GTF is unavailable, the report records that the comparison was skipped.
+The per-study QC report also plots XIST expression by recorded sex, pooling
+XIST and total counts across cells within each sample and showing log₂(CPM + 1).
+Samples with inconsistent or unavailable sex labels or unusable count totals
+are omitted. This is a descriptive check and can reflect cell-type composition.
 For sources that provide Ensembl IDs but no symbols, the report instead shows
 the number of IDs mapped by the GTF and examples of IDs it could not map; it
 does not present a self-comparison as a source-symbol discrepancy check.
@@ -146,7 +152,10 @@ uses exported structured results rather than parsing notebook HTML.
 Rendered report navigation is generated from the final HTML headings. When
 editing a report, change the headings in the template rather than maintaining a
 separate table of contents. Give a heading an explicit ID when its link must
-remain stable if its text changes.
+remain stable if its text changes. During rendering, repeated heading IDs and
+headings emitted without IDs receive distinct navigation targets; the first
+occurrence of an existing unique ID keeps its original target. Regenerate an
+older HTML report to apply these navigation fixes.
 
 ## Single cell analysis reports
 
@@ -202,6 +211,10 @@ per-study linear trends when each has at least two distinct ages.
 Tissue-configured parent mappings define the denominator for DE abundance:
 blood uses its AIFI L2-to-L1 mapping and brain uses its curated display groups
 (excitatory neurons, inhibitory neurons, glia, vascular/support, and Other).
+The descriptive expression-atlas group plots use the tissue-specific display
+hierarchy in `config/frontend.json`, shared with the frontend; each group is the
+unweighted mean of scaled expression across its member cell types. This does
+not alter the DE abundance denominators.
 The blood cell-type report records its configured parent in `report.json` and
 the cell-type manifest. Split and analysis H5ADs do not carry a derived parent
 column or per-sample abundance totals.
@@ -227,6 +240,23 @@ tissue. The profiles are written under
 `<outdir>/analysis/per_gene/<tissue>-<cell-type-slug>/<gene-slug>/`. Run
 `make profile-top-age-genes TOP_AGE_GENE_COUNT=10` to override the default of
 five or to rerun profiling from existing merged DE results and pseudobulk data.
+The profile displays sample-level DESeq2 fitted means without connecting
+samples with different covariates. Its exploratory childhood-to-adult table
+compares the bins containing ages 5 and 25 with a 20-year projection of the
+adult age coefficient; these come from different models and scales. Alongside
+the categorical age-bin model, a separate OLS fit adds one common within-bin
+slope for age minus the bin midpoint and reports residual correlations with
+other genes. These exploratory models include eligible prenatal and juvenile
+samples; the primary continuous-age DESeq2 fit remains adult-only.
+If an exploratory model encounters a numerical fitting failure, the profile
+retains successful models, records the failure in `fit_summary.json`, and marks
+the profile and workflow summary partial. Input and configuration validation
+and the primary DESeq2 fit remain fatal. Verification rejects partial profiles.
+Cross-cell-type trajectories reuse the completed age-bin DE fits and sort
+cell types by omnibus adjusted p-value. Their colors use the frontend's
+tissue-specific hierarchy, adjusting duplicate colors within the plot. Blood
+uses circles and brain uses squares; older trajectory artifacts without tissue
+metadata use diamonds until regenerated.
 The workflow is resumable. It uses the configured `STUDIES`, `OUTDIR`, and
 `WORK_DIR` values. For test output, run `make run-test`
 first, then `make run-cell-type-analysis-test` to consume the test merge under

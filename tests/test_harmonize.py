@@ -132,6 +132,8 @@ def test_harmonization_report_records_ensembl_symbol_discrepancies(tmp_path, mon
         "id_source": "gene_id", "symbol_source": "gene_symbol",
         "unique_id_symbol_pairs": 3, "matched_to_ensembl": 2, "mismatches": 1,
         "mismatch_fraction": 0.5, "unmapped_ids": 1,
+        "unnamed_reference_ids": 0, "absent_reference_ids": 1,
+        "unnamed_reference_examples": [], "absent_reference_examples": ["ENSG3"],
         "mismatch_examples": [{
             "gene_id": "ENSG1", "source_symbol": "OLD_SYMBOL",
             "ensembl_symbol": "NEW_SYMBOL",
@@ -169,6 +171,8 @@ def test_harmonization_report_separates_reference_generated_symbols_from_source_
     assert audit["mapping"] == {
         "id_source": "gene_id", "unique_gene_ids": 2, "mapped_gene_ids": 1,
         "unmapped_gene_ids": 1, "unmapped_examples": ["ENSG2"],
+        "unnamed_reference_ids": 0, "absent_reference_ids": 1,
+        "unnamed_reference_examples": [], "absent_reference_examples": ["ENSG2"],
     }
 
 

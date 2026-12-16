@@ -244,7 +244,8 @@ def test_expression_atlas_falls_back_to_brain_reference_labels(tmp_path) -> None
         X=sparse.csr_matrix([[10, 20, 30], [20, 10, 30]]),
         obs=pd.DataFrame({
             "study": ["fullard26", "catching26"],
-            "harmonized_celltype": ["Astrocyte", "Astrocyte"],
+            "tissue": ["brain", "brain"],
+            "harmonized_celltype": ["Astro", "Astro"],
         }, index=["fullard26_sample", "catching26_sample"]),
         var=pd.DataFrame({
             "available_in_catching26": [True, True, True],
@@ -263,13 +264,26 @@ def test_expression_atlas_falls_back_to_brain_reference_labels(tmp_path) -> None
             minimum_studies_per_cell_type=2,
         ),
         split_by="harmonized_celltype",
-        l2_parent_l1={"Astrocyte": "blood-only parent"},
+        l2_parent_l1={"Astro": "blood-only parent"},
+        display_hierarchy=json.loads((Path(__file__).parents[1] / "config/frontend.json").read_text()),
     )
 
     assert metadata["status"] == "complete"
     assert metadata["l1_parent_by_l2"] == {}
+    assert metadata["display_group_by_cell_type"] == {"Astro": "Brain — glia"}
     support = pd.read_csv(tmp_path / "brain-atlas" / "expression_atlas_study_support.csv")
-    assert set(support["cell_type"]) == {"Astrocyte"}
+    assert set(support["cell_type"]) == {"Astro"}
+
+
+def test_expression_atlas_display_groups_use_tissue_specific_frontend_rules():
+    from pbmc_pipeline.expression_atlas import _display_group
+
+    hierarchy = json.loads((Path(__file__).parents[1] / "config/frontend.json").read_text())
+    assert _display_group("Astro", "brain", hierarchy) == "Brain — glia"
+    assert _display_group("EN_L6_IT_1", "brain", hierarchy) == "Brain — neurons — excitatory"
+    assert _display_group("PC", "brain", hierarchy) == "Brain — vascular and support"
+    assert _display_group("PC", "blood", hierarchy) == "PBMC — B and plasma cells"
+    assert _display_group("unknown", "brain", hierarchy) == "Other"
 
 
 def test_expression_atlas_combines_blood_and_brain_gene_availability(tmp_path) -> None:
@@ -305,10 +319,14 @@ def test_expression_atlas_combines_blood_and_brain_gene_availability(tmp_path) -
         ),
         split_by="harmonized_celltype",
         l2_parent_l1={"Astro": "Glia"},
+        display_hierarchy=json.loads((Path(__file__).parents[1] / "config/frontend.json").read_text()),
     )
 
     assert metadata["status"] == "complete"
     assert metadata["l1_parent_by_l2"] == {"blood::Astro": "Glia"}
+    assert metadata["display_group_by_cell_type"] == {
+        "blood::Astro": "Blood — Other", "brain::Astro": "Brain — glia",
+    }
     support = pd.read_csv(output / "expression_atlas_study_support.csv")
     assert set(support["cell_type"]) == {"blood::Astro", "brain::Astro"}
     availability = pd.read_csv(output / "expression_atlas_gene_availability.csv", index_col="gene")
@@ -352,6 +370,34 @@ def test_expression_atlas_records_counts_lost_by_shared_gene_intersection(tmp_pa
     assert accounting.loc["study_b", "discarded_counts"] == 8
     assert accounting.loc["study_b", "top_discarded_gene"] == "ONLY_B"
     assert metadata["gene_intersection_accounting"]["discarded_counts"] == 12
+
+
+def test_expression_atlas_handles_counts_on_genes_marked_unavailable(tmp_path) -> None:
+    pseudobulk = ad.AnnData(
+        X=sparse.csr_matrix(np.array([[10, 4]])),
+        obs=pd.DataFrame({
+            "study": ["study_a"],
+            "harmonized_celltype": ["Type A"],
+        }, index=["study_a_sample"]),
+        var=pd.DataFrame({
+            "available_in_study_a": [True, False],
+        }, index=["SHARED", "UNAVAILABLE_WITH_COUNTS"]),
+    )
+    pseudobulk_path = tmp_path / "pseudobulk.h5ad"
+    pseudobulk.write_h5ad(pseudobulk_path)
+
+    analyze_expression_atlas(
+        pseudobulk_path,
+        tmp_path / "atlas",
+        replace(ATLAS_SETTINGS, minimum_study_cell_type_total_counts=1),
+        split_by="harmonized_celltype",
+    )
+    accounting = pd.read_csv(
+        tmp_path / "atlas" / "expression_atlas_gene_intersection_accounting.csv"
+    ).iloc[0]
+    assert accounting["discarded_counts"] == 4
+    assert accounting["top_discarded_gene"] == "UNAVAILABLE_WITH_COUNTS"
+    assert accounting["top_discarded_gene_counts"] == 4
 
 
 def test_nonfinite_umap_embedding_skips_umap_clusterers(monkeypatch) -> None:

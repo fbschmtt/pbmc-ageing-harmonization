@@ -131,20 +131,25 @@ process COLLECT_PROFILE_DE_CONTEXT {
     errorStrategy 'ignore'
     tag { tissue }
     input:
-    tuple val(tissue), path(result_dirs, stageAs: 'results/*')
+    tuple val(tissue), val(slugs), path(result_dirs, stageAs: 'results/source??/*')
     path pipeline_config
 
     output:
     tuple val(tissue), path('current_de'), emit: context
 
     script:
+    if (slugs.size() != result_dirs.size() || slugs.toSet().size() != slugs.size()) {
+        error "Invalid DE context for ${tissue}: slugs and result directories must be unique and aligned"
+    }
+    def commands = (0..<slugs.size()).collect { i ->
+        def slug = slugs[i].toString()
+        if (!(slug ==~ /[a-z0-9]+(?:-[a-z0-9]+)*/)) error "Invalid DE cell-type slug: ${slug}"
+        "mkdir -p current_de/${slug}/differential_expression\n" +
+            "cp -a '${result_dirs[i]}'/. current_de/${slug}/differential_expression/"
+    }.join('\n')
     """
     mkdir current_de
-    for result in ${result_dirs}; do
-      slug=\$(basename \"\$result\")
-      mkdir -p current_de/\$slug/differential_expression
-      cp -a \"\$result\"/. current_de/\$slug/differential_expression/
-    done
+    ${commands}
     """
 
     stub:

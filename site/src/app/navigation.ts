@@ -53,13 +53,7 @@ export const navigationItems: NavigationItem[] = [
     ],
   },
   pageItem('singleCell'),
-  {
-    id: 'age-analysis-menu',
-    label: 'More age analysis',
-    pages: [
-      { id: 'trajectories', label: 'Age-bin trajectories', description: 'Explore age-related gene profiles' },
-    ],
-  },
+  pageItem('trajectories'),
   pageItem('clock'),
   pageItem('pathways'),
   pageItem('datasets'),

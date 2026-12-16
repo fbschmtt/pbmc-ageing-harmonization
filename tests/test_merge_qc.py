@@ -1,6 +1,9 @@
 import json
 import subprocess
 
+import anndata as ad
+import pandas as pd
+
 from pbmc_pipeline.merge_qc import generate_merge_qc_report
 
 
@@ -8,7 +11,7 @@ def test_merge_qc_runner_uses_a_writable_temporary_matplotlib_cache(tmp_path, mo
     template = tmp_path / "merge_qc_report.py"
     template.write_text("{}")
     pseudobulk = tmp_path / "merged.h5ad"
-    pseudobulk.touch()
+    ad.AnnData(obs=pd.DataFrame({"tissue": ["brain"]}, index=["sample"])).write_h5ad(pseudobulk)
     run_report = tmp_path / "merged.json"
     run_report.write_text(json.dumps({"kind": "pseudobulk_merge"}))
     studies_config = tmp_path / "studies.json"
@@ -47,3 +50,5 @@ def test_merge_qc_runner_uses_a_writable_temporary_matplotlib_cache(tmp_path, mo
     assert matplotlib_cache.startswith("/tmp/pbmc-notebook-")
     assert matplotlib_cache.endswith("/matplotlib")
     assert '<a href="#merge-summary">Merge Summary</a>' in html.read_text()
+    notebook = json.loads((html.parent / "executed.ipynb").read_text())
+    assert notebook["metadata"]["title"] == "Brain merge QC | Ageing harmonization"

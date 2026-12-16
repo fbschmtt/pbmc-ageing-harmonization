@@ -19,6 +19,8 @@ COPY site/ ./
 COPY config/studies.json /opt/pbmc-ageing/config/studies.json
 COPY config/frontend.json /opt/pbmc-ageing/config/frontend.json
 COPY scripts/render_report_index.py /opt/pbmc-ageing/scripts/render_report_index.py
+COPY src/pbmc_pipeline/report_theme.py /opt/pbmc-ageing/src/pbmc_pipeline/report_theme.py
+COPY src/pbmc_pipeline/report_toc.py /opt/pbmc-ageing/src/pbmc_pipeline/report_toc.py
 
 # TypeScript and Vite keep small caches under node_modules. Allow the host UID
 # used by Make's Docker runs to write those caches without changing source files.
@@ -32,5 +34,7 @@ COPY site/ ./
 COPY config/studies.json /opt/pbmc-ageing/config/studies.json
 COPY config/frontend.json /opt/pbmc-ageing/config/frontend.json
 COPY scripts/render_report_index.py /opt/pbmc-ageing/scripts/render_report_index.py
+COPY src/pbmc_pipeline/report_theme.py /opt/pbmc-ageing/src/pbmc_pipeline/report_theme.py
+COPY src/pbmc_pipeline/report_toc.py /opt/pbmc-ageing/src/pbmc_pipeline/report_toc.py
 RUN mkdir -p node_modules/.tmp node_modules/.vite \
     && chmod 1777 node_modules/.tmp node_modules/.vite .

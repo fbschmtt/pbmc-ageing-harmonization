@@ -341,7 +341,10 @@ def _fit_covariate_model(
 
     counts_df = pd.DataFrame(counts, index=metadata.index, columns=genes)
     model_metadata = metadata.copy()
-    for column in ("study_site", "sex", "cmv", "smoking_status", "age_bin", "juvenile"):
+    for column in (
+        "study_site", "sex", "cmv", "smoking_status", "age_bin", "juvenile",
+        "alzheimer_disease",
+    ):
         if column in design and column in model_metadata:
             model_metadata[column] = pd.Categorical(
                 model_metadata[column],
@@ -836,6 +839,108 @@ def _prepare_developmental_metadata(
     return metadata.loc[~at_or_above_maximum].copy(), support, exclusions, excluded
 
 
+def _prepare_alzheimer_metadata(
+    obs: pd.DataFrame,
+    inclusion: dict,
+    *,
+    test_mode: bool,
+    age_trajectory_settings: AgeTrajectorySettings,
+) -> tuple[pd.DataFrame, dict]:
+    """Prepare adult brain samples, using explicit AD positives as the case group.
+
+    Studies without any reported Alzheimer status are excluded. Once a study has
+    reported status, only explicit positive values define AD; other sample values
+    are treated as the comparison group as requested for this analysis.
+    """
+    if "alzheimer_disease_status" not in obs.columns:
+        return pd.DataFrame(index=obs.index), {
+            "n_studies_with_reported_status": 0,
+            "n_eligible_samples_in_supported_studies": 0,
+            "n_ad_samples": 0,
+            "n_comparison_samples": 0,
+            "reason": "no study reports Alzheimer disease status",
+        }
+
+    observed_ages = pd.to_numeric(obs["age"], errors="coerce")
+    finite_ages = observed_ages.loc[np.isfinite(observed_ages)]
+    minimum_observed_age = min(0.0, float(finite_ages.min())) if not finite_ages.empty else 0.0
+    adult_inclusion = {
+        **inclusion,
+        "minimum_age_years_inclusive": minimum_observed_age,
+        "exclude_positive_diagnosis_fields_by_study": {},
+    }
+    metadata, _, _ = _prepare_metadata(obs, adult_inclusion, test_mode=test_mode)
+    raw_status = obs["alzheimer_disease_status"].astype("string").str.strip().str.casefold()
+    unreported_status = _UNKNOWN | {"na", "n/a", "not assessed", "not available", "not reported"}
+    reported = raw_status.notna() & ~raw_status.isin(unreported_status)
+    studies_with_status = {
+        str(study)
+        for study in obs.loc[reported, "study"].dropna().astype(str).unique()
+    }
+    eligible_studies = metadata["study"].astype(str).isin(studies_with_status)
+    metadata = metadata.loc[eligible_studies].copy()
+    n_status_eligible_samples = len(metadata)
+    n_excluded_at_or_below_20 = int((metadata["age"] <= 20).sum())
+    metadata = metadata.loc[metadata["age"] > 20].copy()
+    age_ceiling = float(age_trajectory_settings.strict_age_cutoff_exclusive)
+    n_excluded_at_or_above_ceiling = int((metadata["age"] >= age_ceiling).sum())
+    metadata = metadata.loc[metadata["age"] < age_ceiling].copy()
+    explicit_positive = raw_status.isin({"yes", "positive", "true", "1"})
+    metadata["alzheimer_disease"] = pd.Categorical(
+        np.where(explicit_positive.reindex(metadata.index).fillna(False), "ad", "control"),
+        categories=["control", "ad"],
+    )
+    bin_width = int(age_trajectory_settings.bin_width_years)
+    age_bin_starts = (np.floor(metadata["age"] / bin_width) * bin_width).astype(int)
+    metadata["age_bin"] = age_bin_starts.map(
+        lambda start: f"{start}-{start + bin_width}"
+    )
+    observed_bins = sorted(
+        metadata["age_bin"].astype(str).unique(),
+        key=lambda age_bin: int(age_bin.split("-", maxsplit=1)[0]),
+    )
+    metadata["age_bin"] = pd.Categorical(
+        metadata["age_bin"], categories=observed_bins, ordered=True,
+    )
+    age_bin_counts = {
+        str(age_bin): int(count)
+        for age_bin, count in metadata["age_bin"].value_counts(sort=False).items()
+    }
+    support = {
+        "n_studies_with_reported_status": len(studies_with_status),
+        "studies_with_reported_status": sorted(studies_with_status),
+        "n_studies_in_model": int(metadata["study"].nunique()),
+        "n_samples_before_age_filter_in_supported_studies": n_status_eligible_samples,
+        "n_eligible_samples_in_supported_studies": len(metadata),
+        "n_samples_excluded_at_age_20_or_below": n_excluded_at_or_below_20,
+        "n_samples_excluded_at_or_above_age_ceiling": n_excluded_at_or_above_ceiling,
+        "n_samples_with_explicit_status": int(
+            reported.reindex(metadata.index).fillna(False).sum()
+        ),
+        "n_ad_samples": int((metadata["alzheimer_disease"] == "ad").sum()),
+        "n_comparison_samples": int((metadata["alzheimer_disease"] == "control").sum()),
+        "model_scope": (
+            "eligible ages >20 and <"
+            f"{age_ceiling:g} in studies with reported Alzheimer status"
+        ),
+        "comparison_rule": "explicit positive status is AD; all other eligible sample values are control",
+        "age_bin_support": {
+            "status": "ready" if not metadata.empty else "skipped",
+            "reason": None if not metadata.empty else "no eligible samples fall in the adult age range",
+            "bin_width_years": bin_width,
+            "strict_age_cutoff_exclusive": age_ceiling,
+            "age_bin_counts": age_bin_counts,
+            "retained_bins": observed_bins,
+            "n_samples_retained": len(metadata),
+        },
+    }
+    if not studies_with_status:
+        support["reason"] = "no study has any reported Alzheimer disease status"
+    elif metadata["alzheimer_disease"].nunique() < 2:
+        support["reason"] = "both AD-positive and comparison samples are required"
+    return metadata, support
+
+
 def _load_pseudobulk(input_path: Path, pipeline: dict, *, backed: bool = False):
     """Load and validate the merged pseudobulk input and its configured labels."""
     import anndata as ad
@@ -1210,6 +1315,37 @@ def _run_cell_type_differential_expression(
         "developmental_age_range": developmental_support,
     })
     item["models"].append(developmental_fit)
+    if tissue == "brain":
+        alzheimer_metadata, alzheimer_support = _prepare_alzheimer_metadata(
+            type_obs,
+            spec["sample_inclusion"],
+            test_mode=test_mode,
+            age_trajectory_settings=AgeTrajectorySettings.from_mapping(
+                spec["age_trajectory"]
+            ),
+        )
+        alzheimer_fit = _run_model(
+            adata=type_adata,
+            obs=type_obs,
+            metadata=alzheimer_metadata,
+            cell_type=cell_type,
+            model_name="alzheimer_disease",
+            study=None,
+            design=f"{age_trajectory_design(spec)} + alzheimer_disease",
+            covariates=["alzheimer_disease"],
+            alpha=spec["alpha"],
+            cpus=cpus,
+            output_dir=output_dir,
+            test_mode=test_mode,
+            synthetic_test_data=synthetic_test_data,
+        )
+        alzheimer_fit.update({
+            "purpose": "alzheimer_disease_effect",
+            "alzheimer_disease_support": alzheimer_support,
+        })
+        if alzheimer_support.get("reason") and alzheimer_fit["status"] == "skipped":
+            alzheimer_fit["reason"] = alzheimer_support["reason"]
+        item["models"].append(alzheimer_fit)
     for covariate in optional_covariates:
         if covariate not in metadata:
             continue

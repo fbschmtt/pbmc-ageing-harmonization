@@ -49,7 +49,7 @@ active_method_labels = [
 
 # %%
 display(HTML(render_report_header(
-    title=f"{tissue_label} integration benchmark",
+    title=f"{tissue_label} single-cell integration benchmark",
     eyebrow=f"{tissue_label} ageing · integration and type calling",
     subtitle=(
         f"Compare {', '.join(active_method_labels)} embeddings, "

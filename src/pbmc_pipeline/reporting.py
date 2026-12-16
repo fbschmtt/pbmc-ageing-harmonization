@@ -5,6 +5,33 @@ import numpy as np
 import pandas as pd
 
 
+def alzheimer_age_scope(support: dict, configured_cutoff: float) -> str:
+    """Describe the age filter recorded for the AD fit, with a legacy fallback."""
+    cutoff = support.get("age_bin_support", {}).get("strict_age_cutoff_exclusive")
+    if cutoff is None:
+        cutoff = configured_cutoff
+    return f"older than 20 and younger than {float(cutoff):g}"
+
+
+def count_studies_with_contrast(results: pd.DataFrame, contrast: str) -> int:
+    """Count distinct studies with results for the requested fitted contrast."""
+    if not {"study", "contrast"}.issubset(results.columns):
+        return 0
+    rows = results.loc[results["contrast"].astype("string").eq(str(contrast)), "study"]
+    names = rows.astype("string").str.strip()
+    return int(names.loc[names.notna() & names.ne("")].nunique())
+
+
+def tissue_report_label(obs: pd.DataFrame) -> str:
+    """Describe the tissues represented in observation metadata."""
+    if "tissue" not in obs or obs.empty:
+        return "Unknown"
+    values = obs["tissue"].astype("string").str.strip().str.lower()
+    values = values.mask(values.isna() | values.isin(["", "not_provided"]), "unknown")
+    labels = sorted(set(values.str.replace("_", " ", regex=False)))
+    return ", ".join(labels).capitalize()
+
+
 def distinct_sample_batch_assignments(obs: pd.DataFrame) -> pd.DataFrame:
     """Return one row per study, sample, and recorded single-cell batch."""
     required = {"study", "sample", "batch_single_cell"}

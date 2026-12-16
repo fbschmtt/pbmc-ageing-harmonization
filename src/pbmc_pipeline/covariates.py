@@ -85,7 +85,10 @@ def categorical_levels(covariate: str, values: pd.Series) -> list[str]:
     if covariate == "age_bin":
         levels.sort(key=lambda value: int(value.split("-", maxsplit=1)[0]))
         return levels
-    preferred = {"sex": "female", "cmv": "no", "smoking_status": "no"}.get(covariate)
+    preferred = {
+        "sex": "female", "cmv": "no", "smoking_status": "no",
+        "alzheimer_disease": "control",
+    }.get(covariate)
     if preferred not in levels and covariate == "cmv" and "negative" in levels:
         preferred = "negative"
     if preferred in levels:

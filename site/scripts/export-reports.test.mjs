@@ -105,7 +105,7 @@ describe('HTML diagnostics', () => {
     const shardReports = reports.filter((item) => item.kind === 'report' && item.study === 'fullard26')
     expect(shardReports.map((item) => item.shard)).toEqual(['h', 'm'])
     const index = await readFile(join(output, 'reports/release-shards/index.html'), 'utf8')
-    expect(index).toContain('<h4>Brain</h4>')
+    expect(index).toContain('<h4 id="study-qc-brain">Brain</h4>')
     expect(index.match(/scope="row">fullard26<\/th>/g)).toHaveLength(1)
     expect(index).toContain('Shard h')
     expect(index).toContain('Shard m')

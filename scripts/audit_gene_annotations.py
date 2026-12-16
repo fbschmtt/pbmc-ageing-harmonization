@@ -128,7 +128,7 @@ def main() -> None:
     for row in rows:
         print(f"{row['study']} {row['id_source']} vs {row['symbol_source']}: "
               f"{row['mismatches']} mismatches / {row['matched_to_ensembl']} mapped, "
-              f"{row['unmapped_ids']} IDs not in Ensembl")
+              f"{row['unmapped_ids']} IDs without a reference symbol")
 
 
 if __name__ == "__main__":

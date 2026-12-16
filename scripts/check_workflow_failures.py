@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import os
 import shlex
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -14,10 +15,34 @@ from scripts.workflow_test_output import expected_failure_test
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def check_profile_de_context(nextflow: str) -> None:
+    """Exercise actual staging and copying for both DE result layouts."""
+    parent = ROOT / 'output/tests'
+    parent.mkdir(parents=True, exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix='profile-de-context.', dir=parent))
+    for slug in ('alpha', 'beta'):
+        result = directory / slug
+        (result / 'differential_expression').mkdir(parents=True)
+        (result / 'identity.txt').write_text(slug)
+        (result / 'differential_expression/identity.txt').write_text(slug)
+    for layout in ('standalone', 'composed'):
+        command = [*shlex.split(nextflow), '-log', str(directory / f'{layout}.log'),
+                   'run', 'tests/workflows/profile_de_context.nf', '-ansi-log', 'false',
+                   '-work-dir', str(directory / 'work'), '--fixture_dir', str(directory),
+                   '--config_file', str(ROOT / 'config/pipeline.json'), '--layout', layout]
+        result = subprocess.run(command, cwd=ROOT, env={**os.environ, 'NXF_OFFLINE': 'true'},
+                                text=True, capture_output=True, check=False)
+        (directory / f'{layout}.console.log').write_text(result.stdout + result.stderr)
+        if result.returncode or 'CONTEXT_CHECKED brain' not in result.stdout:
+            raise AssertionError(f'Profile DE context {layout} failed; see {directory / (layout + ".console.log")}')
+    print('Passed profile DE context staging for standalone and composed layouts.', flush=True)
+
+
 def check_workflow_failures(nextflow: str) -> None:
     parent = ROOT / 'output/tests'
     parent.mkdir(parents=True, exist_ok=True)
     os.environ['NXF_OFFLINE'] = 'true'
+    check_profile_de_context(nextflow)
     for phase, arguments, description in [
         ('fits', ['--stub_fail_gene', '--stub_fail_clock', '--stub_fail_cell_type', '--stub_fail_de'],
          'inject gene, clock, cell-type and DE fitting failures'),

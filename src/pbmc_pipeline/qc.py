@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .logging_utils import configure_logging
 from .notebook import render_notebook
+from .qc_expression import prepare_xist_sample_expression
 
 LOGGER = logging.getLogger(__name__)
 
@@ -21,6 +22,15 @@ def generate_qc_report(
             raise FileNotFoundError(path)
     tissue = json.loads(run_report_path.read_text()).get("tissue")
     tissue_label = str(tissue).replace("_", " ").title() if tissue else "Study"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        xist, xist_reason = prepare_xist_sample_expression(input_path)
+        xist.to_csv(output_dir / "xist_sample_expression.csv", index=False)
+    except Exception:
+        LOGGER.exception("Could not prepare XIST sample expression for %s", study)
+        xist_reason = "The XIST sample-expression diagnostic could not be prepared."
+        (output_dir / "xist_sample_expression.csv").write_text("sample,sex,n_cells,xist_counts,total_counts,xist_log2_cpm\n")
+    (output_dir / "xist_sample_expression.json").write_text(json.dumps({"reason": xist_reason}) + "\n")
     return render_notebook(
         template_path=template_path or root / "reports/qc_report.py",
         output_dir=output_dir, project_root=root,

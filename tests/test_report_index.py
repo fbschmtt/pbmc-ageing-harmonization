@@ -102,7 +102,11 @@ def test_report_index_links_published_reports_from_output_root(tmp_path: Path) -
     assert 'href="analysis/per_type/blood-cd14-monocyte/analysis/report.html"' in html
     assert 'href="analysis/per_type/brain-astro/analysis/report.html"' in html
     assert "Brain</h3>" in html
-    assert "Brain integration benchmark" in html
+    assert "Brain single-cell integration benchmark" in html
+    assert '<a href="#merged-analysis">Merged analysis</a>' in html
+    assert '<a href="#single-cell-integration">Single-cell integration</a>' in html
+    assert '<a href="#de-and-trajectories">DE and trajectories</a>' in html
+    assert '<a href="#cell-types-brain">Brain</a>' in html
     assert 'href="analysis/per_type/blood-cd14-monocyte/differential_expression/report.html"' in html
     assert 'href="analysis/per_type/blood-naive-cd4-t-cell/differential_expression/report.html"' in html
     assert 'href="analysis/per_type/blood-cd14-monocyte/ageing_clock/report.html"' in html
@@ -181,7 +185,7 @@ def test_index_discovers_brain_de_reports_independently_of_blood_cell_manifest(t
 
     html = render_report_index(tmp_path).read_text(encoding="utf-8")
 
-    assert "<h3>Brain</h3>" in html
+    assert '<h3 id="cell-types-brain">Brain</h3>' in html
     assert 'href="analysis/per_type/brain-astro/differential_expression/report.html"' in html
     assert 'scope="row">Astro</th>' in html
     assert "Astro pseudobulk differential expression" not in html

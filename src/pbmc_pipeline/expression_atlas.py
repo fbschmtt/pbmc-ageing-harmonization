@@ -13,6 +13,27 @@ from sklearn.decomposition import PCA
 from .config import ExpressionAtlasSettings
 
 
+def _display_group(cell_type: str, tissue: str, hierarchy: Mapping) -> str:
+    """Apply the frontend's ordered, tissue-specific leaf matching rules."""
+    node = hierarchy.get("pbmc" if tissue == "blood" else tissue, {})
+
+    def leaves(item):
+        children = item.get("children", [])
+        if children:
+            for child in children:
+                yield from leaves(child)
+        else:
+            yield item
+
+    for leaf in leaves(node):
+        rule = leaf.get("match", {})
+        if (cell_type in rule.get("exact", [])
+                or any(cell_type.startswith(x) for x in rule.get("prefixes", []))
+                or any(x in cell_type for x in rule.get("includes", []))):
+            return str(leaf.get("groupLabel") or "Other")
+    return "Other"
+
+
 def _technology_family(value: object) -> str | None:
     normalized = str(value).upper().replace(" ", "")
     if normalized.startswith("10X3'"):
@@ -185,6 +206,7 @@ def analyze_expression_atlas(
     *,
     split_by: str,
     l2_parent_l1: Mapping[str, str] | None = None,
+    display_hierarchy: Mapping | None = None,
 ) -> dict:
     """Write a common-gene, depth-gated expression atlas and technology sensitivity tables."""
     import anndata as ad
@@ -195,6 +217,7 @@ def analyze_expression_atlas(
     adatas = []
     tissues = set()
     atlas_parent_map = {}
+    display_group_map = {}
     for path in pseudobulk_paths:
         item = ad.read_h5ad(path)
         label_column = split_by
@@ -206,6 +229,14 @@ def analyze_expression_atlas(
         else:
             item_tissues = []
         item.obs["__atlas_cell_type"] = item.obs[label_column].astype("string")
+        if display_hierarchy is not None and len(item_tissues) == 1:
+            tissue = str(item_tissues[0])
+            for cell_type in item.obs[label_column].dropna().astype(str).unique():
+                key = f"{tissue}::{cell_type}" if len(pseudobulk_paths) > 1 else cell_type
+                group = _display_group(cell_type, tissue, display_hierarchy)
+                if group == "Other" and len(pseudobulk_paths) > 1:
+                    group = f"{tissue.title()} — Other"
+                display_group_map[key] = group
         if len(item_tissues) == 1 and len(pseudobulk_paths) > 1:
             tissue = str(item_tissues[0])
             item.obs["__atlas_cell_type"] = tissue + "::" + item.obs["__atlas_cell_type"].astype(str)
@@ -266,8 +297,10 @@ def analyze_expression_atlas(
         top_discarded_gene = None
         top_discarded_gene_counts = 0
         if discarded_counts:
-            discarded_positions = np.flatnonzero(discarded)
-            top_position = discarded_positions[np.argmax(gene_counts[discarded])]
+            excluded_positions = np.flatnonzero(~shared_mask)
+            top_position = excluded_positions[
+                np.argmax(gene_counts[~shared_mask])
+            ]
             top_discarded_gene = str(adata.var_names[top_position])
             top_discarded_gene_counts = int(gene_counts[top_position])
         intersection_rows.append({
@@ -423,6 +456,10 @@ def analyze_expression_atlas(
         if cell_type in parent_map
     }
     unmapped_l2_cell_types = sorted(set(expression.columns) - set(l1_parent_by_l2))
+    display_group_by_cell_type = {
+        cell_type: display_group_map[cell_type]
+        for cell_type in expression.columns if cell_type in display_group_map
+    }
 
     by_technology = {}
     technology_study_counts = {}
@@ -565,6 +602,9 @@ def analyze_expression_atlas(
         "n_gene_expression_umap_pcs": n_expression_umap_pcs,
         "l1_parent_by_l2": l1_parent_by_l2,
         "unmapped_l2_cell_types": unmapped_l2_cell_types,
+        "display_group_by_cell_type": display_group_by_cell_type,
+        "display_group_unmapped_cell_types": sorted(set(expression.columns) - set(display_group_by_cell_type)),
+        "display_group_source": "provided tissue-specific display hierarchy" if display_hierarchy is not None else None,
         "technology_contrast_cell_types": shared_types.tolist(),
         "technology_available": technology_available,
         "technology_contrast_reason": (

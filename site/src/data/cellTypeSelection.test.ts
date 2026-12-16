@@ -3,6 +3,7 @@ import {
   cellTypeSelectionKey,
   cellTypeSelectionLabel,
   cellTypeSelectionTissue,
+  fallbackCellType,
   findCellType,
 } from './cellTypeSelection'
 
@@ -20,6 +21,23 @@ it('keeps same-named cell types distinct by tissue and accepts blood aliases', (
 it('resolves unique legacy labels but declines ambiguous ones', () => {
   expect(findCellType(cells, 'Astro')).toBeUndefined()
   expect(findCellType(cells.slice(0, 1), 'Astro')?.id).toBe('pbmc-astro')
+})
+
+it('recognizes brain-prefixed legacy entries without a tissue field', () => {
+  const legacy = [{ id: 'blood-treg', label: 'Treg' }, { id: 'brain-astro', label: 'Astro' }]
+  expect(findCellType(legacy, 'brain::Astro')?.id).toBe('brain-astro')
+  expect(fallbackCellType(legacy, 'brain::Astro', 'blood-treg')).toBeUndefined()
+  expect(fallbackCellType([{ id: 'blood-pc', label: 'PC' }, { id: 'brain-pc', label: 'PC' }], 'PC', null)).toBeUndefined()
+})
+
+it('chooses the current or first available cell as a fallback but leaves ambiguous legacy labels alone', () => {
+  const fallbackCells = [
+    { id: 'pbmc-naive', label: 'Naive CD4 T cell', tissue: 'pbmc' },
+    { id: 'brain-astro', label: 'Astro', tissue: 'brain' },
+  ]
+  expect(fallbackCellType(fallbackCells, 'pbmc::CD56dim NK cell', 'brain::Astro')?.id).toBe('brain-astro')
+  expect(fallbackCellType(fallbackCells, 'pbmc::CD56dim NK cell', null)?.id).toBe('pbmc-naive')
+  expect(fallbackCellType(cells, 'Astro', null)).toBeUndefined()
 })
 
 it('shows a readable label for tissue-qualified selections', () => {

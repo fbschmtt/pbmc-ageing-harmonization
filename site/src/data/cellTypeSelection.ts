@@ -1,6 +1,8 @@
 export type TissueCellType = { id?: string; label?: string; cellType?: string; tissue?: string }
 
 const labelOf = (item: TissueCellType) => item.label ?? item.cellType ?? ''
+const tissueOf = (item: TissueCellType) =>
+  canonicalTissue(item.tissue ?? (item.id?.startsWith('brain-') ? 'brain' : 'blood'))
 
 export function canonicalTissue(tissue: string) {
   return tissue === 'blood' || tissue === 'pbmc' ? 'pbmc' : tissue
@@ -30,8 +32,25 @@ export function findCellType<T extends TissueCellType>(items: T[], selection: st
   if (separator > 0) {
     const tissue = canonicalTissue(selection.slice(0, separator))
     const label = selection.slice(separator + 2)
-    return items.find((item) => canonicalTissue(item.tissue ?? 'blood') === tissue && labelOf(item) === label)
+    return items.find((item) => tissueOf(item) === tissue && labelOf(item) === label)
   }
   const matchingLabels = items.filter((item) => labelOf(item) === selection)
   return matchingLabels.length === 1 ? matchingLabels[0] : undefined
+}
+
+export function fallbackCellType<T extends TissueCellType>(
+  items: T[],
+  preferredSelection: string | null,
+  currentSelection: string | null,
+) {
+  if (!preferredSelection || findCellType(items, preferredSelection)) return undefined
+  const label = cellTypeSelectionLabel(preferredSelection)
+  if (
+    !cellTypeSelectionTissue(preferredSelection) &&
+    new Set(
+      items.filter((item) => labelOf(item) === label).map(tissueOf),
+    ).size > 1
+  )
+    return undefined
+  return findCellType(items, currentSelection) ?? items[0]
 }

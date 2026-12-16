@@ -25,10 +25,10 @@ def feature_labels(var: pd.DataFrame, spec: dict) -> pd.Series:
 
 
 @lru_cache(maxsize=4)
-def read_ensembl_gtf(path: Path) -> dict[str, str]:
-    """Read Ensembl gene stable IDs and display symbols from a GTF file."""
+def read_ensembl_gene_records(path: Path) -> dict[str, str | None]:
+    """Read gene IDs, including records without a gene_name attribute."""
     opener = gzip.open if path.suffix == ".gz" else open
-    symbols: dict[str, str] = {}
+    symbols: dict[str, str | None] = {}
     with opener(path, "rt", encoding="utf-8") as handle:
         for line in handle:
             if line.startswith("#"):
@@ -39,7 +39,7 @@ def read_ensembl_gtf(path: Path) -> dict[str, str]:
             attributes = dict(re.findall(r'([A-Za-z0-9_]+) "([^"]*)"', fields[8]))
             gene_id = attributes.get("gene_id")
             gene_name = attributes.get("gene_name")
-            if not gene_id or not gene_name:
+            if not gene_id:
                 continue
             previous = symbols.setdefault(gene_id, gene_name)
             if previous != gene_name:
@@ -52,8 +52,18 @@ def read_ensembl_gtf(path: Path) -> dict[str, str]:
     return symbols
 
 
+@lru_cache(maxsize=4)
+def read_ensembl_gtf(path: Path) -> dict[str, str]:
+    """Read Ensembl gene stable IDs with their available display symbols."""
+    symbols = {gene_id: name for gene_id, name in read_ensembl_gene_records(path).items() if name}
+    if not symbols:
+        raise ValueError(f"No gene_id/gene_name records found in Ensembl GTF: {path}")
+    return symbols
+
+
 def audit_gene_annotation_pairs(
-    var: pd.DataFrame, spec: dict, reference: dict[str, str],
+    var: pd.DataFrame, spec: dict, reference: dict[str, str], *,
+    reference_ids: set[str] | None = None,
 ) -> list[dict[str, object]]:
     """Compare source ID/symbol pairs with their current Ensembl gene names."""
     ids = {column: var[column].astype("string") for column in var.columns
@@ -77,6 +87,17 @@ def audit_gene_annotation_pairs(
             audit = _compare_gene_symbols(id_source, symbol_source, gene_ids,
                                           source_symbols, reference)
             if audit is not None:
+                if reference_ids is not None:
+                    unmatched = audit["unmapped_all_ids"]
+                    unnamed = [value for value in unmatched if value.rsplit(".", 1)[0] in reference_ids]
+                    absent = [value for value in unmatched if value.rsplit(".", 1)[0] not in reference_ids]
+                    audit.update({
+                        "unnamed_reference_ids": len(unnamed),
+                        "absent_reference_ids": len(absent),
+                        "unnamed_reference_examples": unnamed[:10],
+                        "absent_reference_examples": absent[:10],
+                    })
+                del audit["unmapped_all_ids"]
                 audits.append(audit)
     return audits
 
@@ -129,4 +150,5 @@ def _compare_gene_symbols(
             for row in mismatch.head(10).itertuples(index=False)
         ],
         "unmapped_examples": unmapped["gene_id"].drop_duplicates().head(10).tolist(),
+        "unmapped_all_ids": unmapped["gene_id"].drop_duplicates().tolist(),
     }

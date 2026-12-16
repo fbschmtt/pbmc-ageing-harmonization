@@ -12,6 +12,7 @@ the selected type unless the row specifies a denominator.
 | Analysis | Age in years | Cells and metadata | Study-specific exclusions | Genes |
 |---|---|---|---|---|
 | [DE](../../src/pbmc_pipeline/differential_expression.py) | ≥20 for adult fits. Developmental comparison includes ages 0 to <20. Adult trajectories also require age <90 and supported bins. | ≥10 cells, valid site and sex, positive total counts and usable counts over the fitted genes. Complete cases for selected terms. | Subject prefix and positive diagnosis | Measured within study, intersected across studies in each combined fit. |
+| Brain Alzheimer contrast | >20 and <90, using the standard adult decade bins represented in the eligible samples. | Same core metadata and cell rules; complete cases for the age-bin and AD-status model. | Subject-prefix exclusions; studies with any reported Alzheimer status only. Within those studies, explicit positive status is AD and all other sample values are comparison. | Measured within study, intersected across included studies. |
 | [Reference expression](../../src/pbmc_pipeline/reference_expression.py) | 20 to <30 | ≥10 cells and positive counts. Site and sex may be missing. | Subject prefix only | Measured per study. |
 | [Age clocks](../../src/pbmc_pipeline/age_clock.py) | ≥20 | ≥10 cells and positive raw library size. Sex requirements depend on the method. | Subject prefix and positive diagnosis | Default feature selection uses the training studies in each fold. See [external scoring](age-clocks.md). |
 | [Gene profiles](../../scripts/profile_gene.py) | ≥20 for continuous age. Exploratory age bins admit eligible negative prenatal ages in `-10-0` and juvenile samples below 20. | DE metadata and cell rules, without tissue-specific optional covariates. | Subject prefix and positive diagnosis | Genes measured in every study included in the fit. |
@@ -20,7 +21,10 @@ the selected type unless the row specifies a denominator.
 The subject rule excludes `aida25` subjects starting with `LONZA`. An explicit
 positive (`yes`, `positive`, `true` or `1`) in any configured Fullard diagnosis
 field, or in Mathys23 `alzheimer_disease_status`, triggers the diagnosis
-exclusion. Missing, negative and unassessed entries alone do not.
+exclusion from standard DE and age-clock fits. Missing, negative and unassessed
+entries alone do not. The separate brain Alzheimer contrast uses all otherwise
+eligible samples from studies with reported Alzheimer status; explicit positives
+are cases and all other sample values are the comparison group.
 Harmonization retains these samples. [DE test mode](../development/testing.md#de-test-fixtures)
 bypasses the minimum-cell cutoff for DE and reference expression.
 
@@ -54,6 +58,7 @@ CD8 T cells. Combined tables include its coefficient.
 | Combined age DE | Use the core terms alone. The trajectory model replaces continuous age with bins. |
 | Combined covariate-focused DE | Add one target at a time (blood BMI, CMV or smoking, brain PMI in hours). Use complete cases without the 95% threshold. Estimability is checked across the combined design. A contributing study can lack one exposure level, so inspect study counts. Smoking accepts only `yes` and `no`, with `no` as reference. |
 | Juvenile versus adult | Share study-site intercepts and fit an age-group intercept and separate age slopes on either side of 20. Report both slopes and a direct Wald contrast for predicted age 25 versus 5 holding other terms fixed, with gene-wise adjustment per contrast. Rank-deficient designs are non-estimable. |
+| Brain Alzheimer contrast | Fit an AD-versus-comparison status coefficient with shared study-site intercepts and the observed standard adult age-bin categories as adjustment terms. Explicit positive Alzheimer status is AD; all other eligible sample values in studies with reported status are comparison. Studies with no reported Alzheimer status are excluded. The report shows AD log2 fold changes, a volcano plot labeled with top genes by significance and effect size, a top 25 gene table and a scatter against the combined linear-age coefficient fitted on healthy adults. |
 | Gene profiles | Use core adjustments for PyDESeq2 age and exploratory age bins. Study-specific slope and mixed models adjust for sex and depth. |
 | Abundance | Reuse the per-study optional terms in [separate fraction models](#per-type-abundance-in-de-reports). |
 

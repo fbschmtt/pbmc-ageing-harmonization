@@ -1,6 +1,35 @@
 import subprocess
 
+import anndata as ad
+import numpy as np
+import pandas as pd
+from scipy import sparse
+
 from pbmc_pipeline.qc import generate_qc_report
+from pbmc_pipeline.qc_expression import prepare_xist_sample_expression
+
+
+def test_xist_sample_expression_uses_pooled_counts_and_excludes_inconsistent_sex(tmp_path):
+    data = ad.AnnData(
+        X=sparse.csr_matrix([[2, 8], [0, 10], [4, 6], [1, 9], [0, 10]]),
+        obs=pd.DataFrame({"sample": ["001", "001", "NA", "bad", "bad"],
+                          "sex": ["female", "female", "male", "male", "female"],
+                          "total_counts": [10, 10, 10, 10, 10]},
+                         index=[f"c{i}" for i in range(5)]),
+        var=pd.DataFrame(index=["XIST", "GENE"]),
+    )
+    path = tmp_path / "input.h5ad"
+    data.write_h5ad(path)
+    result, reason = prepare_xist_sample_expression(path)
+    assert reason == ""
+    assert result["sample"].tolist() == ["001", "NA"]
+    assert result["n_cells"].tolist() == [2, 1]
+    assert np.allclose(result["xist_log2_cpm"], np.log2([100001, 400001]))
+    data = data[:, ["GENE"]].copy()
+    data.write_h5ad(path)
+    result, reason = prepare_xist_sample_expression(path)
+    assert result.empty
+    assert "absent" in reason
 
 
 def test_qc_runner_materializes_executes_and_exports_report(tmp_path, monkeypatch):

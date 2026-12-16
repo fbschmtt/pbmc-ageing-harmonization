@@ -48,7 +48,7 @@ For `--outdir <outdir>`, the normal outputs are:
 - `<outdir>/analysis/per_type/<cell-type-slug>/analysis/{analysis.h5ad,report.html,executed.ipynb}` (optional cell-type analysis and reports)
 - `<outdir>/analysis/per_type/<cell-type-slug>/analysis/site-assets.json` and `site-assets/*.png` (named, checksummed figures and fraction summaries consumed by the Tissue Ageing Explorer)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/diagnostics.json` (input, configuration, code, dependency and artifact fingerprints for prepared DE diagnostics; diagnostic tables coexist with the original fitted-model outputs)
-- `<outdir>/index.html` (links to harmonization QC, integration benchmark, combined cross-type analysis, and available per-type residual, DE, and age-clock reports)
+- `<outdir>/index.html` (contents navigation and grouped links to harmonization QC, single-cell integration benchmarks, combined cross-type analysis, and available per-type residual, DE, and age-clock reports)
 - `<outdir>/analysis/per_type/<cell-type-slug>/ageing_clock/` (optional clock models, metadata, and reports)
 - `<outdir>/analysis/per_type/age_clock_all_types_summary.json` (optional all-type clock run summary)
 - `<outdir>/analysis/per_type/brain_age_clock_all_types_summary.json` and `brain_age_clock_cross_type/` (optional brain clock summary and aggregate)
@@ -64,6 +64,7 @@ For `--outdir <outdir>`, the normal outputs are:
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/age_model_diagnostics.csv` (sample support and raw-count inputs for the shared age-model diagnostic figure)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/reference_expression{,_per_study}.csv` and `reference_expression_metadata.json` (reference-bin CPM summaries and their rules)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/developmental/age_support_samples.csv` (all samples retained by the shared juvenile/adult age-slope model; the per-type report filters this to juvenile samples for its age-support plot)
+- `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/combined/alzheimer_disease.csv` (brain-only AD-versus-comparison log2 fold changes and adjusted p-values; the fit record includes status-study and sample support)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/cell_type_result.json` (per-task fit record collected into the root manifest)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/{abundance_input.tsv,run_metadata.json,report.html,fraction_model_diagnostics.tsv}` (sample abundance input, fitted-model and shared covariate-selection metadata, and per-type report outputs)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/residual_wgcna/` (residual WGCNA module assignments, eigengenes, soft-threshold and sample-connectivity diagnostics, covariate associations, and hub genes)
@@ -86,6 +87,8 @@ For `--outdir <outdir>`, the normal outputs are:
 - `<outdir>/analysis/<tissue>/combined/trajectory/*_residual_{clusters,pc_scores}.csv` (per-cell-type sample cluster assignments and PCA scores)
 - `<outdir>/analysis/<tissue>/combined/trajectory/cross_cell_type_pearson_residuals.npz` and residual metadata/cluster CSVs (wide matrix, Leiden-primary assignments, K-means/HDBSCAN alternatives, marker contrasts, and cell-type feature composition for shared within-tissue samples)
 - `<outdir>/analysis/per_gene/<tissue>-<cell-type-slug>/<gene-slug>/` (focused gene-profile HTML and executed notebook, `report_render.log` for notebook-render diagnostics, model coefficient and residual tables, sample-level `gene_cook_diagnostics.csv`, mean–dispersion diagnostics, normalized sample counts, compressed VST matrix, and same-tissue age-bin trajectory/support tables when DE results are available)
+- `cross_cell_type_age_trajectories.csv` includes the source DE metadata's tissue and cell-type labels alongside each age-bin estimate and omnibus adjusted p-value; the report sorts those p-values and uses the frontend tissue/color hierarchy for its legend.
+- The gene profile's `within_bin_*` tables contain the categorical age-bin OLS model with a shared slope for age minus the bin midpoint, its sample residuals, midpoint predictions, and exploratory gene residual correlations. The model uses the same eligibility and normalization as the age-bin model and may be skipped if its design is not estimable.
 - `<outdir>/run_manifest.json` (requested, selected, and skipped studies;
   hashes of selected source inputs, metadata dependencies, and annotation models;
   selected studies are the complete requested set for explicit study lists;

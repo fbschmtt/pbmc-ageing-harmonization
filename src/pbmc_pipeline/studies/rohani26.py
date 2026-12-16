@@ -157,7 +157,7 @@ def prepare_cells(source, root):
         # ethnicity metadata; genetic PCA ancestry remains separate below.
         "ethnicity": {"source": "donor_ancestry_reported", "lower": True},
         "ethnicity_fine": {"source": "donor_ancestry_reported", "lower": True},
-        "technology": {"constant": "single-nucleus multiome (RNA modality)"},
+        "technology": {"constant": "10X Multiome"},
         "aligner": {"constant": "Cell Ranger 6.0.1"},
         "genome": {"constant": "GRCh38"},
         "demultiplexing": {"constant": "not_provided"},

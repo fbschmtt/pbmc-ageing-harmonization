@@ -5,14 +5,11 @@ export function OverviewPage({
   onNavigate,
   summary,
   brainSummary,
-  studies = [],
 }: {
   onNavigate: (page: Page) => void
   summary?: { studies: number; donors: number; cells: number } | null
   brainSummary?: { studies: number; donors: number; cells: number } | null
-  studies?: { id: string; tissue?: string | null; annotation?: string | null; technology?: string | null }[]
 }) {
-  const brainStudies = studies.filter((study) => study.tissue === 'brain')
   return (
     <>
       <section className="hero">
@@ -23,53 +20,41 @@ export function OverviewPage({
           age-related gene-expression patterns across tissues and PBMC composition across cohorts.
         </p>
         {summary && (
-          <dl className="atlas-summary" aria-label="PBMC single-cell analysis coverage">
-            <div>
-              <dt>PBMC studies</dt>
-              <dd>{summary.studies.toLocaleString()}</dd>
-            </div>
-            <div>
-              <dt>PBMC donors</dt>
-              <dd>{summary.donors.toLocaleString()}</dd>
-            </div>
-            <div>
-              <dt>PBMC cells</dt>
-              <dd>{summary.cells.toLocaleString()}</dd>
-            </div>
-          </dl>
+          <section className="overview-tissue-summary" aria-label="Peripheral blood coverage">
+            <h2>Peripheral blood datasets</h2>
+            <dl className="atlas-summary" aria-label="Peripheral blood single-cell analysis coverage">
+              <div>
+                <dt>Studies</dt>
+                <dd>{summary.studies.toLocaleString()}</dd>
+              </div>
+              <div>
+                <dt>Donors</dt>
+                <dd>{summary.donors.toLocaleString()}</dd>
+              </div>
+              <div>
+                <dt>Cells</dt>
+                <dd>{summary.cells.toLocaleString()}</dd>
+              </div>
+            </dl>
+          </section>
         )}
-        {brainStudies.length > 0 && (
-          <section className="overview-tissue-summary" aria-label="Brain study coverage">
+        {brainSummary && brainSummary.studies > 0 && (
+          <section className="overview-tissue-summary" aria-label="Prefrontal cortex coverage">
             <h2>Prefrontal cortex datasets</h2>
-            {brainSummary && (
-              <dl className="atlas-summary" aria-label="Prefrontal cortex single-cell analysis coverage">
-                <div>
-                  <dt>Brain studies</dt>
-                  <dd>{brainSummary.studies.toLocaleString()}</dd>
-                </div>
-                <div>
-                  <dt>Brain donors</dt>
-                  <dd>{brainSummary.donors.toLocaleString()}</dd>
-                </div>
-                <div>
-                  <dt>Brain cells</dt>
-                  <dd>{brainSummary.cells.toLocaleString()}</dd>
-                </div>
-              </dl>
-            )}
-            <ul>
-              {brainStudies.map((study) => (
-                <li key={study.id}>
-                  <strong>{study.id}</strong>
-                  {study.annotation ? ` · ${study.annotation}` : ''}
-                  {study.technology ? ` · ${study.technology}` : ''}
-                </li>
-              ))}
-            </ul>
-            <p>
-              Brain studies are analyzed with cortex cell-type annotations and are shown separately from
-              peripheral blood where the underlying cell populations differ.
-            </p>
+            <dl className="atlas-summary" aria-label="Prefrontal cortex single-cell analysis coverage">
+              <div>
+                <dt>Studies</dt>
+                <dd>{brainSummary.studies.toLocaleString()}</dd>
+              </div>
+              <div>
+                <dt>Donors</dt>
+                <dd>{brainSummary.donors.toLocaleString()}</dd>
+              </div>
+              <div>
+                <dt>Cells</dt>
+                <dd>{brainSummary.cells.toLocaleString()}</dd>
+              </div>
+            </dl>
           </section>
         )}
         <p className="hero-copy">

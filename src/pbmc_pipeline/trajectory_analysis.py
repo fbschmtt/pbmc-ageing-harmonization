@@ -1074,6 +1074,7 @@ def analyze_age_trajectories(
     expression_atlas_settings: ExpressionAtlasSettings | None = None,
     split_by: str = "harmonized_celltype",
     l2_parent_l1: Mapping[str, str] | None = None,
+    display_hierarchy: Mapping | None = None,
     tissue: str | None = None,
 ) -> dict:
     """Write shared-bin cross-type clusters, recurrence, and support summaries."""
@@ -1161,6 +1162,7 @@ def analyze_age_trajectories(
         expression_atlas = analyze_expression_atlas(
             pseudobulk_path, output_dir, expression_atlas_settings, split_by=split_by,
             l2_parent_l1=l2_parent_l1,
+            display_hierarchy=display_hierarchy,
         )
     else:
         expression_atlas = {

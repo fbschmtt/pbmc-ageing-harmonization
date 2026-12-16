@@ -19,24 +19,10 @@ import { SingleCellPage } from '../features/singleCell/SingleCellPage'
 import { TranscriptomicClockPage } from '../features/content/TranscriptomicClockPage'
 import { loadDifferential, preloadCombinedAgeModel } from '../data/differential'
 import { initialCell } from '../features/differential/differentialView'
-import { loadClockIndex } from '../data/clocks'
 
 export function App() {
   const [session, dispatch] = useReducer(atlasSessionReducer, initialAtlasSession)
   const [datasetTissue, setDatasetTissue] = useState('all')
-  const [clockTissue, setClockTissue] = useState('blood')
-  const [clockTissues, setClockTissues] = useState<string[]>([])
-  useEffect(() => {
-    let active = true
-    loadClockIndex().then((index) => {
-      if (active) {
-        const tissues: string[] = [...new Set(index.cellTypes.map((cell) => cell.tissue ?? 'blood'))].sort()
-        setClockTissues(tissues)
-        setClockTissue((current) => tissues.includes(current) ? current : tissues[0] ?? 'blood')
-      }
-    }).catch(() => {})
-    return () => { active = false }
-  }, [])
   useEffect(() => {
     let active = true
     loadDifferential()
@@ -166,14 +152,6 @@ export function App() {
                 />
               )
             }
-            if (item.id === 'clock') {
-              return <NavigationMenu key={item.id} label={item.label} pages={[]} page={page} navigate={navigate}
-                active={page === 'clock'} optionPage="clock" selectedOption={clockTissue}
-                onSelectOption={setClockTissue}
-                options={(clockTissues.length ? clockTissues : ['blood']).map((tissue) => ({
-                  id: tissue, label: tissue === 'brain' ? 'Brain' : 'Blood',
-                }))} />
-            }
             return (
               <button
                 key={item.id}
@@ -206,7 +184,6 @@ export function App() {
           onNavigate={navigate}
           summary={release?.context?.singleCellSummary}
           brainSummary={release?.context?.brainSingleCellSummary}
-          studies={release?.context?.studies ?? []}
         />
       )}
       {page === 'crossType' && (
@@ -333,7 +310,6 @@ export function App() {
       )}
       {page === 'clock' && (
         <TranscriptomicClockPage
-          tissue={clockTissue}
           preferredCellType={session.selectedCellType}
           onSelectCellType={(cellType) => dispatch({ type: 'selectCellType', cellType })}
         />

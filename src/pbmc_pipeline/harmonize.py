@@ -19,6 +19,7 @@ from .gene_annotations import (
     ENSEMBL_FEATURE_RE,
     audit_gene_annotation_pairs,
     feature_labels,
+    read_ensembl_gene_records,
     read_ensembl_gtf,
 )
 from .preparation import normalize_metadata_frame, read_prepared_cells
@@ -421,6 +422,7 @@ def _gene_annotation_audit(
     if not reference_path.is_file():
         return {"status": "reference_file_missing", "reference": reference_details, "pairs": []}
     reference = read_ensembl_gtf(reference_path)
+    reference_ids = set(read_ensembl_gene_records(reference_path))
     if configured_reference:
         id_column = "gene_id" if "gene_id" in var else None
         gene_ids = (var[id_column].astype("string") if id_column
@@ -428,6 +430,9 @@ def _gene_annotation_audit(
         unique_ids = gene_ids.dropna().drop_duplicates()
         mapped = unique_ids.map(lambda value: reference.get(str(value).rsplit(".", 1)[0]))
         unmapped = unique_ids[mapped.isna()]
+        present = unmapped.map(lambda value: str(value).rsplit(".", 1)[0] in reference_ids)
+        unnamed = unmapped[present]
+        absent = unmapped[~present]
         return {
             "status": "reference_mapping",
             "reference": reference_details,
@@ -437,10 +442,14 @@ def _gene_annotation_audit(
                 "mapped_gene_ids": int(mapped.notna().sum()),
                 "unmapped_gene_ids": int(unmapped.nunique()),
                 "unmapped_examples": unmapped.head(10).tolist(),
+                "unnamed_reference_ids": len(unnamed),
+                "absent_reference_ids": len(absent),
+                "unnamed_reference_examples": unnamed.head(10).tolist(),
+                "absent_reference_examples": absent.head(10).tolist(),
             },
             "pairs": [],
         }
-    pairs = audit_gene_annotation_pairs(var, spec, reference)
+    pairs = audit_gene_annotation_pairs(var, spec, reference, reference_ids=reference_ids)
     return {
         "status": "complete" if pairs else "no_comparable_source_pairs",
         "reference": reference_details,

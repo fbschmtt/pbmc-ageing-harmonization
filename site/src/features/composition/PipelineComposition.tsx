@@ -10,6 +10,7 @@ import {
   cellTypeSelectionKey,
   cellTypeSelectionLabel,
   cellTypeSelectionTissue,
+  fallbackCellType,
   findCellType,
 } from '../../data/cellTypeSelection'
 import './composition.css'
@@ -43,6 +44,11 @@ export function PipelineComposition({
       active = false
     }
   }, [])
+  useEffect(() => {
+    if (!data) return
+    const fallback = fallbackCellType(data.records, preferredCellType, selection)
+    if (fallback) onSelectCellType(cellTypeSelectionKey(fallback.tissue, fallback.cellType))
+  }, [data, preferredCellType, selection, onSelectCellType])
   if (!data)
     return (
       <section className="content-page">
@@ -67,14 +73,10 @@ export function PipelineComposition({
   const preferredTissue = cellTypeSelectionTissue(preferredCellType)
   const preferredLabel = cellTypeSelectionLabel(preferredCellType)
   const selectedDisplay = `${selectedTissue === 'brain' ? 'Brain' : 'PBMC'} · ${selectedCellType}`
-  const preferredDisplay = preferredTissue
-    ? `${preferredTissue === 'brain' ? 'Brain' : 'PBMC'} · ${preferredLabel}`
-    : preferredLabel
   const matchingTissues = new Set(
     data.records.filter((record) => record.cellType === preferredLabel).map((record) => record.tissue),
   )
-  const ambiguousLegacySelection =
-    preferredTissue === null && matchingTissues.size > 1
+  const ambiguousLegacySelection = preferredTissue === null && matchingTissues.size > 1
   const identities = [
     ...new Map(data.records.map((record) => [`${record.tissue}::${record.cellType}`, record])).values(),
   ]
@@ -105,17 +107,6 @@ export function PipelineComposition({
         <p role="status">
           The saved selection “{preferredLabel}” doesn’t specify a tissue. Showing {selectedDisplay}; choose a
           tissue and cell type from the menu.
-        </p>
-      )}
-      {preferredCellType && !hasPreferred && !ambiguousLegacySelection && (
-        <p role="status">
-          Fraction summaries are unavailable for {preferredDisplay}. Showing {selectedDisplay}.{' '}
-          <button
-            type="button"
-            onClick={() => onSelectCellType(cellTypeSelectionKey(selectedTissue, selectedCellType))}
-          >
-            Use {selectedDisplay} across views
-          </button>
         </p>
       )}
       <CellTypeSelector

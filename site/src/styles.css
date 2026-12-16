@@ -141,22 +141,6 @@ button {
 .overview-tissue-summary .atlas-summary dd {
   font-size: 19px;
 }
-.overview-tissue-summary ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 20px;
-  margin: 0 0 8px;
-  padding: 0;
-  list-style: none;
-  color: var(--atlas-muted);
-  font-size: 13px;
-}
-.overview-tissue-summary p {
-  margin: 0;
-  color: var(--atlas-muted);
-  font-size: 13px;
-  line-height: 1.5;
-}
 nav {
   display: flex;
   gap: 4px;

@@ -6,6 +6,76 @@ from dataclasses import dataclass, field
 from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import quote
+
+
+def _unique_heading_ids(document: str) -> str:
+    """Give rendered headings distinct targets without rewriting the rest of the HTML."""
+    class Locations(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.offsets = [0]
+            for line in document.splitlines(keepends=True):
+                self.offsets.append(self.offsets[-1] + len(line))
+            self.headings = []
+            self.other_ids = set()
+            self.current = None
+
+        def position(self):
+            line, column = self.getpos()
+            return self.offsets[line - 1] + column
+
+        def handle_starttag(self, tag, attrs):
+            attributes = dict(attrs)
+            if tag in {'h1', 'h2', 'h3', 'h4'}:
+                self.current = [self.position(), self.get_starttag_text(), attributes.get('id')]
+            elif attributes.get('id'):
+                self.other_ids.add(attributes['id'])
+
+        def handle_endtag(self, tag):
+            if self.current is not None and tag in {'h1', 'h2', 'h3', 'h4'}:
+                self.headings.append((*self.current, self.position()))
+                self.current = None
+
+    parser = Locations()
+    parser.feed(document)
+    reserved = parser.other_ids | {old for _, _, old, _ in parser.headings if old}
+    used = set(parser.other_ids)
+    edits = []
+    for number, (start, tag, old, end) in enumerate(parser.headings, 1):
+        anchor = old or f'report-heading-{number}'
+        if anchor in used or (not old and anchor in reserved):
+            base = anchor
+            suffix = 2
+            while anchor in used or anchor in reserved:
+                anchor = f'{base}--{suffix}'
+                suffix += 1
+        used.add(anchor)
+        href_target = quote(anchor, safe='-._~')
+        if anchor == old and href_target == anchor:
+            continue
+        if anchor == old:
+            new_tag = tag
+        elif old:
+            new_tag = re.sub(r'(?<![\w:-])id\s*=\s*(?:(["\']).*?\1|[^\s>]+)', f'id="{escape(anchor, quote=True)}"', tag, count=1)
+        else:
+            new_tag = tag[:-1] + f' id="{escape(anchor, quote=True)}">'
+        body = document[start + len(tag):end]
+        if old:
+            def update_anchor(match, target=href_target):
+                link = match.group()
+                if re.search(r'\bclass\s*=\s*(["\'])[^"\']*\banchor-link\b[^"\']*\1', link):
+                    return re.sub(r'\bhref\s*=\s*(["\'])#[^"\']*\1', f'href="#{escape(target, quote=True)}"', link, count=1)
+                return link
+            body = re.sub(r'<a\b[^>]*>', update_anchor, body, flags=re.IGNORECASE)
+        edits.append((start, end, new_tag + body))
+    pieces = []
+    position = 0
+    for start, end, replacement in edits:
+        pieces.extend((document[position:start], replacement))
+        position = end
+    pieces.append(document[position:])
+    return ''.join(pieces)
 
 
 class _HeadingParser(HTMLParser):
@@ -86,7 +156,8 @@ def _render_toc_items(headings: list[tuple[int, str, str]]) -> str:
         stack.append(node)
 
     def render(node: _TocNode) -> str:
-        link = f'<a href="#{escape(node.anchor, quote=True)}">{escape(node.title)}</a>'
+        target = quote(node.anchor, safe='-._~')
+        link = f'<a href="#{escape(target, quote=True)}">{escape(node.title)}</a>'
         nested = ""
         if node.children:
             nested = "<ul>" + "".join(render(child) for child in node.children) + "</ul>"
@@ -113,6 +184,7 @@ def populate_html_toc(
     document = html_path.read_text()
     if placeholder not in document:
         raise ValueError(f"Report TOC placeholder is missing from {html_path}")
+    document = _unique_heading_ids(document)
     parser = _HeadingParser(minimum_level=minimum_heading_level)
     parser.feed(document)
     if not parser.headings:

@@ -331,11 +331,19 @@ if expression_atlas_support.get("status") == "complete" and not expression_matri
             wrap=True,
         )
         plt.show()
-    display(Markdown("### AIFI L1 mean scaled expression"))
-    l1_parent_by_l2 = expression_atlas_support.get("l1_parent_by_l2", {})
+    display(Markdown("### Cell-type group mean scaled expression"))
+    display_groups = expression_atlas_support.get("display_group_by_cell_type")
+    if display_groups is None:
+        display_groups = expression_atlas_support.get("l1_parent_by_l2", {})
+        group_description = "Groups use the older recorded AIFI parent mapping."
+    else:
+        group_description = "Groups follow the tissue-specific frontend hierarchy."
+    display(Markdown(
+        group_description + " Values are the unweighted mean of scaled expression across member cell types."
+    ))
     l1_groups = {}
     for cell_type in expression_matrix.columns:
-        l1_parent = l1_parent_by_l2.get(str(cell_type))
+        l1_parent = display_groups.get(str(cell_type))
         if l1_parent:
             l1_groups.setdefault(str(l1_parent), []).append(str(cell_type))
     if l1_groups and not expression_gene_umap.empty:
@@ -370,7 +378,7 @@ if expression_atlas_support.get("status") == "complete" and not expression_matri
                 c=values.to_numpy(dtype=float), s=8, cmap="vlag",
                 vmin=-l1_limit, vmax=l1_limit, linewidths=0, alpha=0.8,
             )
-            axis.set_title(f"{l1_parent} ({len(l1_groups[l1_parent])} L2 types)")
+            axis.set_title(f"{l1_parent} ({len(l1_groups[l1_parent])} cell types)")
             axis.set_xlabel("Gene-expression UMAP 1")
             axis.set_ylabel("Gene-expression UMAP 2")
         for axis in axes[len(l1_values):]:
@@ -378,14 +386,14 @@ if expression_atlas_support.get("status") == "complete" and not expression_matri
         if scatter is not None:
             figure.colorbar(
                 scatter, ax=axes[:len(l1_values)],
-                label="Mean scaled expression across member L2 types",
+                label="Mean scaled expression across member cell types",
             )
         plt.show()
-    elif l1_parent_by_l2:
-        display(Markdown("_No gene-expression UMAP coordinates are available for L1 summaries._"))
+    elif display_groups:
+        display(Markdown("_No gene-expression UMAP coordinates are available for group summaries._"))
     else:
         display(Markdown(
-            "_No AIFI L2-to-L1 mapping was recorded with this atlas; L1 summaries are unavailable._"
+            "_No cell-type display groups were recorded with this atlas; group summaries are unavailable._"
         ))
     display(Markdown(
         "Download the [study-balanced expression matrix](expression_atlas_matrix.csv) and "

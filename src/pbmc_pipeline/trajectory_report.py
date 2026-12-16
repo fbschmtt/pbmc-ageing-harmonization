@@ -73,6 +73,7 @@ def generate_trajectory_report(
         expression_atlas_settings=expression_atlas_settings,
         split_by=split_by,
         l2_parent_l1=pipeline["cell_type_analysis"]["l2_parent_l1"],
+        display_hierarchy=json.loads((project_root / "config/frontend.json").read_text()),
         tissue=tissue,
     )
     scope = analysis_metadata.get("tissue_scope", tissue or "cross_tissue")

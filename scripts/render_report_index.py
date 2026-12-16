@@ -3,10 +3,15 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import datetime, timezone
+import sys
 from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from pbmc_pipeline.report_theme import render_report_header
+from pbmc_pipeline.report_toc import populate_html_toc
 
 
 class _TitleParser(HTMLParser):
@@ -254,10 +259,11 @@ def render_report_index(
         for tissue in sorted(tissue_groups, key=lambda value: (tissue_order.get(value, 2), value)):
             label = {"blood": "Blood", "brain": "Brain"}.get(tissue, tissue.replace("_", " ").title())
             sections.append(
-                f"<h4>{escape(label)}</h4><table><thead><tr><th>Study</th><th>QC reports</th>"
+                f'<h4 id="study-qc-{escape(tissue, quote=True)}">{escape(label)}</h4>'
+                "<table><thead><tr><th>Study</th><th>QC reports</th>"
                 "</tr></thead><tbody>" + "".join(tissue_groups[tissue]) + "</tbody></table>"
             )
-        study_qc_table = "<h3>Per-study harmonization QC</h3>" + "".join(sections)
+        study_qc_table = '<h3 id="per-study-qc">Per-study harmonization QC</h3>' + "".join(sections)
     if harmonization_links or study_qc_table:
         harmonization_content = (
             ("<ul>" + "".join(harmonization_links) + "</ul>" if harmonization_links else "")
@@ -266,34 +272,43 @@ def render_report_index(
     else:
         harmonization_content = "<p>No harmonization QC reports are published yet.</p>"
 
-    merged_analysis_links = []
+    integration_links = []
+    trajectory_links = []
+    clock_links = []
     if legacy_benchmark_report.is_file():
-        merged_analysis_links.append(link(legacy_benchmark_report, "Integration benchmark"))
+        integration_links.append(link(legacy_benchmark_report, "Single-cell integration benchmark"))
     for benchmark_report in benchmark_reports:
         tissue = benchmark_report.parent.name
-        label = f"{tissue.replace('_', ' ').title()} integration benchmark"
-        merged_analysis_links.append(link(benchmark_report, label))
+        label = f"{tissue.replace('_', ' ').title()} single-cell integration benchmark"
+        integration_links.append(link(benchmark_report, label))
     if trajectory_report_is_current and trajectory_report.is_file():
-        merged_analysis_links.append(
+        trajectory_links.append(
             link(trajectory_report, "Global cross-tissue DE & trajectory analysis")
         )
     for tissue, report in tissue_trajectory_reports:
         if report.is_file():
-            merged_analysis_links.append(
+            trajectory_links.append(
                 link(report, f"{tissue.title()} within-tissue DE & trajectory analysis")
             )
     if cross_type_clock_report.is_file():
-        merged_analysis_links.append(
+        clock_links.append(
             link(cross_type_clock_report, "Cross-cell-type transcriptomic clocks")
         )
     if brain_clock_report.is_file():
-        merged_analysis_links.append(
+        clock_links.append(
             link(brain_clock_report, "Brain cross-cell-type transcriptomic clocks")
         )
-    if merged_analysis_links:
-        merged_analysis_content = "<ul>" + "".join(
-            f"<li>{item}</li>" for item in merged_analysis_links
-        ) + "</ul>"
+    if integration_links or trajectory_links or clock_links:
+        groups = [
+            ("single-cell-integration", "Single-cell integration", integration_links),
+            ("de-and-trajectories", "DE and trajectories", trajectory_links),
+            ("cross-cell-type-clocks", "Cross-cell-type clocks", clock_links),
+        ]
+        merged_analysis_content = "".join(
+            f'<h3 id="{anchor}">{heading}</h3><ul>'
+            + "".join(f"<li>{item}</li>" for item in links) + "</ul>"
+            for anchor, heading, links in groups if links
+        )
     else:
         merged_analysis_content = "<p>No merged-analysis reports are published yet.</p>"
 
@@ -343,7 +358,8 @@ def render_report_index(
                 tissue, tissue.replace("_", " ").title()
             )
             sections.append(
-                f"<h3>{escape(label)}</h3><table><thead><tr><th>Cell type</th><th>Single-cell</th>"
+                f'<h3 id="cell-types-{escape(tissue, quote=True)}">{escape(label)}</h3>'
+                "<table><thead><tr><th>Cell type</th><th>Single-cell</th>"
                 "<th>DE &amp; abundance</th><th>Age clock</th><th>Output folder</th>"
                 "</tr></thead><tbody>"
                 + "".join(tissue_rows[tissue])
@@ -365,9 +381,10 @@ def render_report_index(
             "for the failed stage of each type and the Nextflow log for error details.</p>"
         )
 
-    generated_at = datetime.now(timezone.utc)
-    generated_iso = escape(generated_at.isoformat(timespec="seconds"), quote=True)
-    generated_label = escape(generated_at.strftime("%Y-%m-%d %H:%M:%S UTC"))
+    header = render_report_header(
+        title="Human tissue ageing analysis reports", eyebrow="Ageing harmonization",
+        subtitle="Reports published under this output directory.", metrics=[],
+    )
     html = """<!doctype html>
 <html lang="en">
 <head>
@@ -376,7 +393,7 @@ def render_report_index(
   <title>Human tissue ageing analysis reports</title>
   <style>
     :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; }
-    body { max-width: 960px; margin: 3rem auto; padding: 0 1.25rem; color: #183044; }
+    body { color: #183044; }
     h1, h2 { color: #075b78; }
     section { margin: 2rem 0; }
     table { width: 100%; border-collapse: collapse; }
@@ -385,39 +402,38 @@ def render_report_index(
     .shard-reports a { display: inline-block; margin: .15rem .35rem .15rem 0; }
     a { color: #075baf; }
     code { color: #475569; }
-    .generated-at { color: #64748b; font-size: .9rem; }
   </style>
 </head>
-<body>
-  <h1>Human tissue ageing analysis reports</h1>
+<body class="jp-Notebook">
+<main>
+  __REPORT_HEADER__
   <p>Links are relative to this file and point to reports published under this output directory.</p>
-  <p class="generated-at"><time datetime="__GENERATED_ISO__">Generated __GENERATED_LABEL__</time></p>
   <section>
-    <h2>Harmonization and merge</h2>
+    <h2 id="harmonization-and-merge">Harmonization and merge</h2>
     __HARMONIZATION_REPORTS__
   </section>
   <section>
-    <h2>Merged analysis</h2>
+    <h2 id="merged-analysis">Merged analysis</h2>
     __MERGED_ANALYSIS_REPORTS__
   </section>
   <section>
-    <h2>Per-cell-type analysis</h2>
+    <h2 id="per-cell-type-analysis">Per-cell-type analysis</h2>
     __CELL_TYPE_REPORTS__
   </section>
+</main>
 </body>
 </html>
-""".replace("__HARMONIZATION_REPORTS__", harmonization_content).replace(
+""".replace("__REPORT_HEADER__", header).replace(
+        "__HARMONIZATION_REPORTS__", harmonization_content
+    ).replace(
         "__MERGED_ANALYSIS_REPORTS__", merged_analysis_content
     ).replace(
         "__CELL_TYPE_REPORTS__", per_type_content
-    ).replace(
-        "__GENERATED_ISO__", generated_iso
-    ).replace(
-        "__GENERATED_LABEL__", generated_label
     )
     index_path = outdir / "index.html"
     outdir.mkdir(parents=True, exist_ok=True)
     index_path.write_text(html, encoding="utf-8")
+    populate_html_toc(index_path)
     return index_path
 
 

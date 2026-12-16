@@ -15,7 +15,8 @@ CONTEXTS = {
                    "requirements.dev.lock", "aifi_models/README"],
     "r": ["docker/r-conversion.Dockerfile", "scripts/convert_rds.R"],
     "site": [".dockerignore", "docker/site.Dockerfile", "config/studies.json", "config/frontend.json",
-             "scripts/render_report_index.py", "site"],
+             "scripts/render_report_index.py", "src/pbmc_pipeline/report_theme.py",
+             "src/pbmc_pipeline/report_toc.py", "site"],
 }
 SITE_EXCLUDED = (
     "site/node_modules/", "site/.npm-cache/", "site/.playwright-browsers/",

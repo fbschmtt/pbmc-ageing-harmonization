@@ -19,9 +19,11 @@ def prepare_cells(source, root):
         "ethnicity": {"source": "Race", "lower": True},
         "ethnicity_fine": {"source": "Ethnicity", "lower": True},
         # Reported study-level assay; the supplied H5AD contains the RNA modality.
-        "technology": {"constant": "Single-nucleus Multiome (RNA + ATAC)"},
+        "technology": {"constant": "10X Multiome"},
         "aligner": {"constant": "Cell Ranger ARC 2.0.2"},
-        "genome": {"constant": "not_provided"},
+        # The supplied expression matrix uses this RNA reference; the paper
+        # reports vhg38 for chromatin accessibility.
+        "genome": {"constant": "vGRCh38-2024-A"},
         "demultiplexing": {"constant": "not_provided"},
         "frozen": {"constant": "not_provided"},
         # inferred: ARC 2.0 default mode counts intronic alignments.
