@@ -12,9 +12,8 @@ Install Docker, Make, Python 3, and Nextflow 25.04 or newer on the host. Make
 builds the locked analysis images when they are needed. Analysis libraries,
 RDS conversion, and report execution run in Docker.
 
-A local scientific Python environment is only needed for development; see
-[development setup](development/README.md). A local Node installation is
-optional because the site also has Docker-backed Make targets.
+A local Node installation is optional because the site also has Docker-backed
+Make targets.
 
 ## 2. Acquire inputs for your studies
 
@@ -124,7 +123,7 @@ make site-export
 make serve-frontend
 ```
 
-Open `http://localhost:8000/`. Exporting builds and validates a static release
-from the current analysis outputs and replaces `site/public/data`. It does not
-rerun analysis. The [site guide](site/README.md) covers alternate inputs,
-static builds, and publication.
+Open `http://localhost:8000/`. Exporting prepares and validates a static data
+release from the current analysis outputs and replaces `site/public/data`. It
+does not rerun analysis or build the frontend. The [site guide](site/README.md)
+covers alternate inputs, static builds, and publication.

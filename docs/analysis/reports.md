@@ -87,11 +87,10 @@ is exceeded.
 Merged artifacts use `harmonized_celltype` for grouping and splitting across
 tissues. Model-specific predictions, including AIFI L1 and L3, remain available
 as separate observation columns. Run `make run-integration-benchmark` after the
-core workflow to create diagnostic H5ADs for the tissues represented by
-`STUDIES` when their merges and reference models are available, with UMAPs and
-CellTypist labels.
-majority-voted on each method's graph. Per-method checkpoint files retain the
-graphs in Nextflow's work cache for sparse edge-overlap calculations; the final
+core workflow to create diagnostic H5ADs for tissues represented by `STUDIES`
+when their merges and reference models are available. Each includes method
+UMAPs and CellTypist labels majority-voted on that method's graph. Per-method
+checkpoint files retain the graphs in Nextflow's work cache for sparse edge-overlap calculations; the final
 H5AD omits the graphs and PCA matrices. Scanorama is temporarily disabled in the active
 benchmark configuration because its correction step can require large dense
 temporary arrays. By default, the benchmark processes the

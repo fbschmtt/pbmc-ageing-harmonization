@@ -2,165 +2,225 @@
 
 [Documentation](../README.md)
 
-Start with [templates/study_adapter.py](../../templates/study_adapter.py) and
-[templates/study_config.json](../../templates/study_config.json). Copy the adapter to
-`src/pbmc_pipeline/studies/<study_id>.py`, replace its rules with the source's
-cell and sample metadata, then add the configuration object under `studies` in
-`config/studies.json`. Add every expression object and supplementary metadata
-file to `config/input_sources.json` and `docs/inputs/files.md`; paths must be relative
-to the repository root. Both registry documents must satisfy their tracked JSON
-Schemas as well as the pipeline's cross-reference checks. Declare supplementary files in
-`preparation.dependencies` so Nextflow stages them and configuration changes are
-tracked in task identity.
+## Adapter philosophy
 
-Each study requires a `publication_doi`. When available, also provide
-`publication_title` with the paper's full title and `publication_citation` with
-its formal reference (authors, journal or preprint server, year, and available
-volume, issue, and page details). These optional fields appear with the DOI in
-the site's study cards; they credit the source authors and help readers identify
-the underlying study. Keep the DOI as the canonical identifier even when title
-or citation metadata is unavailable.
+A study adapter is the boundary between one study's source metadata and the
+pipeline's shared cell-metadata contract. Source studies use different column
+names, identifiers, supplementary tables, and selection rules. The adapter
+translates those study-specific details into canonical fields while keeping
+cell identity intact and making any deliberate cell selection explicit.
 
-Each study declares a `tissue` identifier (currently `blood` or `brain`), which
-preparation copies into canonical cell metadata and pseudobulks. Register the
-tissue in `config/pipeline.json` with its annotation reference, canonical label,
-pseudobulk grouping, abundance-parent mapping, and merge artifact prefix. Shared
-workflow stages dispatch configured tissues through the same processes; their
-pseudobulk and optional single-cell merges remain separate. Per-cell-type
-outputs retain tissue identity in their slug and in the shared site export.
+Adapters should map reported values from source fields where possible. If a
+value must be inferred or transformed, explain the assumption in the study
+configuration's `provenance` and mark the corresponding adapter code with an
+adjacent `# inferred:` comment. Do not make inferred metadata look like a
+reported source value.
 
-## Standalone 10x Matrix Market inputs
+The adapter does not read or combine a list of study files. The shared source
+reader reads one expression input at a time; the workflow calls the selected
+study adapter for that input. If a study has shards, it uses the same adapter
+once for each shard. An adapter may read supplementary files declared in the
+study configuration, but those files enrich or interpret the current input;
+they do not define a separate per-file mapping interface.
 
-For standalone 10x Matrix Market inputs, set `input_format` to `10x_mtx` and
-declare the matrix, barcode, feature, and cell-metadata paths under
-`input_files`. Set `metadata_barcode_column` to the metadata column that matches
-the barcode file. The reader aligns metadata to matrix barcode order and keeps
-cell and feature identifiers as literal strings. If feature IDs need a
-versioned gene-symbol lookup, declare `feature_annotation` there and include
-the annotation file in `preparation.dependencies` and `config/input_sources.json`.
-The configured `input` remains the matrix path; a generated H5AD `test_input`
-continues through the ordinary H5AD reader.
+## Where the adapter fits
 
-## Multi-file studies
+```mermaid
+flowchart LR
+    S[studies.json: input or shards, reader and adapter settings] --> N[Nextflow: one preparation per input or shard]
+    N --> R[Shared source reader: cell metadata from the expression input]
+    R --> E[Optional adapter enrichment from supplementary metadata]
+    E --> A[Study adapter: source fields to canonical metadata]
+    A --> V[Shared validation: IDs, schema, sample and batch rules]
+    V --> P[Prepared metadata and source-observation audit sidecar]
+    P --> H[Harmonization: counts, features and configured annotation]
+    H --> D[Tissue pseudobulks and downstream analyses]
+```
 
-A study can declare `shards`, an ordered list of objects with stable, unique
-`id`, `input` and `test_input` values. The first shard must match the study's
-legacy `input` and `test_input` fields. Existing single-file studies keep their
-published paths; multi-file outputs use `<study>__<shard>` names. All shards
-retain one logical study ID and publication.
+`prepare_study` in [`preparation.py`](../../src/pbmc_pipeline/preparation.py)
+dispatches the named adapter, supplies the source observation table and project
+root, then validates and writes its result. The shared reader in
+[`source.py`](../../src/pbmc_pipeline/source.py) handles supported source
+formats. The adapter handles study-specific metadata interpretation and joins.
 
-Preparation runs independently per shard. Before annotation, the workflow
-checks canonical sample and cell IDs across the study's prepared shards. A
-sample or cell ID present in multiple shards is a fatal error, reported with
-its conflicting shard IDs. Under the current one-to-one sample/subject policy,
-the validator also rejects a subject represented by distinct samples in
-different shards. A future donor-aware repeated-measures design must revise this
-guard. These checks are study-scoped and do not establish cross-study donor
-independence.
+The required adapter function is:
 
-The validator also compares post-repair gene universes using feature metadata,
-without loading the expression matrices. Different gene sets are rejected so
-study-level gene availability cannot incorrectly imply that a gene was measured
-in every shard. The dispatcher runs a study's harmonization and pseudobulking
-shards sequentially in one task. Nextflow can still schedule different studies
-in parallel, avoiding simultaneous large shards without imposing a global
-process limit. QC reports are rendered sequentially per study and retained per
-shard. Per-shard artifacts and reports are inventoried under their shared study
-in `run_manifest.json` and the report index. Independent QC failures remain
-isolated, while invalid shards and core processing failures remain fatal.
-The Nehar-Belaid tar reader also writes each 10x matrix triplet to temporary
-H5AD before concatenating on disk, avoiding simultaneous in-memory copies of
-all triplets. It intersects feature IDs across every complete library before
-concatenation; it does not treat an annotation-missing feature as a zero count.
-The source log records the distribution of unique feature counts and the
-aggregate raw counts removed by the intersection, both as a total and fraction.
-In the production archive inventory checked on 2026-12-05, 63 of
-95 libraries had 32,738 feature IDs and 32 had 33,538; all 32 differed from the
-first library. The local two-library development tar contains only the larger
-feature universe, so the source unit test carries a synthetic mixed-universe tar
-to exercise this behavior. The archive remains one configured input, so the
-final intersected study matrix is materialized in memory during harmonization.
+```python
+def prepare_cells(source, root):
+    ...
+```
 
-Sample and subject are separate units. Pseudobulk rows are keyed by
-`study × sample × harmonized_celltype`; current configuration requires a
-one-to-one mapping between sample and subject. Ingestion must select at most
-one sample per donor; shard validation and pseudobulk both check that output and
-fail if a donor has multiple sample IDs or a sample maps to multiple donors. Terekhova23 keeps the
-earliest available visit and its tube. If a new study has repeated samples per
-donor, add an explicit donor-aware DE design before relaxing this guard. These
-checks do not establish cross-study donor independence.
+`source` is a pandas DataFrame of cell metadata for one expression input,
+indexed by the source cell IDs. `root` is the project root, used to open
+declared supplementary files. Return a DataFrame indexed by those cell IDs,
+with one canonical metadata row for every retained cell. Most adapters call
+`canonical(source, study_id, rules)` from
+[`studies/common.py`](../../src/pbmc_pipeline/studies/common.py) for direct
+field mappings and simple transformations; custom pandas logic is appropriate
+for more involved mappings.
 
-AIDA25 is a source-specific identity exception: its `DCP_ID` values can repeat
-across countries. Its adapter therefore adds country to both the sample and
-subject IDs while preserving the `LONZA` prefix used by the DE exclusion rule.
-Do not namespace donor IDs for other studies without source evidence that their
-IDs collide.
+An adapter can optionally define:
 
-`make test-data STUDIES=<study>` generates one fixture per configured shard.
-`make validate-test STUDIES=<study>` and `make validate-full STUDIES=<study>`
-prepare and validate every shard, including the cross-shard identity and gene
-checks, before validating each input without training or applying a model.
-For a trainable reference study, sampling retains every observed training label
-when the fixture size permits. The three supplied Fullard development subsets
-have no shared donor or cell IDs, but this does not establish disjointness of
-the full published inputs; the workflow validates the actual input metadata.
+```python
+def enrich_source_obs(source, root):
+    ...
+```
 
-An adapter receives the expression object's `.obs` table and must return the
-canonical metadata fields, with exactly one row for each retained cell. Use
-`safe_left_join` for sample-level supplements: it rejects ambiguous joins and
-preserves the expression-cell order. The usual route is to retain every input
-cell. When an object deliberately mixes cohorts, filter it explicitly in the
-adapter, explain the condition in `provenance.selection`, and set
-`preparation.allow_cell_subset` to `true`. The preparation and harmonization
-steps then verify that retained IDs are a strict subset of the source IDs and
-drop the excluded cells from the count matrix before annotation. This prevents
-metadata-only filtering from leaking excluded cells into downstream outputs.
+This hook runs before `prepare_cells`. Use it when supplementary metadata must
+be joined to source observations before canonical fields can be derived, or
+when a source-backed selection needs to happen first. The shared
+`safe_left_join` helper rejects ambiguous joins and preserves cell order and
+cardinality. Enrichment must preserve source cell IDs and order, except for a
+declared strict subset. `prepare_cells` must return unique matching IDs; shared
+validation restores their source order. A strict subset is allowed only when
+`preparation.allow_cell_subset` is enabled.
 
-Choose `counts_source` as `X`, `raw`, or `layer:<layer_name>` after checking
-which matrix contains unnormalized integer counts. The harmonized output always
-stores only those selected counts in `.X`; source `.raw` and every source layer
-are removed. For CellTypist studies, harmonization writes counts to the output
-H5AD before normalizing `.X` in memory. After annotation, it updates metadata
-and embeddings in place while preserving the saved count matrix, then writes
-the run report.
+## Who owns what?
 
-When an H5AD uses Ensembl IDs as `.var_names` but carries gene symbols in a
-feature metadata column, configure `features.source_column` to that symbol
-column (usually `feature_name`). The harmonizer repairs `.var_names` from this
-column and sums duplicate symbols according to `duplicate_policy`. Named genes
-use the configured source column; only missing or blank names fall back to the
-original `.var_names` identifiers; unresolved identifiers cause harmonization
-to fail rather than creating a shared placeholder gene. Fachrul26 and Perez22
-follow this pattern. Harmonization reports record the source column, symbol-like
-feature count, identifier-like feature count, missing names, and duplicate-name
-counts so source annotation quality is visible rather than implicit.
+| Location | Responsibility |
+|---|---|
+| [`config/studies.json`](../../config/studies.json) | Per-study inputs or shards, count source, feature-name policy, adapter and its dependencies, annotation choice, tissue, and provenance. |
+| [`config/input_sources.json`](../../config/input_sources.json) | Inventory of expression and supplementary files, including acquisition and integrity metadata. Every study input and declared preparation dependency must be represented here. |
+| [`config/pipeline.json`](../../config/pipeline.json) | Shared processing settings and tissue-level annotation references, canonical predictions, pseudobulk grouping, abundance-parent mapping, and merge prefixes. |
+| [`config/harmonized_obs_schema.json`](../../config/harmonized_obs_schema.json) | Required canonical metadata fields and their types. |
+| `src/pbmc_pipeline/studies/<study_id>.py` | Source-specific metadata joins, mappings, transformations, and explicitly permitted cell selection. |
+| Shared preparation and source code | Input reading, adapter dispatch, identity/schema checks, standard missing values, sample-nested batch normalization, and prepared metadata outputs. |
 
-Nehar-Belaid Treg per-study results contain both `C2ORF15` and `C2orf15` in the
-sex model. These spellings are kept distinct: feature aggregation matches exact
-symbol text, and the site exporter now matches exact capitalization when
-counting study support. `C2orf15` is the [HGNC-approved symbol](https://www.ncbi.nlm.nih.gov/gene/150590).
-The current handling prevents an export collision but does not combine the
-features. If canonicalization is added later, resolve symbols through stable
-gene IDs before aggregating counts; do not change capitalization globally.
+The adapter does not choose the expression matrix used as counts or train and
+apply the cell-type annotation model. `counts_source` and feature repair are
+study configuration; tissue annotation references and downstream grouping are
+shared pipeline configuration. See the [architecture reference](../reference/architecture.md)
+for the broader component boundaries.
 
-Configuration loading also checks adapter module existence, count-source and
-feature-repair policies, conversion declarations, and that every study input
-and preparation dependency is represented in `config/input_sources.json`.
+## Add a study in order
 
-Set `technology` to the most specific reported assay information. For example,
-use `10X3'v3` rather than `10X3'` when the reagent-kit revision is available;
-use the assay-family value only when no more specific source information is
-reported. Record the source field in `provenance`, and use the lowest-level
-run, pool, library, or processing-group identifier that assigns one value per
-sample and groups multiple samples where possible. Record
-every inferred metadata value in `provenance` with its rationale; do not make
-it look like a reported source field.
+1. **Establish source evidence.** Review the paper, accession, source metadata,
+   and supplements. Identify the cell, sample, and subject keys; decide how
+   repeated specimens are handled under the current sample policy; locate the
+   raw integer counts and best available feature identifiers; record the
+   source fields for technology and other canonical metadata.
+2. **Choose the input and count representation.** Set `input` and `test_input`
+   (or `shards`; see below), choose `counts_source` as `X`, `raw`, or
+   `layer:<name>`, and configure feature-name mapping and duplicate handling
+   when needed. For RDS sources, also declare the required conversion inputs
+   and assay in the study configuration.
+3. **Implement the adapter.** Add
+   `src/pbmc_pipeline/studies/<study_id>.py` with `prepare_cells`. Use
+   `canonical(...)` for straightforward mappings and `safe_left_join(...)` for
+   sample-level supplements. Add `enrich_source_obs(...)` only when the join or
+   selection must happen before canonical mapping.
+4. **Configure the study.** Add its object to `config/studies.json`, including
+   a `preparation.adapter` name and every supplementary path in
+   `preparation.dependencies`. Register all expression and supplementary
+   files in `config/input_sources.json`. Keep paths relative to the repository
+   root.
+5. **Configure tissue annotation and provenance.** Assign the study's tissue
+   and annotation reference. If adding a new tissue, register its annotation
+   reference, canonical label, grouping, abundance-parent mapping, and merge
+   prefix in `config/pipeline.json`. Add the required publication DOI and
+   document source-backed mappings and inferences in `provenance`.
+6. **Update the input catalog.** Add the study's paths, sources, expected
+   sizes/checksums when known, supplementary files, and annotation model
+   requirements to [`docs/inputs/files.md`](../inputs/files.md).
+7. **Validate and inspect.** Run the checks below and review the prepared
+   metadata and reports before including the study in a production selection.
 
-Before enabling the study in an all-study run, verify that the adapter's cell
-selection, sample-level joins, count source, technology/provenance fields, and
-input download declarations match the publication and supplements. Generate a
-test fixture with
-`make test-data`, then run `make run-test STUDIES=<study_id>` and inspect its
-prepared-table report, harmonized H5AD, and QC report. Confirm that the output
-has integer counts in `.X`, `raw is None`, and no layers before adding it to an
-all-study run.
+Both configuration registries must satisfy their tracked JSON Schemas and the
+pipeline's cross-reference checks. Configuration loading also checks that the
+adapter module exists and that every study input and preparation dependency is
+listed in `config/input_sources.json`.
+
+## Special input shapes
+
+### Multiple expression files
+
+A study can declare an ordered `shards` list. Each entry has a stable, unique
+`id`, `input`, and `test_input`; the first entry must match the study's
+top-level `input` and `test_input`. The same adapter is called separately for
+each shard. Outputs use `<study>__<shard>` artifact IDs while retaining one
+logical study ID and publication. Existing single-file studies keep their
+current output names.
+
+Before annotation, the workflow rejects overlapping sample or cell IDs across
+a study's shards and checks that their post-repair gene universes match. Shards
+are processed sequentially within a study; different studies can run in
+parallel. This check is study-scoped and does not establish donor independence
+across different studies.
+
+### Standalone 10x Matrix Market inputs
+
+Set `input_format` to `10x_mtx` and declare the matrix, barcode, feature, and
+cell-metadata paths under `input_files`. Set
+`metadata_barcode_column` to the metadata column matching the barcode file.
+The shared reader aligns metadata to matrix barcode order and preserves cell
+and feature identifiers as strings. If stable feature IDs need a versioned
+gene-symbol lookup, declare `feature_annotation` and list its file under both
+`preparation.dependencies` and `config/input_sources.json`. The configured
+`input` points to the matrix; a generated H5AD `test_input` uses the ordinary
+H5AD reader. Other supported source formats are handled by the shared reader,
+not by a new adapter interface.
+
+## Identity and metadata rules
+
+- **One metadata row per cell.** The returned DataFrame must have unique cell
+  IDs and cover every expression cell unless a strict subset is explicitly
+  configured. The prepared table is revalidated before it is attached to the
+  count matrix.
+- **Keep identifiers literal.** Treat cell, sample, and subject IDs as opaque
+  strings. Do not normalize spellings or allow serialization to reinterpret
+  values such as leading-zero IDs or `NA`.
+- **Keep sample and subject distinct.** A sample is a biological specimen; a
+  subject is the biological individual. The current pipeline requires one
+  sample per subject. Ingestion must select at most one sample per donor, and
+  shard validation and pseudobulk both enforce this mapping. Repeated-measures
+  analysis needs an explicit donor-aware design before this rule changes.
+- **Make filtering explicit.** If the source contains a cohort that should be
+  excluded, filter it in the adapter, describe the condition in
+  `provenance.selection`, and set `preparation.allow_cell_subset` to `true`.
+  The shared validation then ensures the retained IDs are a strict subset of
+  the expression IDs.
+- **Use joins that preserve identity.** Prefer `safe_left_join` for
+  sample-level supplements; it rejects duplicate join keys and verifies the
+  cell order and row count are unchanged.
+- **Separate facts from assumptions.** Use source fields for reported values.
+  Mark inferred metadata with an adjacent `# inferred:` comment and record the
+  same rationale in `provenance`.
+- **Choose source metadata carefully.** Set `technology` to the most specific
+  reported assay/chemistry value, and use the lowest-level run, pool, library,
+  or processing-group identifier that assigns one value per sample and groups
+  multiple samples where possible. The shared preparation step replaces
+  missing, ambiguous, study-wide, or unshared batch values with
+  sample-specific fallbacks.
+
+The selected unnormalized integer count matrix is written as `.X` in the
+harmonized H5AD; source `.raw` and layers are not retained. If the source uses
+Ensembl IDs as `.var_names` but provides symbols in feature metadata, configure
+`features.source_column`. Duplicate symbols follow the configured
+`duplicate_policy`. Missing symbols may fall back to original IDs, but
+unresolved identifiers must not collapse into one placeholder. See the
+[harmonized expression contract](../reference/outputs.md#harmonized-expression-contract)
+and [metadata reference](../reference/metadata.md) for details.
+
+## Validation checklist
+
+Generate a fixture only if the study's fixture is missing, then validate the
+input and run the focused test workflow:
+
+```bash
+make test-data STUDIES=<study_id>
+make validate-test STUDIES=<study_id>
+make validate-full STUDIES=<study_id>
+make run-test STUDIES=<study_id>
+```
+
+For `shards`, fixture generation and both validation targets cover every
+configured shard. `validate-test` and `validate-full` check preparation and
+input structure without training or applying the annotation model. Before
+production use, inspect the prepared table and its
+`<study-or-shard>.prepare.json` report, harmonized H5AD, and QC report. Confirm
+that `.X` contains integer counts, `.raw` is `None`, and `.layers` is empty.
+The report includes the adapter's selected cell count, source-observation
+columns, and batch fallback summary. Keep study-specific source evidence and
+large input inventories in the [input catalog](../inputs/files.md) and
+[metadata reference](../reference/metadata.md), rather than duplicating them
+here.
