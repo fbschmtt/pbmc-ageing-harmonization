@@ -18,9 +18,10 @@ Make targets.
 ## 2. Acquire inputs for your studies
 
 The [input catalog](inputs/files.md) lists the required expression files,
-auxiliary metadata, and CellTypist references. Blood uses the supplied AIFI
-models; the brain model is trained from the Fullard26 input shards. Follow the [acquisition
-guide](inputs/README.md) to download public inputs and identify manual sources.
+auxiliary metadata, and CellTypist references. Blood uses separately acquired
+AIFI models; the brain model is trained from the Fullard26 input shards. Follow
+the [acquisition guide](inputs/README.md) to download public inputs and identify
+manual sources.
 Downloads are explicit and can be large. Installation, tests, and analysis do
 not download scientific inputs automatically.
 

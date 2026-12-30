@@ -68,3 +68,12 @@ def test_stub_fixtures_isolate_references_and_merges(tmp_path):
     for tissue in tissues:
         for kind in ('single_cell', 'pseudobulk'):
             assert (tmp_path / f'missing/harmonization/merged/{tissue}_{kind}_merged.h5ad').is_file()
+
+
+def test_profile_count_routing_check_is_selectable(monkeypatch):
+    calls = []
+    monkeypatch.setattr('scripts.run_workflow_tests.subprocess.run',
+                        lambda command, **kwargs: calls.append(command))
+    run_checks(['profile-count'], 'custom-nextflow')
+    assert calls == [[sys.executable, '-m', 'scripts.check_top_age_count',
+                      '--nextflow', 'custom-nextflow']]

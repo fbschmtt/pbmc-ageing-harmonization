@@ -249,6 +249,7 @@ nest-asyncio2==1.7.4
     #   ipykernel
 networkx==3.6.1
     # via
+    #   pbmc-ageing-pipeline (pyproject.toml)
     #   scanpy
 numba==0.67.0
     # via

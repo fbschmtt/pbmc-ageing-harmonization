@@ -223,6 +223,13 @@
     "per_study_design": "~ study_site + age + sex + log10_total_counts",
     "merged_design": "~ study_site + age + sex + log10_total_counts",
     "age_term": "age",
+    "top_age_gene_count": 5,
+    "residual_graph": {
+      "top_genes": 1000,
+      "max_padj": 0.05,
+      "correlation_cutoff": 0.3,
+      "minimum_common_samples": 3
+    },
     "age_trajectory": {
       "bin_width_years": 10,
       "minimum_samples_per_bin": 10,

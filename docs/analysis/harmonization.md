@@ -114,7 +114,8 @@ cell-type analysis. Model-specific predictions such as `aifi_l1_majority` and
 available pseudobulk merges; selection and output paths are documented in the
 [differential-expression guide](differential-expression.md).
 
-No diagnosis-based filtering occurs during harmonization. At brain DE
+Brain diagnosis fields are retained during preparation and harmonization.
+Perez22 instead excludes source SLE cells during preparation. At brain DE
 inclusion, Fullard samples are excluded when any configured
 diagnosis field is explicitly positive, and Mathys23 samples are excluded when
 `alzheimer_disease_status` is positive. Negative, missing, and unassessed

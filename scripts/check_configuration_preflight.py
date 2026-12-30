@@ -23,7 +23,7 @@ def check_preflight(nextflow: str) -> None:
     config = project / 'config/pipeline.json'
     original = config.read_bytes()
     os.environ['NXF_OFFLINE'] = 'true'
-    for case in ('valid', 'invalid-analysis', 'invalid-clock', 'invalid-core-registry'):
+    for case in ('valid', 'invalid-analysis', 'invalid-graph', 'invalid-profile-count', 'missing-profile-count', 'invalid-clock', 'invalid-core-registry'):
         config.write_bytes(original)
         outdir = directory / case / 'published'
         if case == 'valid':
@@ -32,13 +32,25 @@ def check_preflight(nextflow: str) -> None:
         else:
             entry = 'main.nf'
             arguments = ['--mode', 'analysis', '--project_dir', str(project)]
-            if case in {'invalid-analysis', 'invalid-clock'}:
+            if case in {'invalid-analysis', 'invalid-graph', 'invalid-profile-count', 'missing-profile-count', 'invalid-clock'}:
                 # Analysis-mode input discovery is synchronous during graph
                 # construction, so provide inert merge paths to reach config preflight.
                 stage_merges(outdir)
             if case == 'invalid-analysis':
                 document = json.loads(original)
                 document['differential_expression']['alpha'] = 0
+                config.write_text(json.dumps(document))
+            elif case == 'invalid-graph':
+                document = json.loads(original)
+                document['differential_expression']['residual_graph']['correlation_cutoff'] = 1.5
+                config.write_text(json.dumps(document))
+            elif case == 'invalid-profile-count':
+                document = json.loads(original)
+                document['differential_expression']['top_age_gene_count'] = 0
+                config.write_text(json.dumps(document))
+            elif case == 'missing-profile-count':
+                document = json.loads(original)
+                del document['differential_expression']['top_age_gene_count']
                 config.write_text(json.dumps(document))
             elif case == 'invalid-core-registry':
                 study_file = project / 'config/studies.json'
@@ -72,7 +84,12 @@ def check_preflight(nextflow: str) -> None:
                 error = (workdir / '.command.err').read_text()
                 assert 'Configuration preflight failed' in error
                 if case != 'invalid-core-registry':
-                    assert ('differential_expression.alpha' if case == 'invalid-analysis' else 'clock.n_jobs') in error
+                    expected = {'invalid-analysis': 'differential_expression.alpha',
+                                'invalid-graph': 'residual_graph.correlation_cutoff',
+                                'invalid-profile-count': 'top_age_gene_count',
+                                'missing-profile-count': 'top_age_gene_count',
+                                'invalid-clock': 'clock.n_jobs'}[case]
+                    assert expected in error
             print(f'Real configuration preflight passed: {case}', flush=True)
     print(f'Configuration preflight logs: {directory}')
 

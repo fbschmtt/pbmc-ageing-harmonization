@@ -16,6 +16,7 @@ identify the artifacts by filename. The [directory layout](#outputs) follows.
 | Tissue single-cell merge and trained reference | [single_cell_merge.py](../../src/pbmc_pipeline/single_cell_merge.py) and [celltypist_reference.py](../../src/pbmc_pipeline/celltypist_reference.py) | Cell-type splits use the merge. Benchmarks also need a reference. | `CHECKS=tissues,main-benchmark` for routing |
 | Per-type DE fit, `merged.csv`, `run_metadata.json` | [differential_expression.py](../../src/pbmc_pipeline/differential_expression.py) | Diagnostics, cell reports, gene selection and collection | `test_differential_expression.py`, `CHECKS=main-handoffs` |
 | `diagnostics.json` and prepared tables | [de_diagnostics.py](../../src/pbmc_pipeline/de_diagnostics.py) | DE notebook and site export | `test_de_diagnostics.py`, `CHECKS=publication` |
+| Per-type age-bin residuals and trajectory clusters | DE fit and [de_diagnostics.py](../../src/pbmc_pipeline/de_diagnostics.py) | [Residual graph exporters](../../src/pbmc_pipeline/residual_graph.py) | `test_residual_graph.py`, `test_cross_type_residual_graph.py` |
 | `cell_type_manifest_<tissue>.json` | [cell_type_manifest.py](../../src/pbmc_pipeline/cell_type_manifest.py) | Report index, workflow inventory, single-cell export | `test_cell_type_manifest.py`, `test_report_index.py` |
 | `manifests/<tissue>.json` | [DE collector and publisher](../../modules/differential_expression.nf) | [Site DE reader](../../site/scripts/de-manifest.mjs) | `CHECKS=publication` and [export checks](../development/test-map.md#frontend-and-export) |
 | Clock prediction CSVs | [age_clock.py](../../src/pbmc_pipeline/age_clock.py) | Per-type reports and cross-type donor matching | `test_age_clock.py` |
@@ -77,6 +78,8 @@ For `--outdir <outdir>`, the normal outputs are:
 - `<outdir>/analysis/<tissue>/combined/trajectory/*.csv` (within-tissue shared-bin clusters and means, recurrence, and residual-clustering artifacts)
 - `<outdir>/analysis/combined/trajectory/{report.html,executed.ipynb}` (global cross-tissue trajectory report)
 - `<outdir>/analysis/combined/trajectory/*.csv` (shared-bin cross-tissue clusters and means, gene-level DE recurrence, and cross-type pattern concordance)
+- `<outdir>/analysis/per_type/<tissue-cell-type>/residual_graph/{residual_graph.gexf,manifest.json}` (age-aligned residual graph and per-type provenance); `<outdir>/analysis/residual_graphs/manifest.json` records current graph status across types.
+- `<outdir>/analysis/residual_graphs/cross_type/{residual_graph.gexf,manifest.json}` (default location for the opt-in cross-type graph).
 - `<outdir>/analysis/trajectory_report_manifest.json` (per-tissue and global report completion status, including partial runs)
 - `<outdir>/analysis/per_type/<cell-type-slug>/differential_expression/developmental/age_25_vs_5.csv` (per-gene direct Wald contrast for model-predicted age 25 vs age 5, with DESeq2 adjusted p-values; the contrast holds other covariates fixed and uses the fitted group-specific linear age trends)
 - `<outdir>/analysis/<tissue>/combined/trajectory/developmental_adult_age_effects.csv` (within-tissue paired raw continuous-age slopes, mean normalized expression, and adjusted p-values for juvenile and adult contrasts)
@@ -124,8 +127,8 @@ not filter cells during harmonization. Explicitly
 positive Fullard diagnoses and Mathys23 AD pathology status are excluded later
 by the brain DE sample filter, while missing, negative, and unassessed statuses
 remain eligible. Catching and Rohani26 have no harmonized diagnosis status and
-remain included. Open-ended age categories remain missing rather than being
-imputed.
+remain included. Some open-ended age categories use documented inferred
+proxies; see [metadata semantics](metadata.md) for the applicable study rules.
 
 ### Harmonized expression contract
 
@@ -156,6 +159,7 @@ external-link views, while CSC inputs are converted to CSR one at a time.
 Per-cell QC fields
 (`total_counts`, `n_genes_by_counts`, and `percent_mito`) are computed during
 harmonization and carried through the join. The merge does not normalize the
+counts.
 
 `make run-integration-benchmark` is a separate optional workflow over that
 merged H5AD. It opens the input in backed mode and defaults to processing all
@@ -320,8 +324,8 @@ for up to five positive and four negative age-DE genes. It selects FDR-significa
 genes (adjusted p < 0.05) by adjusted p-value, overlays per-cell log-normalized
 expression, and draws low-expression cells before high-expression cells. The
 overlay is descriptive; significance comes from the merged sample-level
-pseudobulk model. The site release extracts PNG outputs from the executed
-notebook, without per-cell expression values. Single-cell figures, including
+pseudobulk model. The site release reads named PNG outputs from the versioned
+site-assets manifest, without per-cell expression values. Single-cell figures, including
 per-cluster fraction plots, are stored as separate PNG assets referenced by
 summary JSON. Export applies lossless level-9 recompression only when it saves
 bytes and deduplicates identical optimized PNGs by SHA-256. The original

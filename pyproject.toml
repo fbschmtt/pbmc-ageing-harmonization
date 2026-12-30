@@ -15,6 +15,7 @@ dependencies = [
   "harmonypy==2.0.2",
   "igraph>=0.11,<2",
   "jsonschema>=4.23,<5",
+  "networkx>=3,<4",
   "openpyxl>=3.1,<4",
   "pydeseq2==0.5.4",
   "PyWGCNA==2.2.1",

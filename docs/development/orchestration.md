@@ -20,7 +20,7 @@ tasks, task caching, and publication. Python modules own the calculations.
 | [DE input for cell reports](../../workflows/cell_type_analysis.nf) | Matching current fit, even if its DE report fails | Same as full | `make run-cell-type-analysis` looks for matching published DE |
 | [Integration benchmark](../../integration_benchmark.nf) | On by default, uses current trained references | Opt in with `RUN_BENCHMARK=true`, uses published references | `make run-integration-benchmark` uses published references |
 | [Age clocks](../../workflows/age_clocks.nf) | Opt in with `RUN_CLOCKS=true` | Same as full | `make run-age-clocks` uses available tissue merges separately |
-| [Trajectory reports](../../make/workflows.mk) | Make renders after DE | Use `make run-trajectory-reports` separately | `make run-de` also renders after fitting |
+| [Trajectory reports and residual graphs](../../make/workflows.mk) | Make renders after DE | Make renders after DE | `make run-de` also renders after fitting; `make run-residual-graphs` exports graphs independently |
 | [Task reuse](#sequential-clocks-and-resuming) | Production resumes | Production resumes | Check `NF_RESUME` in the recipe. Test runs are fresh. |
 
 For existing merges, `STUDIES` selects **tissues** through the registry.
@@ -137,7 +137,8 @@ all cell-type analyses fail. Eligibility skips are distinct from unexpected
 clock failures. Essential input/configuration errors and core processing failures
 remain fatal.
 
-Every Make workflow invocation goes through `scripts/run_workflow.py`. It writes:
+The main production and composed test workflow targets use
+`scripts/run_workflow.py` to invoke Nextflow. It writes:
 
 - `<outdir>/provenance/workflows/<target>-<run-id>/trace.tsv`: task status and exit codes.
 - The adjacent `nextflow.log` and `summary.json`: `complete`, `partial`, or `failed`, with failed tasks

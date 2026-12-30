@@ -43,6 +43,7 @@ metadata are source-backed; review the mapping evidence separately.
 | `pydeseq2_diagnostics.py` | [test_pydeseq2_diagnostics.py](../../tests/test_pydeseq2_diagnostics.py) | Cook's outlier and replacement counts, per-sample replacement details, and fitted means reconstructed from final coefficients. |
 | `fraction_age.py`, `reference_expression.py` | [test_fraction_age.py](../../tests/test_fraction_age.py), [test_reference_expression.py](../../tests/test_reference_expression.py) | Zero fractions, reference-bin alignment, support/rank-deficiency handling, and study-balanced reference expression with gene availability. |
 | `trajectory_analysis.py`, `trajectory_report.py`, `expression_atlas.py` | [test_trajectory_analysis.py](../../tests/test_trajectory_analysis.py), [test_trajectory_report.py](../../tests/test_trajectory_report.py); `make verify` | Unit tests cover residual-distance ranking and matrix properties; the composed synthetic report check validates per-tissue distance artifacts and renders/checks the cross-tissue report alongside residual clustering. |
+| `residual_graph.py`, `residual_graph_batch.py`, `cross_type_residual_graph.py` | [test_residual_graph.py](../../tests/test_residual_graph.py), [test_cross_type_residual_graph.py](../../tests/test_cross_type_residual_graph.py) | Gene selection, per-type cluster annotations, batch routing, GEXF styling, common-sample matching and age-aligned within- and cross-type edges. |
 | `residual_wgcna.py`, `go_enrichment.py` | [test_residual_wgcna.py](../../tests/test_residual_wgcna.py), [test_go_enrichment.py](../../tests/test_go_enrichment.py) | Residual-network/enrichment transformations and output contracts on small or mocked inputs. |
 | `age_clock.py`, `age_clock_features.py`, `age_clock_cross_type.py`, `sample_inclusion.py` | Affected cases in [test_age_clock.py](../../tests/test_age_clock.py) and [test_differential_expression.py](../../tests/test_differential_expression.py) | Training/external-study separation, shared diagnosis exclusions, normalization/features, model selection, prediction coverage, aggregation, and method failure handling. |
 | `scripts/clock_task.py` | Clock cases in [test_workflow_orchestration.py](../../tests/test_workflow_orchestration.py), relevant [test_age_clock.py](../../tests/test_age_clock.py) cases | Task status, eligibility and cohort provenance, plus the underlying clock behavior. |
@@ -55,8 +56,8 @@ metadata are source-backed; review the mapping evidence separately.
 Use the [focused scientific checks](testing.md#focused-scientific-checks) when
 calculations, runtime inputs, or notebook templates change. Small or mocked unit
 tests do not prove that a scientific fit or notebook execution succeeds.
-Some wrappers, including `integration_benchmark_qc.py` and `trajectory_report.py`,
-have no dedicated runner test file. For changes there, use the shared notebook
+Some wrappers, including `integration_benchmark_qc.py`, have no dedicated
+runner test file. For changes there, use the shared notebook
 tests plus the affected actual report execution; add a focused regression for
 new wrapper behavior rather than claiming existing tests cover it.
 

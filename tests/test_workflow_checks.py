@@ -133,3 +133,35 @@ def test_publication_check_accepts_retries_and_independent_files(tmp_path):
     log.write_text('')
     with pytest.raises(ValueError, match='No Nextflow copy events'):
         check_ownership(log, tmp_path)
+
+
+def test_residual_graph_check_requires_current_per_type_publication(tmp_path):
+    from scripts.check_workflow_suite import check_residual_graphs
+
+    analysis = tmp_path / 'analysis'
+    (analysis / 'per_type/manifests').mkdir(parents=True)
+    (analysis / 'residual_graphs').mkdir()
+    records = []
+    for tissue in ('blood', 'brain'):
+        graph_id = f'{tissue}-test'
+        (analysis / 'per_type/manifests' / f'{tissue}.json').write_text(
+            json.dumps({'cell_types': [{'id': graph_id}]}),
+        )
+        old = analysis / 'residual_graphs' / graph_id
+        old.mkdir()
+        (old / 'residual_graph.gexf').write_text('stale')
+        (old / 'manifest.json').write_text(json.dumps({'trajectory_clusters_provided': True}))
+        records.append({'tissue': tissue, 'id': graph_id, 'status': 'complete',
+                        'output': f'residual_graphs/{graph_id}'})
+    manifest_path = analysis / 'residual_graphs/manifest.json'
+    manifest_path.write_text(json.dumps({'status': 'complete', 'graphs': records}))
+    with pytest.raises(ValueError, match='publication path'):
+        check_residual_graphs(tmp_path)
+    for record in records:
+        record['output'] = f'per_type/{record["id"]}/residual_graph'
+        current = analysis / record['output']
+        current.mkdir(parents=True)
+        (current / 'residual_graph.gexf').write_text('current')
+        (current / 'manifest.json').write_text(json.dumps({'trajectory_clusters_provided': True}))
+    manifest_path.write_text(json.dumps({'status': 'complete', 'graphs': records}))
+    check_residual_graphs(tmp_path)

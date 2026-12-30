@@ -17,7 +17,7 @@ workflow {
     if (!(mode in ['harmonization', 'analysis', 'full'])) {
         error "Unknown --mode '${mode}'. Choose harmonization, analysis, or full."
     }
-    if (mode != 'harmonization') {
+    if (mode != 'harmonization' && params.top_age_gene_count != null) {
         def problem = profileCountError(params.top_age_gene_count)
         if (problem) error(problem)
     }
@@ -34,6 +34,10 @@ workflow {
     def root = file(params.project_dir)
     def pipeline_file = file(root.resolve('config/pipeline.json'), checkIfExists: true)
     def settings = new groovy.json.JsonSlurper().parse(pipeline_file)
+    def top_age_gene_count = params.top_age_gene_count != null ? params.top_age_gene_count : settings.differential_expression?.top_age_gene_count
+    // Nextflow rejects null value channels before preflight can report a missing setting.
+    // The configuration validator rejects this placeholder before any task can use it.
+    if (top_age_gene_count == null) top_age_gene_count = 0
     def sections = mode == 'harmonization' ? ['processing'] : ['processing', 'cell_type_analysis', 'differential_expression']
     if (mode != 'harmonization' && switches.run_benchmark) sections << 'integration_benchmark'
     if (mode != 'harmonization' && switches.run_clocks) sections << 'age_clock'
@@ -77,7 +81,7 @@ workflow {
         TOP_GENE_PROFILES(
             de_inputs, config, DIFFERENTIAL_EXPRESSION.out.models,
             DIFFERENTIAL_EXPRESSION.out.models_by_tissue,
-            params.top_age_gene_count as int, root,
+            top_age_gene_count, root,
         )
         def requested_cell_types = parseCellTypeSelection(params.cell_types)
         def tissue_spec_records = cellTypeSpecs(settings.tissues, requested_cell_types)

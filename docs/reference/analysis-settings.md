@@ -34,6 +34,24 @@ pseudobulk. Residual diagnostic plots and eigengene associations discover
 variable covariates from those sample observations, so the plotted fields track
 the metadata actually present for each tissue.
 
+## Top age-gene profiles
+
+`differential_expression.top_age_gene_count` sets the number of ranked genes
+profiled per cell type (currently 5). Make and direct Nextflow workflows use
+this setting unless an explicit `TOP_AGE_GENE_COUNT` or
+`--top_age_gene_count` override is supplied. The value is validated before
+scientific fan-out.
+
+## Residual graph settings
+
+`differential_expression.residual_graph` in `config/pipeline.json` supplies
+`top_genes` (1000), `max_padj` (0.05, exclusive), `correlation_cutoff` (0.3)
+and `minimum_common_samples` (3). The last setting applies to the opt-in
+cross-type graph. `auto` or an unset Make variable uses the tracked setting;
+an explicit Make or CLI value overrides it for that run. Effective values and
+the configuration checksum are recorded with each graph. Graph settings are
+validated before the DE workflow fans out.
+
 ## Age-trajectory settings
 
 The `differential_expression.age_trajectory` object in
@@ -126,32 +144,10 @@ tested Leiden resolution counts. Wide columns are labeled
 `cell type::gene`. Per-type and cross-type cluster assignments, PC scores,
 matrices, and sample metadata are materialized for downstream analysis.
 
-Each per-type DE diagnostic task runs residual WGCNA from the fitted age-bin
-residual matrix. It publishes module assignments and eigengenes together with
-soft-threshold, sample-connectivity, metadata-covariate, hub-gene, and
-preranked GO Biological Process enrichment. Blood reports include their configured CMV and smoking checks. GSEA uses the GO Biological Process 2023 library downloaded to
-`input_data/go/`
-and its output is controlled by GSEA's native FDR q-value within each module.
-The compact summary collapses a parent term only if a same-direction descendant
-has a leading-edge Jaccard overlap of at least 0.5; it retains a visible
-representative for every collapsed term. The complete GSEA table, specificity
-audit, and a provenance manifest containing resource hashes and parameters are
-published alongside the report. Recorded covariates are checked because the residual model
-already adjusts for age bins, sex, study site, and depth but omits them as plausible
-sources of remaining biological structure. These exploratory checks ask whether
-signal remains; they do not assume an effect is present or adjust the residuals.
-WGCNA color names are arbitrary module identifiers; grey is reserved for genes
-not assigned to a module and is excluded from GSEA because it is not a coherent
-module.
-
-The merged continuous-age DE report uses the same downloaded GO Biological Process
-collection. It ranks all genes tested in the merged model by signed Wald
-statistic when the statistic is complete, otherwise by signed `−log10(p-value)`.
-Its collapsible summary lists FDR-significant specific terms, the number of
-leading-edge genes, and a preview of the first twelve ranked leading-edge genes;
-the complete list is retained in the published CSV. Positive and negative NES
-values correspond to genes increasing and decreasing with age, respectively.
-GO Molecular Function and Cellular Component are not currently tested.
+Per-type [residual WGCNA](../analysis/differential-expression.md#residual-wgcna)
+and [merged-age enrichment](../analysis/differential-expression.md#per-type-fits-and-diagnostics)
+use the downloaded GO Biological Process library. The DE guide describes their
+interpretation, diagnostics and provenance.
 
 ## Expression-atlas settings
 

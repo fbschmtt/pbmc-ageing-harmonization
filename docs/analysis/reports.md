@@ -234,11 +234,13 @@ analysis or report rendering. Nextflow logs contain the underlying error.
 For a complete production run, `make run-all` executes the core workflow,
 then dispatches differential expression, gene profiles, and cell-type analysis
 for each tissue represented by the selected studies. It also runs detailed
-profiles for the five lowest-adjusted-p-value age-DE genes in each cell type and
+profiles for the lowest-adjusted-p-value age-DE genes in each cell type and
 tissue. The profiles are written under
 `<outdir>/analysis/per_gene/<tissue>-<cell-type-slug>/<gene-slug>/`. Run
-`make profile-top-age-genes TOP_AGE_GENE_COUNT=10` to override the default of
-five or to rerun profiling from existing merged DE results and pseudobulk data.
+`make profile-top-age-genes TOP_AGE_GENE_COUNT=10` to override the tracked
+`differential_expression.top_age_gene_count` setting (currently five) or to rerun
+profiling from existing merged DE results and pseudobulk data. An unset, empty or
+`auto` Make value uses the tracked setting.
 The profile displays sample-level DESeq2 fitted means without connecting
 samples with different covariates. Its exploratory childhood-to-adult table
 compares the bins containing ages 5 and 25 with a 20-year projection of the
@@ -259,7 +261,8 @@ metadata use diamonds until regenerated.
 The workflow is resumable. It uses the configured `STUDIES`, `OUTDIR`, and
 `WORK_DIR` values. For test output, run `make run-test`
 first, then `make run-cell-type-analysis-test` to consume the test merge under
-`output/test/`. All test targets publish only beneath `output/test/`.
+`output/test/`. These cell-type test targets default to `output/test/`; an
+explicit `OUTDIR` can select another output root.
 
 The central HTML report index is written to `<outdir>/index.html`. It links
 to the merged and per-study harmonization QC reports, integration benchmark,
@@ -322,8 +325,9 @@ raw-count `split.h5ad`, `analysis/analysis.h5ad`, HTML report, executed notebook
 and report tables. `cell_type_manifest_<tissue>.json` records the exact merged input,
 configuration, reference-model checksums, analysis specification, completed
 type reports, and any failed type and stage. A failed type does not prevent
-other reports from being published: the manifest records partial status and
-the workflow exits with an error. Each type marked complete must have all
+other reports from being published: the manifest records partial status. An
+ignored task failure can leave the workflow exit code at zero; strict
+verification rejects the partial run. Each type marked complete must have all
 required deliverables. Site export includes only types marked complete, so a
 stale report for a failed type is not presented as part of the current release.
 PC--age correlations in these reports are explicitly descriptive at the cell

@@ -56,6 +56,14 @@ TEST_WORKFLOW_TARGETS := run-test run-de-test run-cell-type-analysis-test split-
 $(TEST_WORKFLOW_TARGETS): OUTDIR = output/test
 $(TEST_WORKFLOW_TARGETS): NF_TEST_SUFFIX = ,test
 $(TEST_WORKFLOW_TARGETS): NF_RESUME =
+RESIDUAL_GRAPH_TOP_GENES ?= auto
+RESIDUAL_GRAPH_MAX_PADJ ?= auto
+RESIDUAL_GRAPH_CUTOFF ?= auto
+RESIDUAL_GRAPH_ARGS = $(if $(filter-out auto,$(strip $(RESIDUAL_GRAPH_TOP_GENES))),--graph-top-genes "$(RESIDUAL_GRAPH_TOP_GENES)",) $(if $(filter-out auto,$(strip $(RESIDUAL_GRAPH_MAX_PADJ))),--graph-max-padj "$(RESIDUAL_GRAPH_MAX_PADJ)",) $(if $(filter-out auto,$(strip $(RESIDUAL_GRAPH_CUTOFF))),--graph-cutoff "$(RESIDUAL_GRAPH_CUTOFF)",)
+RESIDUAL_GRAPH_PREFLIGHT = $(if $(strip $(RESIDUAL_GRAPH_ARGS)),$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python -m pbmc_pipeline.graph_preflight --config /work/config/pipeline.json $(RESIDUAL_GRAPH_ARGS),@:)
+RESIDUAL_GRAPH_EXPORT_ARGS = $(if $(filter-out auto,$(strip $(RESIDUAL_GRAPH_TOP_GENES))),--top-genes "$(RESIDUAL_GRAPH_TOP_GENES)",) $(if $(filter-out auto,$(strip $(RESIDUAL_GRAPH_MAX_PADJ))),--max-padj "$(RESIDUAL_GRAPH_MAX_PADJ)",) $(if $(filter-out auto,$(strip $(RESIDUAL_GRAPH_CUTOFF))),--cutoff "$(RESIDUAL_GRAPH_CUTOFF)",)
+CROSS_GRAPH_ARGS = $(RESIDUAL_GRAPH_EXPORT_ARGS) $(if $(filter-out auto,$(strip $(CROSS_GRAPH_MIN_SAMPLES))),--minimum-samples "$(CROSS_GRAPH_MIN_SAMPLES)",)
+TOP_AGE_GENE_ARGS = $(if $(filter-out auto,$(strip $(TOP_AGE_GENE_COUNT))),--top_age_gene_count "$(TOP_AGE_GENE_COUNT)",)
 NF_TEST_SUFFIX ?=
 NF_RESUME ?= -resume
 RUN_NEXTFLOW = python3 -m scripts.run_workflow --outdir "$(OUTDIR)" --name "$@" -- $(NXF)
@@ -78,10 +86,11 @@ run-all: PIPELINE_MODE = full
 run-analysis: PIPELINE_MODE = analysis
 run-analysis: check-cell-type-analysis-prerequisites check-de-prerequisites $(PYTHON_CONTAINER_PREREQS) ## Downstream analyses from existing merges; optional RUN_BENCHMARK/RUN_CLOCKS
 run-all run-analysis:
+	$(RESIDUAL_GRAPH_PREFLIGHT)
 	$(RUN_NEXTFLOW) run main.nf $(NF_COMMON_ARGS) --mode $(PIPELINE_MODE) $(PIPELINE_INPUT_ARGS) --studies "$(STUDIES)" \
-	  --top_age_gene_count "$(TOP_AGE_GENE_COUNT)" $(CELL_TYPE_FILTER_ARGS) --run_clocks "$(RUN_CLOCKS)" $(if $(strip $(RUN_BENCHMARK)),--run_benchmark "$(RUN_BENCHMARK)",) \
+	  $(TOP_AGE_GENE_ARGS) $(CELL_TYPE_FILTER_ARGS) --run_clocks "$(RUN_CLOCKS)" $(if $(strip $(RUN_BENCHMARK)),--run_benchmark "$(RUN_BENCHMARK)",) \
 	  --allow_partial_results "$(ALLOW_PARTIAL_RESULTS)" --gene_profile_output "$(GENE_PROFILE_DIR)" --age_clock_output "$(AGE_CLOCK_DIR)" $(CLOCK_WORKFLOW_ARGS) $(NF_RESUME)
-	@if [ "$@" = run-all ] && [ -n "$$(python3 scripts/list_study_merge_inputs.py --outdir "$(OUTDIR)" --studies "$(STUDIES)")" ]; then \
+	@if [ -n "$$(python3 scripts/list_study_merge_inputs.py --outdir "$(OUTDIR)" --studies "$(STUDIES)")" ]; then \
 	  $(MAKE) run-trajectory-reports OUTDIR="$(OUTDIR)" STUDIES="$(STUDIES)"; \
 	fi
 
@@ -96,6 +105,7 @@ run-analysis-test: check-cell-type-analysis-prerequisites check-de-prerequisites
 run-all-test: PIPELINE_MODE = full
 run-analysis-test: PIPELINE_MODE = analysis
 run-all-test run-analysis-test:
+	$(RESIDUAL_GRAPH_PREFLIGHT)
 	$(if $(filter run-all-test,$@),$(BUILD_TEST_R_IMAGE),@:)
 	$(RUN_NEXTFLOW) run main.nf $(NF_COMMON_ARGS) --mode $(PIPELINE_MODE) --studies "$(STUDIES)" \
 	  --synthetic_analysis --verify_gene_profile --run_benchmark --run_clocks --clock_cell_type "$(CELL_TYPE)" \
@@ -104,7 +114,7 @@ run-all-test run-analysis-test:
 	  --differential-expression-dir /work/$(OUTDIR)/analysis/per_type \
 	  $(SYNTHETIC_TRAJECTORY_PSEUDOBULK_ARGS) \
 	  --output-root /work/$(OUTDIR)/analysis \
-	  --config /work/config/pipeline.json --template /work/reports/trajectory_analysis_report.py --project-root /work
+	  --config /work/config/pipeline.json --template /work/reports/trajectory_analysis_report.py --project-root /work $(RESIDUAL_GRAPH_ARGS)
 	python3 scripts/render_report_index.py --outdir "$(OUTDIR)"
 	$(WORKFLOW_INVENTORY_CHECK)
 	$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python scripts/check_workflow_suite.py --outdir "$(OUTDIR)" --cell-type "$(CELL_TYPE)" --cell-types "$(VERIFY_CELL_TYPES)" --methods "$(AGE_CLOCK_METHODS)"
@@ -115,6 +125,7 @@ check-de-prerequisites:
 run-de run-de-test render-de-reports render-de-reports-test: WORKFLOW_STAGE = differential_expression
 run-de run-de-test: $(PYTHON_CONTAINER_PREREQS) ## Fit DE and render per-type reports; run-de also renders tissue/global trajectories
 run-de run-de-test:
+	$(if $(filter run-de,$@),$(RESIDUAL_GRAPH_PREFLIGHT),@:)
 	$(RUN_NEXTFLOW) run differential_expression.nf $(NF_COMMON_ARGS) --studies "$(STUDIES)" --allow_partial_results "$(ALLOW_PARTIAL_RESULTS)" $(NF_RESUME)
 	@if [ "$@" = run-de ] && [ "$(words $(CROSS_TISSUE_PSEUDOBULK_INPUTS))" -gt 0 ]; then \
 	  $(MAKE) run-trajectory-reports OUTDIR="$(OUTDIR)" STUDIES="$(STUDIES)"; \
@@ -134,7 +145,7 @@ run-trajectory-reports: $(PYTHON_CONTAINER_PREREQS) ## Build within-tissue repor
 	  --differential-expression-dir /work/$(OUTDIR)/analysis/per_type \
 	  $(CROSS_TISSUE_PSEUDOBULK_ARGS) \
 	  --output-root /work/$(OUTDIR)/analysis \
-	  --config /work/config/pipeline.json --template /work/reports/trajectory_analysis_report.py --project-root /work || report_status=$$?; \
+	  --config /work/config/pipeline.json --template /work/reports/trajectory_analysis_report.py --project-root /work $(RESIDUAL_GRAPH_ARGS) || report_status=$$?; \
 	python3 scripts/render_report_index.py --outdir "$(OUTDIR)" || index_status=$$?; \
 	if [ $$report_status -ne 0 ]; then exit $$report_status; fi; \
 	exit $$index_status
@@ -163,7 +174,7 @@ profile-top-age-genes-test: NF_RESUME =
 profile-top-age-genes profile-top-age-genes-test: check-top-age-profile-prerequisites $(PYTHON_CONTAINER_PREREQS) ## Profile top merged age-DE genes using one model preparation per type
 profile-top-age-genes profile-top-age-genes-test:
 	$(RUN_NEXTFLOW) run gene_profiles.nf $(NF_COMMON_ARGS) --studies "$(STUDIES)" --per_type_de_dir "$(PER_TYPE_DIR)" \
-	  --gene_profile_output "$(GENE_PROFILE_DIR)" --top_age_gene_count "$(TOP_AGE_GENE_COUNT)" $(NF_RESUME)
+	  --gene_profile_output "$(GENE_PROFILE_DIR)" $(TOP_AGE_GENE_ARGS) $(NF_RESUME)
 
 run-gene-profile-synthetic-test: OUTDIR = output/test
 run-gene-profile-synthetic-test: image-python ## Fit and render one planted synthetic gene through Nextflow
@@ -260,3 +271,20 @@ render-cell-type-reports render-cell-type-reports-test: NF_RESUME =
 render-cell-type-reports render-cell-type-reports-test: check-cell-type-reports-prerequisites $(PYTHON_CONTAINER_PREREQS) ## Render existing cell-type analyses; optional CELL_TYPES
 render-cell-type-reports render-cell-type-reports-test:
 	$(RUN_NEXTFLOW) run cell_type_analysis.nf $(NF_COMMON_ARGS) --studies "$(STUDIES)" --cell_type_input "$(OUTDIR)/analysis/per_type/*/split.h5ad" --cell_type_analysis_input "$(OUTDIR)/analysis/per_type/*/analysis" $(CELL_TYPE_FILTER_ARGS)
+
+CROSS_GRAPH_TISSUE ?= blood
+CROSS_GRAPH_TYPES ?=
+CROSS_GRAPH_OUTPUT ?= $(OUTDIR)/analysis/residual_graphs/cross_type
+CROSS_GRAPH_MIN_SAMPLES ?= auto
+.PHONY: run-cross-type-residual-graph
+run-cross-type-residual-graph: image-python ## Export an opt-in graph from comma-separated tissue-qualified cell-type IDs
+	@test -n "$(CROSS_GRAPH_TYPES)" || { echo "Set CROSS_GRAPH_TYPES to comma-separated tissue-qualified IDs from the DE index" >&2; exit 2; }
+	$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python -m pbmc_pipeline.cross_type_residual_graph \
+	  --analysis-root "/work/$(OUTDIR)/analysis" --tissue "$(CROSS_GRAPH_TISSUE)" \
+	  --cell-types "$(CROSS_GRAPH_TYPES)" --output-dir "/work/$(CROSS_GRAPH_OUTPUT)" \
+	  --config /work/config/pipeline.json $(CROSS_GRAPH_ARGS)
+
+.PHONY: run-residual-graphs
+run-residual-graphs: image-python ## Export indexed per-type residual graphs without trajectory reports
+	$(DOCKER_WORKSPACE) $(PYTHON_IMAGE) python -m pbmc_pipeline.residual_graph_batch \
+	  --analysis-root "/work/$(OUTDIR)/analysis" --config /work/config/pipeline.json $(RESIDUAL_GRAPH_EXPORT_ARGS)

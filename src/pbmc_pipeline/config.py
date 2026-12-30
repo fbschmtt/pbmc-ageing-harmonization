@@ -91,6 +91,44 @@ class ResidualWGCNASettings:
 
 
 @dataclass(frozen=True)
+class ResidualGraphSettings:
+    """Validated defaults shared by per-type and cross-type graph exports."""
+
+    top_genes: int
+    max_padj: float
+    correlation_cutoff: float
+    minimum_common_samples: int
+
+    def __post_init__(self) -> None:
+        for name, minimum in (("top_genes", 1), ("minimum_common_samples", 3)):
+            value = getattr(self, name)
+            if not isinstance(value, int) or isinstance(value, bool) or value < minimum:
+                raise ConfigurationError(f"differential_expression.residual_graph.{name} must be an integer of at least {minimum}")
+        for name in ("max_padj", "correlation_cutoff"):
+            value = getattr(self, name)
+            if (not isinstance(value, (int, float)) or isinstance(value, bool)
+                    or not math.isfinite(value) or not 0 <= value <= 1
+                    or (name == "max_padj" and value == 0)):
+                raise ConfigurationError(f"differential_expression.residual_graph.{name} must be between 0 and 1 (max_padj must be positive)")
+
+    @classmethod
+    def from_mapping(cls, mapping: dict[str, Any]) -> ResidualGraphSettings:
+        expected = {field.name for field in fields(cls)}
+        missing, unexpected = sorted(expected - mapping.keys()), sorted(mapping.keys() - expected)
+        if missing or unexpected:
+            raise ConfigurationError(f"differential_expression.residual_graph has missing={missing}, unexpected={unexpected}")
+        return cls(**mapping)
+
+
+def resolve_residual_graph_settings(config_path: Path, **overrides: Any) -> ResidualGraphSettings:
+    """Load tracked graph defaults and apply explicitly provided overrides."""
+    pipeline = load_analysis_configuration(config_path, sections=("differential_expression",))
+    values = dict(pipeline["differential_expression"]["residual_graph"])
+    values.update({key: value for key, value in overrides.items() if value is not None})
+    return ResidualGraphSettings.from_mapping(values)
+
+
+@dataclass(frozen=True)
 class AgeTrajectorySettings:
     """Validated, typed view of the required age-trajectory pipeline settings."""
 
@@ -559,6 +597,10 @@ def _validate_differential_expression(
         )
     if differential_expression.get("age_term") != "age":
         raise ConfigurationError("differential_expression.age_term must be 'age'")
+    top_age_gene_count = differential_expression.get("top_age_gene_count")
+    if (not isinstance(top_age_gene_count, int) or isinstance(top_age_gene_count, bool)
+            or top_age_gene_count < 1):
+        raise ConfigurationError("differential_expression.top_age_gene_count must be a positive integer")
     abundance = _configuration_object(differential_expression, "abundance", "differential_expression")
     minimum_fraction_denominator = abundance.get("min_fraction_denominator_cells")
     if (
@@ -587,6 +629,8 @@ def _validate_differential_expression(
             "differential_expression.abundance.fraction_model."
             "binomial_bootstrap_seed must be an integer"
         )
+    residual_graph = _configuration_object(differential_expression, "residual_graph", "differential_expression")
+    ResidualGraphSettings.from_mapping(residual_graph)
     age_trajectory = differential_expression.get("age_trajectory")
     if not isinstance(age_trajectory, dict):
         raise ConfigurationError(

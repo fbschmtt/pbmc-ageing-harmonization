@@ -6,13 +6,17 @@ include { discoverTissueMerges; tissueFromSlug; tissuesForStudies } from './modu
 include { TOP_GENE_PROFILES; GENE_PROFILES } from './workflows/gene_profiles'
 
 workflow {
-    if (!params.profile_gene) {
+    if (!params.profile_gene && params.top_age_gene_count != null) {
         def problem = profileCountError(params.top_age_gene_count)
         if (problem) error(problem)
     }
     def root = file(params.project_dir)
     def pipeline_file = file(root.resolve('config/pipeline.json'), checkIfExists: true)
     def settings = new groovy.json.JsonSlurper().parse(pipeline_file)
+    def top_age_gene_count = params.top_age_gene_count != null ? params.top_age_gene_count : settings.differential_expression?.top_age_gene_count
+    // Nextflow rejects null value channels before preflight can report a missing setting.
+    // The configuration validator rejects this placeholder before any task can use it.
+    if (top_age_gene_count == null) top_age_gene_count = 0
     def selected_tissues = tissuesForStudies(root, settings, params.studies)
     VALIDATE_CONFIGURATION(channel.value(pipeline_file), ['differential_expression'], [:], [])
     def config = VALIDATE_CONFIGURATION.out.config
@@ -62,7 +66,7 @@ workflow {
             tuple(tissue, slugs.collect { slug -> slug.substring(slug.indexOf('-') + 1) }, dirs)
         }
         TOP_GENE_PROFILES(
-            input, config, models, grouped_models, params.top_age_gene_count as int, root,
+            input, config, models, grouped_models, top_age_gene_count, root,
         )
     }
 }

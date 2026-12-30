@@ -18,6 +18,7 @@ process SELECT_PROFILE_GENES {
 
     stub:
     """
+    # selected_top_n=${top_n}
     printf 'Test type\tTEST_GENE\n' > genes.tsv
     """
 }

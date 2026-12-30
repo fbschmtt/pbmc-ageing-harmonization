@@ -16,7 +16,7 @@ else:
 
 CHECK_NAMES = (
     'publication', 'selection', 'tissues', 'benchmark', 'modes', 'preflight',
-    'failures', *MAIN_GROUPS, 'resume', 'shards',
+    'failures', *MAIN_GROUPS, 'resume', 'shards', 'profile-count',
 )
 
 
@@ -39,7 +39,9 @@ def run_checks(names: list[str], nextflow: str) -> None:
 
     for name in names:
         print(f'=== workflow test: {name} ===', flush=True)
-        if name == 'publication':
+        if name == 'profile-count':
+            _run([sys.executable, '-m', 'scripts.check_top_age_count', '--nextflow', nextflow], env=test_env)
+        elif name == 'publication':
             directory = Path(tempfile.mkdtemp(prefix='de-publication.', dir=output_root))
             published = directory / 'published'
             _run(_nextflow(executable, 'run', 'tests/workflows/de_publication.nf',

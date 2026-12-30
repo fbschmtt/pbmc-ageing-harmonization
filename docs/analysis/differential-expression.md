@@ -261,3 +261,78 @@ in `config/pipeline.json`. Shared covariate selection and status normalization
 live in `pbmc_pipeline.covariates`. A new covariate still needs canonical metadata
 mapping, numeric or categorical model handling, report labeling, and a planted
 synthetic signal so the DE and fraction paths exercise it.
+
+## Age-aligned residual graphs for Gephi
+
+`make run-all`, `make run-analysis` and `make run-de` generate per-type graphs.
+Each graph and its manifest are under
+`analysis/per_type/<tissue-cell-type>/residual_graph/`. Inspect the aggregate
+`analysis/residual_graphs/manifest.json` for skipped or failed types. To regenerate
+all indexed graphs without running trajectory reports, use `make run-residual-graphs`.
+Graph generation uses the per-type DE diagnostics and is independent of the
+combined trajectory clustering and report status.
+
+Genes are ranked by continuous-age adjusted p-value, truncated to the configured
+top count, then filtered for significance and residual availability. An edge's
+weight is `max(0, correlation × sign(age coefficient 1) × sign(age coefficient 2))`;
+only positive weights meeting the configured cutoff are exported. Selected genes
+without edges remain nodes. Raw correlation and the alignment factor are edge
+attributes; age and available combined-model estimates, p-values and sample
+counts are node attributes. [Graph settings](../reference/analysis-settings.md#residual-graph-settings)
+are tracked in `config/pipeline.json`. `RESIDUAL_GRAPH_TOP_GENES`,
+`RESIDUAL_GRAPH_MAX_PADJ` and `RESIDUAL_GRAPH_CUTOFF` override them for one
+Make run; unset, empty or `auto` values use the config.
+
+Import `residual_graph.gexf` into Gephi 0.9.3 or later. Nodes are colored blue
+for negative age log2FC and red for positive, scaled to the largest absolute
+effect; their size uses `log1p(baseMean)`. Edges are red for positive raw
+correlation and blue for negative. The manifest records effective settings,
+scales, excluded genes, counts and source checksums. These are exploratory
+residual associations, not tests of gene interactions. Other model attributes
+can use different samples and adjustments.
+
+To export a single type using the locked local environment (`make install`):
+
+```bash
+.venv/bin/python -m pbmc_pipeline.residual_graph \
+  output/analysis/per_type/blood-cd14-monocyte/differential_expression \
+  output/experiments/residual-graphs/blood-cd14-monocyte
+```
+
+Each exporter automatically reads `age_trajectory_clusters.csv` from the type's
+DE directory when present. Its cluster labels describe that type's trajectory
+shapes; only eligible, significant age-bin profiles receive assignments. If the
+diagnostic table is absent, graph generation still succeeds without those labels.
+`--top-genes`, `--max-padj`, `--cutoff` and `--config` override the tracked
+settings. A standalone export does not update the aggregate batch manifest.
+
+### Opt-in cross-type residual graph
+
+For one or more cell types in the same tissue, use their tissue-qualified IDs
+from `analysis/per_type/manifests/<tissue>.json`:
+
+```bash
+make run-cross-type-residual-graph OUTDIR=output CROSS_GRAPH_TISSUE=blood \
+  CROSS_GRAPH_TYPES=blood-cd14-monocyte,blood-naive-cd4-t-cell
+```
+
+This task is not automatic. By default it writes to
+`output/analysis/residual_graphs/cross_type/`; set `CROSS_GRAPH_OUTPUT` to
+retain separate exports. It selects genes separately for each type and
+matches samples by exact `(study, sample)` pairs, using the intersection across
+all requested types for **every** edge. Missing samples are not filled. Duplicate
+identities or fewer than `CROSS_GRAPH_MIN_SAMPLES` common samples stop the
+export; `auto` uses the configured minimum. The minimum is a computational
+guard, not a recommended inferential sample size.
+
+Each node is a distinct cell-type/gene pair. The graph uses shared color and size
+scales across types; edges are labeled `within_type` or `cross_type` and carry
+sample and study counts. It uses the same selection and cutoff overrides as the
+per-type export. The manifest records overlap by study and source checksums.
+Each node also gets `age_trajectory_cluster__<type-id>` attributes for its gene
+from every requested type with an available assignment, including when that
+gene was not selected as a node in that type. These per-type cluster labels are
+independent and cannot be compared as shared cluster IDs. Memory for the dense
+correlation matrix grows quadratically with the total number of selected genes.
+Separately fitted models, shared donors and technical effects can influence
+cross-type correlations.

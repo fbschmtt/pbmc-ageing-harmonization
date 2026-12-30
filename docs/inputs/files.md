@@ -182,7 +182,8 @@ thus Nehar-Belaid26 fixtures exercise direct tar reading during fixture creation
 but test workflow runs read the resulting H5AD fixture. Each configured RDS
 conversion study is sampled by `scripts/create_test_rds.R`. These generated
 fixtures are ignored by Git and are used only by the Nextflow `test` profile.
-`make test-data`, `make run-test`, `make run-all-test`, and `make verify`
-default to the representative `aida25,cima,terekhova26` selection; pass
-`STUDIES=all` or another comma-separated list to change it. Production
-`make run` still defaults to all configured studies.
+`make test-data`, `make run-test`, and `make run-all-test` default to
+`aida25,cima,terekhova26`; pass `STUDIES=all` or another comma-separated list
+to change it. `make verify` uses `VERIFY_STUDIES`, which defaults to that list
+plus `fullard26,catching26,mathys23,rohani26`; override `VERIFY_STUDIES` to
+change its selection. Production `make run` defaults to all configured studies.

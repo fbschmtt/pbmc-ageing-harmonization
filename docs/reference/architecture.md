@@ -130,6 +130,10 @@ for dependency ownership, failure isolation, and test composition.
   shared-bin cross-type hierarchical clustering of gene trajectories,
   within-tissue residual PCA/UMAP and sample clustering, recurrence summaries,
   and data for tissue and global cross-cell-type reports.
+- `src/pbmc_pipeline/residual_graph.py`, `residual_graph_batch.py`, and
+  `cross_type_residual_graph.py`: export age-aligned residual correlation
+  graphs from per-type DE artifacts, independently of combined trajectory
+  clustering. See the [graph guide](../analysis/differential-expression.md#age-aligned-residual-graphs-for-gephi).
 - `reports/trajectory_analysis_report.py`: source notebook for within-tissue
   and global reports refreshed by the `run-de` Make target after tissue DE
   tasks complete.

@@ -122,13 +122,6 @@ prepared from source result tables during export and stored only as `.csv.gz`
 archives; the browser extracts them when downloading and saves a plain
 CSV with the original source values (per year for linear-age effects). Browsers
 without decompression support receive the gzip archive instead.
-These storage reductions take effect after re-exporting and rebuilding the site:
-
-```bash
-make site-export
-make site-build
-```
-
 Deploy the complete resulting `site/dist/`, including the PNG assets and gzip
 files. Download `.csv.gz` files and JSON/SVG `.gz.bin` companions must be served
 as raw compressed bytes without HTTP `Content-Encoding`; the frontend handles

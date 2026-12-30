@@ -269,3 +269,115 @@ def test_cell_type_processing_rules_apply_to_core_and_staged_configs(tmp_path, k
         validate_configuration(pipeline, studies, schema)
     with pytest.raises(ConfigurationError, match=key):
         load_analysis_configuration(staged, sections=("cell_type_analysis", "processing"))
+
+
+@pytest.mark.parametrize(("field", "invalid"), [
+    ("top_genes", 0), ("top_genes", True), ("max_padj", 0),
+    ("max_padj", float("nan")), ("correlation_cutoff", 1.1),
+    ("minimum_common_samples", 2),
+])
+def test_residual_graph_settings_reject_invalid_values(field, invalid):
+    from pbmc_pipeline.config import ResidualGraphSettings
+
+    settings = read_json(ROOT / "config/pipeline.json")["differential_expression"]["residual_graph"]
+    settings[field] = invalid
+    with pytest.raises(ConfigurationError, match=field):
+        ResidualGraphSettings.from_mapping(settings)
+
+
+def test_graph_settings_config_and_explicit_override(tmp_path):
+    from pbmc_pipeline.config import resolve_residual_graph_settings
+
+    pipeline = read_json(ROOT / "config/pipeline.json")
+    pipeline["differential_expression"]["residual_graph"].update(
+        top_genes=73, correlation_cutoff=0.6, minimum_common_samples=12
+    )
+    path = tmp_path / "pipeline.json"
+    path.write_text(json.dumps(pipeline))
+    settings = resolve_residual_graph_settings(path, correlation_cutoff=0.4)
+    assert (settings.top_genes, settings.correlation_cutoff, settings.minimum_common_samples) == (73, 0.4, 12)
+    with pytest.raises(ConfigurationError, match="correlation_cutoff"):
+        resolve_residual_graph_settings(path, correlation_cutoff=-0.1)
+    del pipeline["differential_expression"]["residual_graph"]["top_genes"]
+    path.write_text(json.dumps(pipeline))
+    with pytest.raises(ConfigurationError, match="top_genes"):
+        resolve_residual_graph_settings(path)
+
+
+def test_graph_make_routes_auto_and_explicit_overrides():
+    import subprocess
+
+    base = ['make', '-n', 'run-cross-type-residual-graph', 'CROSS_GRAPH_TYPES=blood-test']
+    auto = subprocess.run(base, cwd=ROOT, check=True, text=True, capture_output=True).stdout
+    assert '--cutoff' not in auto and '--minimum-samples' not in auto and '--top-genes' not in auto
+    override = subprocess.run([*base, 'RESIDUAL_GRAPH_CUTOFF=0.6', 'CROSS_GRAPH_MIN_SAMPLES=20'],
+                              cwd=ROOT, check=True, text=True, capture_output=True).stdout
+    assert '--cutoff "0.6"' in override and '--minimum-samples "20"' in override
+    assert '--top-genes' not in override
+
+
+def test_graph_override_preflight_rejects_invalid_values_before_execution():
+    import os
+    import subprocess
+    import sys
+
+    command = [sys.executable, '-m', 'pbmc_pipeline.graph_preflight', '--config',
+               str(ROOT / 'config/pipeline.json')]
+    environment = dict(os.environ, PYTHONPATH=str(ROOT / 'src'))
+    good = subprocess.run([*command, '--graph-cutoff', '0.5'], cwd=ROOT, env=environment,
+                          text=True, capture_output=True, check=False)
+    bad = subprocess.run([*command, '--graph-cutoff', '1.5'], cwd=ROOT, env=environment,
+                         text=True, capture_output=True, check=False)
+    assert good.returncode == 0
+    assert bad.returncode != 0 and 'correlation_cutoff' in bad.stderr
+
+
+def test_graph_override_make_preflight_precedes_workflow():
+    import subprocess
+
+    result = subprocess.run(
+        ['make', '-n', 'run-all', 'RESIDUAL_GRAPH_CUTOFF=0.4',
+         'OUTDIR=output/experiments/graph-make-dry-run'],
+        cwd=ROOT, check=True, text=True, capture_output=True,
+    )
+    assert result.stdout.index('pbmc_pipeline.graph_preflight') < result.stdout.index('scripts.run_workflow')
+    assert '--graph-cutoff "0.4"' in result.stdout
+
+
+@pytest.mark.parametrize('value', [0, -1, True, 1.5, '5', None])
+def test_top_age_gene_count_is_validated(value, tmp_path):
+    from pbmc_pipeline.config import load_analysis_configuration
+
+    pipeline = read_json(ROOT / 'config/pipeline.json')
+    pipeline['differential_expression']['top_age_gene_count'] = value
+    path = tmp_path / 'pipeline.json'
+    path.write_text(json.dumps(pipeline))
+    with pytest.raises(ConfigurationError, match='top_age_gene_count'):
+        load_analysis_configuration(path, sections=('differential_expression',))
+
+
+def test_top_age_profile_make_uses_config_unless_overridden():
+    import subprocess
+
+    base = ['make', '-n', 'profile-top-age-genes', 'OUTDIR=output/test']
+    default = subprocess.run(base, cwd=ROOT, check=True, text=True, capture_output=True).stdout
+    override = subprocess.run([*base, 'TOP_AGE_GENE_COUNT=12'], cwd=ROOT, check=True,
+                              text=True, capture_output=True).stdout
+    assert '--top_age_gene_count' not in default
+    assert '--top_age_gene_count "12"' in override
+
+
+def test_batch_graph_make_target_and_cross_type_default_location():
+    import subprocess
+
+    batch = subprocess.run(['make', '-n', 'run-residual-graphs', 'OUTDIR=output/contract',
+                            'RESIDUAL_GRAPH_TOP_GENES=42'], cwd=ROOT, check=True,
+                           text=True, capture_output=True).stdout
+    assert 'pbmc_pipeline.residual_graph_batch' in batch
+    assert '--analysis-root "/work/output/contract/analysis"' in batch
+    assert '--top-genes "42"' in batch
+    assert 'ageing-trajectory-reports' not in batch
+    cross = subprocess.run(['make', '-n', 'run-cross-type-residual-graph',
+                            'OUTDIR=output/contract', 'CROSS_GRAPH_TYPES=blood-test'],
+                           cwd=ROOT, check=True, text=True, capture_output=True).stdout
+    assert '--output-dir "/work/output/contract/analysis/residual_graphs/cross_type"' in cross

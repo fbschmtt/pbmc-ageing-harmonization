@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import anndata as ad
@@ -11,9 +12,11 @@ from .config import (
     AgeTrajectorySettings,
     ExpressionAtlasSettings,
     load_analysis_configuration,
+    resolve_residual_graph_settings,
     tissue_settings,
 )
 from .notebook import render_notebook
+from .residual_graph import export_indexed_graphs
 from .trajectory_analysis import analyze_age_trajectories
 
 
@@ -26,6 +29,7 @@ def generate_trajectory_report(
     template_path: Path,
     project_root: Path,
     tissue: str | None = None,
+    on_analysis_complete: Callable[[], None] | None = None,
 ) -> Path:
     """Cluster shared-bin trajectories, then execute their HTML notebook."""
     differential_expression_dirs = (
@@ -76,6 +80,8 @@ def generate_trajectory_report(
         display_hierarchy=json.loads((project_root / "config/frontend.json").read_text()),
         tissue=tissue,
     )
+    if on_analysis_complete is not None:
+        on_analysis_complete()
     scope = analysis_metadata.get("tissue_scope", tissue or "cross_tissue")
     title = f"{scope.title()} age-DE results" if scope != "cross_tissue" else "Cross-tissue age-DE results"
     return render_notebook(
@@ -96,9 +102,16 @@ def generate_trajectory_reports(
     config_path: Path,
     template_path: Path,
     project_root: Path,
+    graph_top_genes: int | None = None,
+    graph_max_padj: float | None = None,
+    graph_cutoff: float | None = None,
 ) -> Path:
     """Render per-tissue reports and a global report, retaining partial results."""
     pipeline = load_analysis_configuration(config_path)
+    graph_settings = resolve_residual_graph_settings(
+        config_path, top_genes=graph_top_genes, max_padj=graph_max_padj,
+        correlation_cutoff=graph_cutoff,
+    )
     pseudobulk_by_tissue = {}
     for path in pseudobulk_paths:
         if not path.exists():
@@ -152,6 +165,7 @@ def generate_trajectory_reports(
                 template_path=template_path,
                 project_root=project_root,
                 tissue=tissue,
+                on_analysis_complete=lambda current=record: current.update({"analysis_status": "complete"}),
             )
             record.update({"status": "complete", "report": report_path.name})
         except Exception as exc:  # noqa: BLE001 - sibling reports must finish independently.
@@ -165,6 +179,11 @@ def generate_trajectory_reports(
         "reports": results,
     }
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+    graph_manifest = export_indexed_graphs(output_root / "per_type", output_root, sorted(pseudobulk_by_tissue),
+                                           graph_settings.top_genes, graph_settings.max_padj,
+                                           graph_settings.correlation_cutoff, config_path=config_path)
+    if graph_manifest["status"] != "complete":
+        raise RuntimeError(f"Residual graph run was partial; see {output_root / 'residual_graphs' / 'manifest.json'}")
     if manifest["status"] != "complete":
         failures = [row for row in results if row["status"] != "complete"]
         raise RuntimeError(f"Trajectory report run was partial; see {manifest_path}: {failures}")
@@ -204,6 +223,9 @@ def reports_main() -> None:
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--template", type=Path, required=True)
     parser.add_argument("--project-root", type=Path, default=Path.cwd())
+    parser.add_argument("--graph-top-genes", type=int)
+    parser.add_argument("--graph-max-padj", type=float)
+    parser.add_argument("--graph-cutoff", type=float)
     args = parser.parse_args()
     if args.pseudobulk_input and args.synthetic_pseudobulk_root:
         parser.error("Use either --pseudobulk-input or --synthetic-pseudobulk-root, not both")
@@ -222,6 +244,8 @@ def reports_main() -> None:
         config_path=args.config.resolve(),
         template_path=args.template.resolve(),
         project_root=args.project_root.resolve(),
+        graph_top_genes=args.graph_top_genes, graph_max_padj=args.graph_max_padj,
+        graph_cutoff=args.graph_cutoff,
     ))
 
 

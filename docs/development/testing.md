@@ -107,7 +107,7 @@ The default single cell-type selection is `cd14-monocyte`.
 | Cell-type report template | `make render-cell-type-test CELL_TYPE=cd14-monocyte` | Reuse its existing split and analysis; no need to refit local analysis or core. |
 | DE report template or prepared diagnostic consumption | `make render-de-reports-test CELL_TYPE=cd14-monocyte` | Existing DE tables and abundance input. Diagnostics reuse valid prepared calculations; missing/invalid diagnostics are regenerated. |
 | DE/trajectory fitting or inclusion rules | `make run-de-synthetic-test check-synthetic-de-results check-synthetic-de-reports` | Generates its synthetic input independently of core. If the DE-to-cell-report contract changes, also rerender the ordinary cell-type report to check that those artifacts reach it. |
-| Gene-profile calculation/report | `make run-gene-profile-synthetic-test` | One planted gene with output checks. For ranking/fan-out changes, use `make profile-top-age-genes-test` with existing synthetic DE outputs. |
+| Gene-profile calculation/report | `make run-gene-profile-synthetic-test` | One planted gene with output checks. For ranking/fan-out changes, use `make profile-top-age-genes-test` with existing synthetic DE outputs; for count-default routing in both entry points, use `make test-workflow CHECKS=profile-count`. |
 | Clock calculation/report | `make run-age-clock-synthetic-test check-age-clock-synthetic-test AGE_CLOCK_METHODS=elastic_net AGE_CLOCK_ALPHAS=0.1 AGE_CLOCK_L1_RATIOS=0.5 AGE_CLOCK_N_JOBS=1` | One type and small search grid. Select the affected method when changing a different clock. |
 | Integration benchmark calculation/report | `make run-integration-benchmark-test check-integration-benchmark-test` | Existing test single-cell merge; executes configured integration methods without other scientific branches. |
 | Scientific artifact-to-site contract | `make site-test-workflow` | Existing test workflow outputs. Builds an isolated export; no scientific fitting or replacement of local site data. |
@@ -134,7 +134,7 @@ Check [fixture setup](README.md#workflow-environment) first.
 
 `make verify` adds Python checks, Nextflow lint, documentation and frontend
 tests, then runs the composed suite and a browser check against its outputs.
-Its `VERIFY_STUDIES` default adds Fullard and Catching for brain coverage.
+Its `VERIFY_STUDIES` default adds Fullard, Catching, Mathys and Rohani for brain coverage.
 The suite checks tissue-specific residual-distance matrices, ranked cross-study
 pairs and the global trajectory report. Workflow contract checks run separately.
 

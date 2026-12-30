@@ -17,6 +17,23 @@ For final checks use `make lint` and `make test-unit` with the same
 `PYTEST_ARGS` in the locked Docker image. Run `make docs-check` for docs or
 Make changes. Use `make help` to list targets.
 
+## Where defaults belong
+
+Track analysis choices that affect sample selection, statistical methods,
+interpretation or scientific output in `config/pipeline.json`, with shared
+validation and provenance. All entry points should resolve the same configured
+default; avoid copying its value into Make, Nextflow and Python. Preserve a
+focused-run override when useful: an unset, empty or `auto` Make variable uses
+the tracked setting, while an explicit value takes precedence for that run.
+Validate effective values before scientific fan-out and record them in the
+appropriate run artifacts.
+
+Keep execution and developer controls in Make or Nextflow: output paths,
+executor profiles, image tags, worker counts, resume flags, explicit run
+selections, and test-only fixtures and reduced grids. Some existing age-clock
+settings remain in Make while their direct and composed entry points are reviewed;
+do not assume their relocation is behavior preserving without checking all routes.
+
 ## Workflow environment
 
 Make builds and selects the locked Docker images. Nextflow schedules scientific

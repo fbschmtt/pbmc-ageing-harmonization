@@ -40,6 +40,30 @@ def selected_benchmark_tissues(outdir: Path, pipeline_config: Path) -> list[str]
     return sorted(selected)
 
 
+def check_residual_graphs(outdir: Path) -> None:
+    """Verify graph publication against the current per-tissue DE indexes."""
+    analysis = outdir / 'analysis'
+    manifest = json.loads((analysis / 'residual_graphs/manifest.json').read_text())
+    if manifest.get('status') != 'complete':
+        raise ValueError('Residual graph export was partial')
+    graph_records = manifest.get('graphs', [])
+    for tissue in ('blood', 'brain'):
+        index = json.loads((analysis / 'per_type/manifests' / f'{tissue}.json').read_text())
+        expected = {item['id'] for item in index['cell_types']}
+        records = [row for row in graph_records if row.get('tissue') == tissue]
+        if {row.get('id') for row in records} != expected:
+            raise ValueError(f'Residual graph selection differs from DE index for {tissue}')
+        for row in records:
+            if row.get('status') != 'complete':
+                raise ValueError(f'Residual graph missing for {row.get("id")}: {row}')
+            expected_output = f'per_type/{row["id"]}/residual_graph'
+            if row.get('output') != expected_output:
+                raise ValueError(f'Unexpected residual graph publication path for {row.get("id")}')
+            graph_dir = analysis / expected_output
+            if not (graph_dir / 'manifest.json').is_file() or not (graph_dir / 'residual_graph.gexf').is_file():
+                raise ValueError(f'Residual graph or manifest missing for {row.get("id")}')
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--outdir', type=Path, required=True)
@@ -73,6 +97,7 @@ def main() -> None:
     check_alzheimer_results(args.outdir)
     check_reports(args.outdir, tissue='brain', selected_cell_type='Astro')
     check_trajectory_reports(args.outdir)
+    check_residual_graphs(args.outdir)
     check_profile(args.outdir / 'analysis/per_gene/blood-cd14-monocyte/synth-age-marker-1',
                   'SYNTH_AGE_MARKER_1')
     print('Composed workflow integration checks passed.')

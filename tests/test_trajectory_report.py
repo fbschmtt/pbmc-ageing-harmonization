@@ -46,6 +46,7 @@ def test_tissue_report_filter_keeps_residual_clustering_tissue_scoped(tmp_path, 
 
 
 def test_trajectory_report_orchestrator_records_partial_runs_and_continues(tmp_path, monkeypatch):
+    monkeypatch.setattr(trajectory_report, "export_indexed_graphs", lambda *args, **kwargs: {"status": "complete"})
     output_root = tmp_path / "analysis"
     calls = []
     blood_input = tmp_path / "blood_pseudobulk_merged.h5ad"
@@ -79,6 +80,7 @@ def test_trajectory_report_orchestrator_records_partial_runs_and_continues(tmp_p
 
 
 def test_trajectory_report_orchestrator_runs_tissue_report_without_global_scope(tmp_path, monkeypatch):
+    monkeypatch.setattr(trajectory_report, "export_indexed_graphs", lambda *args, **kwargs: {"status": "complete"})
     calls = []
     monkeypatch.setattr(
         trajectory_report,
@@ -104,6 +106,7 @@ def test_trajectory_report_orchestrator_runs_tissue_report_without_global_scope(
 
 
 def test_trajectory_report_orchestrator_reads_tissue_from_synthetic_inputs(tmp_path, monkeypatch):
+    monkeypatch.setattr(trajectory_report, "export_indexed_graphs", lambda *args, **kwargs: {"status": "complete"})
     calls = []
     monkeypatch.setattr(
         trajectory_report,
@@ -129,3 +132,75 @@ def test_trajectory_report_orchestrator_reads_tissue_from_synthetic_inputs(tmp_p
 
     assert [tissue for tissue, _path in calls] == ["blood", "brain", None]
     assert calls[-1][1] == [blood_input, brain_input]
+
+
+def test_trajectory_reports_dispatch_graph_export_after_tissue_reports(tmp_path, monkeypatch):
+    calls = []
+    blood = tmp_path / "blood_pseudobulk_merged.h5ad"
+    blood.touch()
+    monkeypatch.setattr(
+        trajectory_report, "generate_trajectory_report",
+        lambda **kw: calls.append(("report", kw["tissue"])) or kw["output_dir"] / "report.html",
+    )
+
+    def graph_export(per_type, output_root, tissues, top, padj, cutoff, *, config_path):
+        calls.append(("graphs", tissues, top, padj, cutoff))
+        return {"status": "complete"}
+
+    monkeypatch.setattr(trajectory_report, "export_indexed_graphs", graph_export)
+    trajectory_report.generate_trajectory_reports(
+        differential_expression_dirs=[tmp_path / "analysis/per_type"], pseudobulk_paths=[blood],
+        output_root=tmp_path / "analysis", config_path=Path(__file__).parents[1] / "config/pipeline.json",
+        template_path=Path("reports/trajectory_analysis_report.py"), project_root=Path.cwd(),
+        graph_top_genes=50, graph_max_padj=0.01, graph_cutoff=0.4,
+    )
+    assert calls == [("report", "blood"), ("graphs", ["blood"], 50, 0.01, 0.4)]
+
+
+def test_trajectory_reports_uses_tracked_graph_settings(tmp_path, monkeypatch):
+    config = json.loads((Path(__file__).parents[1] / 'config/pipeline.json').read_text())
+    config['differential_expression']['residual_graph'].update(top_genes=19, correlation_cutoff=0.7)
+    config_path = tmp_path / 'config.json'
+    config_path.write_text(json.dumps(config))
+    blood = tmp_path / 'blood_pseudobulk_merged.h5ad'
+    blood.touch()
+    captured = []
+    monkeypatch.setattr(trajectory_report, 'generate_trajectory_report',
+                        lambda **kw: kw['output_dir'] / 'report.html')
+    monkeypatch.setattr(trajectory_report, 'export_indexed_graphs',
+                        lambda *args, **kwargs: captured.append(args[3:]) or {'status': 'complete'})
+    trajectory_report.generate_trajectory_reports(
+        differential_expression_dirs=[tmp_path / 'analysis/per_type'], pseudobulk_paths=[blood],
+        output_root=tmp_path / 'analysis', config_path=config_path,
+        template_path=Path('reports/trajectory_analysis_report.py'), project_root=Path.cwd(),
+        graph_max_padj=0.01,
+    )
+    assert captured == [(19, 0.01, 0.7)]
+
+
+def test_render_failure_does_not_hide_completed_trajectory_analysis(tmp_path, monkeypatch):
+    root = Path(__file__).parents[1]
+    de = tmp_path / 'analysis/per_type'
+    de.mkdir(parents=True)
+    blood = tmp_path / 'blood_pseudobulk_merged.h5ad'
+    blood.touch()
+    captured = []
+    monkeypatch.setattr(trajectory_report, 'analyze_age_trajectories',
+                        lambda *args, **kwargs: {'tissue_scope': 'blood'})
+
+    def fail_render(**kwargs):
+        raise RuntimeError('render failed')
+
+    monkeypatch.setattr(trajectory_report, 'render_notebook', fail_render)
+    monkeypatch.setattr(trajectory_report, 'export_indexed_graphs',
+                        lambda *args, **kwargs: captured.extend(args[2]) or {'status': 'complete'})
+    with pytest.raises(RuntimeError, match='Trajectory report run was partial'):
+        trajectory_report.generate_trajectory_reports(
+            differential_expression_dirs=[de], pseudobulk_paths=[blood],
+            output_root=tmp_path / 'analysis', config_path=root / 'config/pipeline.json',
+            template_path=root / 'reports/trajectory_analysis_report.py', project_root=root,
+        )
+    assert captured == ['blood']
+    manifest = json.loads((tmp_path / 'analysis/trajectory_report_manifest.json').read_text())
+    assert manifest['reports'][0]['status'] == 'failed'
+    assert manifest['reports'][0]['analysis_status'] == 'complete'
